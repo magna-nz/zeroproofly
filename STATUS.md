@@ -12,7 +12,7 @@ Last updated 28 December 2026. Every pull request that changes something here up
 | Site: asks for one fact or two, on the same device or with a QR code | Unit and web server tests |
 | Site: asks through the browser's Digital Credentials API, with a script for the page, and the link when the browser cannot | Unit and web server tests, and the interop test. No real browser with a real wallet |
 | Real proofs, from the Multipaz 0.103.0 wallet library to our sites | [Interop test](interop/README.md) |
-| Checking real proofs, on Linux x64, with `ZeroProofly.Longfellow`. [Someone else's library](https://magna-nz.github.io/zeroproofly/checking.html#whose) does the mathematics, and we have not reviewed it | Tests with two real proofs, and the interop test |
+| Checking real proofs, on Linux x64, with `ZeroProofly.Longfellow`. [Someone else's library](https://magna-nz.github.io/zeroproofly/checking.html#whose) does the mathematics, and we have not reviewed it | Tests with three real proofs, one of them from the EU's age verification app, and the interop test |
 | The same from a small test app on Android 15, in an emulator | [Android test](interop/android/README.md) |
 | Storage shared by several servers, with Redis | Tests with a real Redis |
 | Signed trust lists | Unit and web server tests |
@@ -29,7 +29,7 @@ Last updated 28 December 2026. Every pull request that changes something here up
 
 ## Not planned for now
 
-- Trusting issuers whose certificates come from a certificate authority. Without it, [the EU's age verification app does not work with us](SPEC.md#the-eus-age-verification-app), although we can now ask in the way that it needs. A debug build of that app already sent our site a proof that `ZeroProofly.Longfellow` accepts. [The draft design for trusting its issuers](design/eu-age-trust.md)
+- Trusting issuers whose certificates come from a certificate authority. Without it, [the EU's age verification app does not work with us](SPEC.md#the-eus-age-verification-app), although we can now ask in the way that it needs. A debug build of that app already sent our site a proof that `ZeroProofly.Longfellow` accepts. CI keeps that answer as a test, so a change that stops us reading it fails. [The draft design for trusting its issuers](design/eu-age-trust.md)
 - Checking which wallet app collects a credential
 - Protection from quantum computers. The proofs work only with P-256
 

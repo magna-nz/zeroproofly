@@ -150,6 +150,8 @@ The phone has other wallet apps that use the same store. We changed nothing in t
 | Longfellow checks the proof, through `ZeroProofly.Longfellow` in its Linux container | **The proof holds.** The same proof with one byte of the session transcript changed does not |
 | The credential's signer | "Age Verification DS - 003", issued by "Age Verification Issuer CA 01", the EU reference issuer's authority on the EU's test list. `openssl verify` against that list's certificate: OK. We did not check the list's own XML signature |
 
+CI keeps this answer as tests: `ZeroProofly.Longfellow.Tests` checks the proof, and `ZeroProofly.Verifier.Tests` (`EuAgeAppTests`) checks that a site reads the whole answer. Running the EU's app itself in CI would depend on the EU's online test issuer and on Google's screens, so it is not done.
+
 So everything up to trust works with the EU's app: the request, the encryption, the answer, the proof and the mathematics. **The only missing part is the trust design in this document.** Not tested: the released app on a phone with working Play services, a production issuer such as Denmark's, and any browser but Chrome on Android.
 
 ## Open questions

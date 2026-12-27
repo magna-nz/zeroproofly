@@ -17,7 +17,7 @@ public class ProofTests
         return changed;
     }
 
-    [Theory, InlineData("newest"), InlineData("older")]
+    [Theory, InlineData("newest"), InlineData("older"), InlineData("eu-app")]
     public async Task A_real_proof_holds(string circuit) => Assert.True(await Real.Proofs.VerifyAsync(Real.Of(circuit)));
 
     private static readonly Dictionary<string, Func<ZeroKnowledgeProof, ZeroKnowledgeProof>> Changes = new()
@@ -44,7 +44,7 @@ public class ProofTests
         ["the other circuit's proof"] = p => p with { Proof = p.SystemId == Real.Newest.SystemId ? Real.Older.Proof : Real.Newest.Proof },
     };
 
-    public static TheoryData<string, string> EveryChange => [.. from circuit in new[] { "newest", "older" } from change in Changes.Keys select (circuit, change)];
+    public static TheoryData<string, string> EveryChange => [.. from circuit in new[] { "newest", "older", "eu-app" } from change in Changes.Keys select (circuit, change)];
 
     [Theory, MemberData(nameof(EveryChange))]
     public async Task It_does_not_hold_for(string circuit, string change) => Assert.False(await Real.Proofs.VerifyAsync(Changes[change](Real.Of(circuit))));
@@ -62,7 +62,7 @@ public class ProofTests
         Assert.False(await Real.Proofs.VerifyAsync(Real.Newest with { Claim = Real.Newest.Claim with { Namespace = new string('n', 65) } }));
     }
 
-    [Theory, InlineData("newest"), InlineData("older")]
+    [Theory, InlineData("newest"), InlineData("older"), InlineData("eu-app")]
     public async Task It_does_not_hold_with_one_bit_changed(string circuit)
     {
         var good = Real.Of(circuit);

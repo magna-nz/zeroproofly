@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <IsAotCompatible>true</IsAotCompatible>
-    <Description>Asks a wallet to prove one fact, such as being over 18, over OpenID4VP, and checks the answer. For ASP.NET Core, install ZeroProofly.Verifier.AspNetCore.</Description>
+    <Description>Asks a wallet app for a zero-knowledge proof of a fact, such as being over 18, and checks the answer. Uses OpenID4VP. You supply what checks the Longfellow proof itself. For ASP.NET Core, install ZeroProofly.Verifier.AspNetCore.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../ZeroProofly.Core/ZeroProofly.Core.csproj" />

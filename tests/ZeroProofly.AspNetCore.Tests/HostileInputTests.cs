@@ -37,7 +37,7 @@ public class HostileInputTests
         byte[][] bodies =
         [
             [], [0], [0xFF, 0xFE, 0xFD], Encoding.UTF8.GetBytes(deep), Encoding.UTF8.GetBytes($$"""{"proofs":{"jwt":{{deep}}"""), "null"u8.ToArray(), "{\"proofs\":null}"u8.ToArray(),
-            Encoding.UTF8.GetBytes($"grant_type=refresh_token&refresh_token={Canary}"), "grant_type=%ZZ&grant_type=%00&=&&&"u8.ToArray(),
+            Encoding.UTF8.GetBytes($"grant_type=refresh_token&refresh_token={Canary}"), "grant_type=%ZZ&grant_type=%00&=&&&"u8.ToArray(), "a=1&a=2"u8.ToArray(),
             Encoding.UTF8.GetBytes($"grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={Canary}&tx_code=%F0%9F"),
             Encoding.UTF8.GetBytes($"response={Canary}.e30..e30.e30&state={Canary}"), Encoding.UTF8.GetBytes(string.Join('&', Enumerable.Range(0, 1500).Select(n => $"a{n}=1"))),
         ];

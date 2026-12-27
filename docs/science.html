@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The science · ZeroProofly</title>
+<meta name="description" content="How the zero-knowledge proofs in ZeroProofly work: the signed credential, what a Longfellow proof states and hides, why two proofs cannot be matched, and who has reviewed it.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#idea">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+<li><a href="science.html" aria-current="page">The science</a><ul class="sub-nav"><li><a href="#idea">The idea</a></li><li><a href="#credential">The credential</a></li><li><a href="#statement">What a proof states</a></li><li><a href="#longfellow">Longfellow</a></li><li><a href="#unlinkable">Why proofs cannot be matched</a></li><li><a href="#learns">What the site still learns</a></li><li><a href="#reviews">Reviews</a></li><li><a href="#limits">Limits</a></li><li><a href="#sources">Sources</a></li></ul></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="idea">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Concepts</div>
+<h1>The science <a class="anchor" href="#idea" aria-label="Link to this section">#</a></h1>
+<p class="lede">A zero-knowledge proof shows that a statement is true, and nothing more. Here the statement is: "my bank signed a credential that says over 18, it is valid now, and I hold its key."</p>
+<p>The wallet does not send the credential. It runs a fixed program, called a <strong>circuit</strong>, over the credential, and sends a proof that the circuit said yes. The site checks that proof against the few values it may see. Everything else stays in the wallet.</p>
+<figure class="zk-anim" aria-labelledby="zk-title">
+<svg viewBox="0 0 960 370" role="img" aria-labelledby="zk-title zk-desc" xmlns="http://www.w3.org/2000/svg">
+<title id="zk-title">How a proof is made, in four steps</title>
+<desc id="zk-desc">The wallet holds a credential with the fact, the issuer's signature, the device key, salts and dates. The circuit checks the hidden parts. Only "over 18: yes", the issuer and the time reach the site. A second site gets a second proof that looks unrelated to the first.</desc>
+<defs><marker id="zk-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="zk-arrowhead"/></marker></defs>
+<g class="zk-step" data-step="1">
+<rect class="zk-box" x="20" y="40" width="250" height="300" rx="18"/>
+<text class="zk-head" x="145" y="72" text-anchor="middle">Wallet</text>
+<rect class="zk-card" x="40" y="90" width="210" height="230" rx="10"/>
+<text class="zk-small" x="56" y="114">Credential from ExampleBank</text>
+<text class="zk-fact" x="56" y="146">age_over_18: true</text>
+<g class="zk-secret"><text x="56" y="182">issuer's signature</text><text x="56" y="210">device key</text><text x="56" y="238">salt (random)</text><text x="56" y="266">validity dates</text></g>
+<text class="zk-small" x="56" y="300">Grey parts stay hidden</text>
+</g>
+<g class="zk-step" data-step="2">
+<path class="zk-line" d="M272 200 L338 200" marker-end="url(#zk-arrow)"/>
+<rect class="zk-box zk-circuit" x="340" y="40" width="300" height="300" rx="18"/>
+<text class="zk-head" x="490" y="72" text-anchor="middle">Circuit, in the wallet</text>
+<g class="zk-checks"><text x="362" y="120">✓ the issuer's key signed it</text><text x="362" y="160">✓ it holds age_over_18 = true</text><text x="362" y="200">✓ it is valid at this time</text><text x="362" y="240">✓ the device key signed</text><text x="384" y="262">this session</text></g>
+<text class="zk-small" x="490" y="310" text-anchor="middle">Only the yes leaves. The inputs stay.</text>
+</g>
+<g class="zk-step" data-step="3">
+<path class="zk-line" d="M642 200 L708 200" marker-end="url(#zk-arrow)"/>
+<text class="zk-small" x="675" y="188" text-anchor="middle">proof 1</text>
+<rect class="zk-box zk-site" x="710" y="40" width="230" height="170" rx="18"/>
+<text class="zk-head" x="825" y="72" text-anchor="middle">Wine shop</text>
+<text class="zk-fact" x="730" y="112">over 18: yes</text>
+<text x="730" y="146">issuer: ExampleBank</text>
+<text x="730" y="178">time: now</text>
+</g>
+<g class="zk-step" data-step="4">
+<path class="zk-line" d="M642 250 Q690 300 708 300" marker-end="url(#zk-arrow)"/>
+<text class="zk-small" x="672" y="320" text-anchor="middle">proof 2</text>
+<rect class="zk-box zk-site" x="710" y="232" width="230" height="108" rx="18"/>
+<text class="zk-head" x="825" y="262" text-anchor="middle">Another site</text>
+<text x="730" y="294">over 18: yes</text>
+<text class="zk-small" x="730" y="322">Nothing matches proof 1</text>
+</g>
+</svg>
+<figcaption>
+<ol class="zk-text">
+<li data-step="1"><strong>The credential stays in the wallet.</strong> It holds the fact, and the parts that could mark the person: the issuer's signature, the device key, a random salt and the dates.</li>
+<li data-step="2"><strong>The circuit checks the hidden parts.</strong> The issuer's key signed the credential, it holds <code>age_over_18</code> with the value true, it is valid at the stated time, and the device key signed this session.</li>
+<li data-step="3"><strong>Only the answer reaches the site:</strong> over 18 is yes, which issuer vouches for it, and the time. The site checks the proof against these, and its own request.</li>
+<li data-step="4"><strong>Another site gets another proof.</strong> The wallet makes a new one each time, from new random values, so two proofs from one credential look unrelated.</li>
+</ol>
+</figcaption>
+</figure>
+<p>The rest of this page says what each part is, where it comes from, and what is not known. For the steps around the proof, such as collecting a credential, see <a href="how-it-works.html">How it works</a>.</p>
+</div>
+</div>
+</section>
+<section class="section" id="credential">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Step 1</div>
+<h2>The credential <a class="anchor" href="#credential" aria-label="Link to this section">#</a></h2>
+<p>A credential is an <strong>ISO mdoc</strong>, the format of <a href="https://www.iso.org/standard/69084.html">ISO/IEC 18013-5</a>, which mobile driving licences also use. It is binary, written in CBOR. In ZeroProofly it holds exactly one fact, and the fact is always true.</p>
+<ul>
+<li>The fact is an <strong>item</strong>: its name, such as <code>age_over_18</code>, its value, and a <strong>salt</strong> of 32 random bytes.</li>
+<li>The credential does not hold the item itself, but its <strong>SHA-256 digest</strong>. Without the salt, nobody could guess the item from its digest, even though the value can only be true.</li>
+<li>Beside the digest are the wallet's public <strong>device key</strong>, and the dates from which and until which the credential is valid.</li>
+<li>The issuer signs all of this with <strong>ECDSA on the P-256 curve</strong> (ES256), in a COSE signature, and adds its certificate.</li>
+</ul>
+<p>An ordinary mdoc wallet shows the item, the signed part and the signature to the site. The site can then check the signature itself. But the signature, the device key and the digest are the same on every site where the wallet shows that credential, so sites could match them. Wallets get around this with many credentials, one for each use. A zero-knowledge proof needs no such trick.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Inside, simplified from SPEC.md section 3</span><span class="cb-lang">text</span></div><pre><code class="language-text">item      = { digestID: 0,
+              random: 32 bytes,          the salt
+              elementIdentifier: "age_over_18",
+              elementValue: true }
+
+signed    = { docType, valueDigests: { 0: SHA-256(item) },
+              deviceKey,                 the wallet's key
+              validFrom, validUntil }
+
+issuerAuth = ECDSA P-256 signature over signed,
+             with the issuer's certificate</code></pre></div><p class="rail-note">The <a href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md#3-credential-format">specification</a> has the exact structure.</p></div>
+</div>
+</section>
+<section class="section" id="statement">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Step 2</div>
+<h2>What a proof states <a class="anchor" href="#statement" aria-label="Link to this section">#</a></h2>
+<p>A proof has two kinds of input. The <strong>public</strong> ones are known to both sides, and the site checks the proof against them. The <strong>hidden</strong> ones are known only to the wallet. The proof shows that hidden values exist that make the circuit say yes for these public ones.</p>
+<div class="table-wrap"><table><thead><tr><th>Public: the site gives or sees these</th><th>Hidden: they stay in the wallet</th></tr></thead><tbody>
+<tr><td>The issuer's public key, from the certificate that the wallet sends with the proof</td><td>The issuer's signature</td></tr>
+<tr><td>The document type, and the element with the value true</td><td>The item's salt, and its digest</td></tr>
+<tr><td>The time of the proof</td><td>The dates the credential is valid</td></tr>
+<tr><td>The session transcript: what identifies this request</td><td>The device key, and its signature over the transcript</td></tr>
+<tr><td>Which circuit was used</td><td>Any other element, in a credential that has more</td></tr>
+</tbody></table></div>
+<p>The circuit checks, all at once:</p>
+<ol>
+<li>The issuer's key signed the credential's signed part, with ECDSA P-256.</li>
+<li>The signed part holds the SHA-256 digest of an item with this element and the value true.</li>
+<li>The time is from <code>validFrom</code> to <code>validUntil</code>.</li>
+<li>The device key in the signed part signed this session's transcript. So the wallet holds the private key, and made the proof for this request and no other.</li>
+</ol>
+<p>The site then knows the statement is true, if the proof system is sound, without seeing why. The site's <a href="how-it-works.html#checking">other checks</a> make sure the public inputs are the right ones: this site's own saved request, a trusted issuer whose certificate is in use, and a time within 5 minutes of now.</p>
+</div>
+</div>
+</section>
+<section class="section" id="longfellow">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">The proof system</div>
+<h2>Longfellow <a class="anchor" href="#longfellow" aria-label="Link to this section">#</a></h2>
+<p>The proofs are <strong>Longfellow</strong> proofs, from Google. Matteo Frigo and abhi shelat describe it in <a href="https://doi.org/10.62056/a3qjmpgxq">"Anonymous credentials from ECDSA"</a> (IACR Communications in Cryptology, 2026; also <a href="https://eprint.iacr.org/2024/2010">ePrint 2024/2010</a>). The aim of that work is the one here: to prove things about credentials that already exist, signed with ECDSA, without changing how issuers sign.</p>
+<p>In outline:</p>
+<ul>
+<li><strong>The checks are written as a circuit</strong>: ECDSA verification on P-256, SHA-256, and reading the CBOR of the credential. Each circuit is a fixed file. It is named by its hash, so both sides know they use the same one.</li>
+<li><strong>The prover commits to its hidden values with Ligero</strong>, a proof system by Ames, Hazay, Ishai and Venkitasubramaniam, built from hashing and error-correcting codes. It needs <strong>no trusted setup</strong>: there is no secret made once, at the start, that someone could keep and use to forge proofs.</li>
+<li><strong>A sumcheck protocol</strong> checks that the circuit was computed right.</li>
+</ul>
+<p>The protocol is written up as an Internet-Draft of the IRTF's Crypto Forum Research Group, <a href="https://datatracker.ietf.org/doc/draft-irtf-cfrg-longfellow/">draft-irtf-cfrg-longfellow</a>, which replaced the earlier <a href="https://datatracker.ietf.org/doc/draft-google-cfrg-libzk/">draft-google-cfrg-libzk</a>. A draft is not a standard, and may change.</p>
+<p><strong>In ZeroProofly.</strong> The site offers two circuits, and the wallet chooses. A proof is about 630 KB for one fact. Checking one took about 0.3 seconds in our test. <a href="checking.html">Checking the proofs</a> says whose code does it, and what the server needs.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">A circuit, as the site names it</span><span class="cb-lang">text</span></div><pre><code class="language-text">longfellow-libzk-v1_7_1_4151_4096_8d07...
+
+system           longfellow-libzk-v1
+version          7
+num_attributes   1
+block_enc_hash   4151
+block_enc_sig    4096
+circuit_hash     8d07...</code></pre></div><p class="rail-note">The library looks only at the hash. ZeroProofly also refuses any ID that is not one of the two it accepts. See <a href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md#who-checks-the-mathematics">SPEC.md</a>.</p></div>
+</div>
+</section>
+<section class="section" id="unlinkable">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Privacy</div>
+<h2>Why two proofs cannot be matched <a class="anchor" href="#unlinkable" aria-label="Link to this section">#</a></h2>
+<p>Two sites could compare what they received, to find out whether they met the same person. With a proof, they have nothing to compare:</p>
+<ul>
+<li><strong>The proof reveals nothing beyond its statement.</strong> That is what zero-knowledge means. Each proof is made from new random values, so two proofs from one credential are two different strings of bytes.</li>
+<li><strong>The public inputs are the same for many people.</strong> Everyone with a credential from that issuer for that fact has the same issuer key and the same element.</li>
+<li><strong>The dates do not mark anyone.</strong> They are hidden. Even so, everyone who collects in the same week gets the <a href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md#2-weekly-dates">same dates</a>.</li>
+<li><strong>The transcript and the time come from the site</strong> and the moment, not from the person.</li>
+</ul>
+<p>This rests on the mathematics being right. Separately, the <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">interop test</a> looks at answers from a real wallet library for anything that repeats, and finds nothing that would show who it was. That test cannot check the mathematics itself.</p>
+</div>
+</div>
+</section>
+<section class="section" id="learns">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Privacy</div>
+<h2>What the site still learns <a class="anchor" href="#learns" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong>The fact.</strong> That is the point.</li>
+<li><strong>The issuer.</strong> The site needs it to decide whether to trust the answer. If few people use an issuer, that says more about them.</li>
+<li><strong>The time of the proof.</strong> ZeroProofly checks that it is within 5 minutes of now, and then drops it.</li>
+<li><strong>Which of its two circuits the wallet chose.</strong></li>
+</ul>
+<p>A proof cannot hide what is outside it. Cookies, accounts and IP addresses still identify people. The issuer does not learn where a credential is used, but the wallet sees every site that asks.</p>
+</div>
+</div>
+</section>
+<section class="section" id="reviews">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Trust</div>
+<h2>Who has reviewed Longfellow <a class="anchor" href="#reviews" aria-label="Link to this section">#</a></h2>
+<p>Longfellow's authors <a href="https://longfellow-zk.github.io/longfellow-zk/docs/reviews/">publish the outside reviews</a> of it:</p>
+<ul>
+<li><strong>Trail of Bits</strong> reviewed the system, in a report from August 2025. The page says that all of its issues have been addressed.</li>
+<li><strong>ISRG</strong>: David Cook found a flaw in the mdoc circuit, which was fixed in version 0.8.4.</li>
+<li><strong>A panel of four academics</strong> in zero-knowledge proofs and coding theory, brought together by Ligero, analysed its security, in a report from December 2025.</li>
+</ul>
+<p>These reviews are of earlier versions. ZeroProofly uses Longfellow 0.9, inside <a href="checking.html#whose">another company's package</a>.</p>
+</div>
+</div>
+</section>
+<section class="section" id="limits">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Read this</div>
+<h2>Limits <a class="anchor" href="#limits" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong>We have not reviewed the mathematics</strong>, nor the C++ code that checks it. A mistake there could let a false proof pass. We rely on Longfellow's authors and their reviewers.</li>
+<li><strong>P-256 is not safe against quantum computers.</strong> Someone with a large one could forge an issuer's signature, and so make credentials. The circuits accept only P-256, because that is what issuers use today.</li>
+<li><strong>People can lend their credentials.</strong> A proof shows that someone holds the device key, not who. Because proofs cannot be matched, nobody can tell. Wallets that keep the key in secure hardware, behind a fingerprint or face, make this harder.</li>
+<li><strong>A proof is only as good as the issuer.</strong> It shows what the issuer signed, not that the issuer checked well.</li>
+</ul>
+<p>The full list is in <a href="security.html#limits">Security and limits</a>.</p>
+</div>
+</div>
+</section>
+<section class="section" id="sources">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Reference</div>
+<h2>Sources <a class="anchor" href="#sources" aria-label="Link to this section">#</a></h2>
+<ul>
+<li>Matteo Frigo and abhi shelat, <a href="https://doi.org/10.62056/a3qjmpgxq">"Anonymous credentials from ECDSA"</a>, IACR Communications in Cryptology, 2026. doi:10.62056/a3qjmpgxq</li>
+<li><a href="https://datatracker.ietf.org/doc/draft-irtf-cfrg-longfellow/">Longfellow ZK</a>, draft-irtf-cfrg-longfellow, CFRG</li>
+<li><a href="https://github.com/longfellow-zk/longfellow-zk">Longfellow's source code</a>, and its <a href="https://longfellow-zk.github.io/longfellow-zk/docs/reviews/">security reviews</a></li>
+<li><a href="https://www.iso.org/standard/69084.html">ISO/IEC 18013-5</a>, the mdoc format</li>
+<li>ZeroProofly's <a href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">specification</a>, sections 2 to 7</li>
+</ul>
+</div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="how-it-works.html"><span>Previous</span>How it works</a><a class="next" href="install.html"><span>Next</span>Your first proof</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

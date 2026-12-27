@@ -132,7 +132,7 @@ if (offer is null)
 
 The most important ones. [All of them](SPEC.md#12-known-limits) are in the specification.
 
-- **There is no wallet app that we know works with it.** We have tested only the [Multipaz](https://github.com/openwallet-foundation/multipaz) wallet library, on desktop Java. The EU's age verification app [does not work with it](SPEC.md#the-eus-age-verification-app).
+- **There is no wallet app that we know works with it.** We have tested only the [Multipaz](https://github.com/openwallet-foundation/multipaz) wallet library, on desktop Java and in a small test app on an Android emulator. The EU's age verification app [does not work with it](SPEC.md#the-eus-age-verification-app).
 - **People can lend their credentials**, and nobody can tell.
 - **A QR code can be passed on** to someone else. A button on the same device cannot.
 - **A credential cannot be recalled.** It works until it expires, after 2 to 3 weeks by default.

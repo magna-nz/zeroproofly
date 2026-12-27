@@ -73,6 +73,7 @@ public class WorkingCheckTests
             _clock.Pass(WorkingCheck.Patience);
             await Assert.ThrowsAsync<TimeoutException>(() => ready);
         }
+        await Task.Delay(100, TestContext.Current.CancellationToken); // A second check, if there is one, starts on another thread.
         Assert.Equal(1, _checks);
     }
 

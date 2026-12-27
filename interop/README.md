@@ -1,6 +1,6 @@
 # Interop test
 
-The published [Multipaz](https://github.com/openwallet-foundation/multipaz) wallet library collects credentials from our issuers and proves facts to our sites, over HTTPS. Longfellow checks the proofs, through [Tessio](https://www.nuget.org/packages/Tessio.Verifier.Core.Mdoc.Zk).
+The published [Multipaz](https://github.com/openwallet-foundation/multipaz) wallet library collects credentials from our issuers and proves facts to our sites, over HTTPS. `ZeroProofly.Longfellow` checks the proofs.
 
 It needs .NET 10, Docker, Gradle, and Java 21 or later in `JAVA_HOME`. It takes under a minute once everything is downloaded.
 
@@ -8,15 +8,17 @@ It needs .NET 10, Docker, Gradle, and Java 21 or later in `JAVA_HOME`. It takes 
 interop/run
 ```
 
+With `KEEP_PROOFS=<folder>`, it writes one real proof for each circuit there, to replace those that the package and its tests hold. Their keys are made for the run, and they are about nobody.
+
 | Folder | Holds |
 |---|---|
 | `multipaz` | The wallet, on desktop Java |
 | `dotnet` | Our issuers and sites in real web servers, and the checks |
-| `checker` | The proof checker. It runs in a Linux x64 container, because its library is only built for that |
+| `checker` | A small program that asks `ZeroProofly.Longfellow`. It runs in a Linux x64 container, because real proofs can be checked only there |
 
 ## What it shows
 
-On 27 December 2026, with Multipaz 0.103.0 and Tessio 0.49.0, all 34 checks passed.
+On 28 December 2026, with Multipaz 0.103.0 and [Tessio](https://www.nuget.org/packages/Tessio.Verifier.Core.Mdoc.Zk) 0.49.0 in `ZeroProofly.Longfellow`, all 34 checks passed.
 
 - "Over 18" and a fact of our own, on the same device and across devices, and both in one answer. With the current circuit, 7, and with 6.
 - Nothing in an answer identifies the credential. None of its six repeating values is there, and two proofs from it share no run of 16 bytes. Two people's answers differ only in the proof, its size and the time. This does not test the cryptography, which we rely on Longfellow for.
@@ -25,7 +27,7 @@ On 27 December 2026, with Multipaz 0.103.0 and Tessio 0.49.0, all 34 checks pass
 
 **A proof does hold with another namespace written on it.** The document type is covered only as far as the holder states it: an earlier trial showed that a dishonest wallet can state another one. That is why each issuer key has only one document type and namespace.
 
-Checking a proof took about 310 ms, and 430 ms at most, in an emulated container on an Apple M4 Pro. Expect other numbers on a real server.
+Checking a proof took 340 to 420 ms in the middle, and 540 ms at most, in an emulated container on an Apple M4 Pro. Expect other numbers on a real server.
 
 ## Not tested
 

@@ -175,6 +175,14 @@ public class ProofTests
         Assert.Equal(asked.Select(a => a.Holds), answers);
     }
 
+    /// <summary>Otherwise the health check would do work that visitors' proofs have done already.</summary>
+    [Fact]
+    public void A_proof_that_held_a_moment_ago_shows_that_the_library_works()
+    {
+        Real.Require();
+        Assert.True(new LongfellowProofs(1).Working.IsReadyAsync(default).IsCompletedSuccessfully); // It checked one when it was made.
+    }
+
     [Fact]
     public async Task Null_is_a_mistake_in_the_app() => await Assert.ThrowsAsync<ArgumentNullException>(() => Real.Proofs.VerifyAsync(null!));
 }

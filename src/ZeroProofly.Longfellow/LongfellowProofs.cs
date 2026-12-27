@@ -23,7 +23,7 @@ public sealed class LongfellowProofs : IZeroKnowledgeProofs
 
     private readonly LongfellowProofVerifier _library;
 
-    /// <summary>Also checks a stored proof, so that a server that cannot check any fails now. That took 4 seconds when we measured it, on a slow system.</summary>
+    /// <summary>Also checks a stored proof, so that a server that cannot check any fails now. That took 5 seconds when we measured it, on a slow system.</summary>
     /// <param name="maxAtOnce">
     /// How many proofs are checked at the same time. The others wait. Each one needs up to 200 MB of memory and keeps one processor busy. If not set, checks use
     /// at most half of the memory, and leave one processor free.
@@ -46,10 +46,7 @@ public sealed class LongfellowProofs : IZeroKnowledgeProofs
         SystemIds = Array.AsReadOnly(_library.SystemIds.Reverse().ToArray()); // Newest first.
         Working = new WorkingCheck(() => VerifyAsync(StoredProof), TimeProvider.System);
 
-        // A proof that holds, and the same one for another time, which does not.
-        var another = StoredProof with { Timestamp = "2000-01-01T00:00:00Z" };
-        if (!VerifyAsync(StoredProof).GetAwaiter().GetResult() || VerifyAsync(another).GetAwaiter().GetResult())
-            throw new InvalidOperationException("The proof library gave a wrong answer about a stored proof, so it cannot be trusted on this server.");
+        CheckAnswers(proof => VerifyAsync(proof));
     }
 
     public IReadOnlyList<string> SystemIds { get; }
@@ -78,6 +75,14 @@ public sealed class LongfellowProofs : IZeroKnowledgeProofs
         }, ct).ConfigureAwait(false);
         Working.Answered(holds);
         return holds;
+    }
+
+    /// <summary>Asks about a proof that holds, and about the same one for another time, which does not.</summary>
+    internal static void CheckAnswers(Func<ZeroKnowledgeProof, Task<bool>> verify)
+    {
+        var another = StoredProof with { Timestamp = "2000-01-01T00:00:00Z" };
+        if (!verify(StoredProof).GetAwaiter().GetResult() || verify(another).GetAwaiter().GetResult())
+            throw new InvalidOperationException("The proof library gave a wrong answer about a stored proof, so it cannot be trusted on this server.");
     }
 
     /// <summary>

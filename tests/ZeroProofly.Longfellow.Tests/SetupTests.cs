@@ -62,9 +62,10 @@ public class SetupTests
             Assert.Contains("PretendProofs", error.Message);
             return;
         }
-        await using var app = await StartAsync("Production", site => site.UseLongfellow(maxAtOnce: 2));
+        var limit = Environment.ProcessorCount + 1; // Never the usual one.
+        await using var app = await StartAsync("Production", site => site.UseLongfellow(limit));
         var proofs = Assert.IsType<LongfellowProofs>(app.Services.GetRequiredService<OpenIdVerifierOptions>().Proofs);
-        Assert.Equal(2, proofs.MaxAtOnce);
+        Assert.Equal(limit, proofs.MaxAtOnce);
         Assert.Equal((HttpStatusCode.OK, "Healthy"), await HealthAsync(app));
         Assert.True(await proofs.VerifyAsync(Real.Newest));
     }

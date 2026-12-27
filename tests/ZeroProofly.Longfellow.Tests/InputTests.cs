@@ -49,6 +49,14 @@ public class InputTests
     [Theory, InlineData("\0"), InlineData("eu.europa.ec.av.1\0"), InlineData("eu.europa.ec.av.1\0x")]
     public void A_document_type_with_a_zero_is_refused(string docType) => Assert.False(LongfellowProofs.IsReadable(Real.Newest with { Claim = MdocClaim.AgeOver18 with { DocType = docType } }));
 
+    [Fact]
+    public void A_library_that_gives_a_wrong_answer_at_the_start_is_not_used()
+    {
+        LongfellowProofs.CheckAnswers(proof => Task.FromResult(proof == Real.Newest));
+        Assert.Throws<InvalidOperationException>(() => LongfellowProofs.CheckAnswers(_ => Task.FromResult(true)));
+        Assert.Throws<InvalidOperationException>(() => LongfellowProofs.CheckAnswers(_ => Task.FromResult(false)));
+    }
+
     [Theory]
     [InlineData(150, 1, 1)] // Too little for even one, but a site with none would be useless.
     [InlineData(768, 2, 1)] // A container with 1 GB.

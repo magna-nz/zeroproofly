@@ -99,26 +99,22 @@ public class SetupTests
     [InlineData("fails", HealthStatus.Unhealthy, "Not ready: OutOfMemoryException.")]
     public async Task The_health_check_says_what_is_wrong_but_no_details(string library, HealthStatus status, string? description)
     {
-        WorkingCheck? working = null;
-        working = new WorkingCheck(library switch
+        var clock = new Clock();
+        var working = new WorkingCheck(library switch
         {
             "works" => () => Task.CompletedTask,
             "fails" => () => throw new OutOfMemoryException("a detail"),
-            _ => () =>
-            {
-                working!.Answered();
-                return new TaskCompletionSource().Task;
-            }
-        }, new FastClock());
+            _ => () => new TaskCompletionSource().Task
+        }, clock);
         var health = new LongfellowHealth(working, isDevelopment: false, LoggerFactory.Create(_ => { }).CreateLogger("test"));
-        var result = await health.CheckHealthAsync(new() { Registration = new("longfellow", health, HealthStatus.Unhealthy, null) });
+        var check = health.CheckHealthAsync(new() { Registration = new("longfellow", health, HealthStatus.Unhealthy, null) });
+        if (library == "busy")
+        {
+            clock.Pass(TimeSpan.FromSeconds(5));
+            working.Answered();
+            clock.Pass(TimeSpan.FromSeconds(5));
+        }
+        var result = await check;
         Assert.Equal((status, description), (result.Status, result.Description));
-    }
-
-    /// <summary>Its timers ring after a hundredth of the time.</summary>
-    private sealed class FastClock : TimeProvider
-    {
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
-            base.CreateTimer(callback, state, dueTime > TimeSpan.Zero ? dueTime / 100 : dueTime, period);
     }
 }

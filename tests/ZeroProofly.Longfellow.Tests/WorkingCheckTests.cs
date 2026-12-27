@@ -169,51 +169,26 @@ public class WorkingCheckTests
     }
 
     [Fact]
+    public async Task Busy_is_not_broken_long_after_the_start_either()
+    {
+        var checks = new Queue<Task>([Task.CompletedTask, new TaskCompletionSource().Task]);
+        var working = Create(checks.Dequeue);
+        Assert.True(await working.IsReadyAsync(default));
+        _clock.Pass(TimeSpan.FromHours(1));
+        var ready = working.IsReadyAsync(default);
+        working.Answered();
+        _clock.Pass(TimeSpan.FromSeconds(9));
+        working.Answered();
+        _clock.Pass(TimeSpan.FromSeconds(1));
+        Assert.False(await ready);
+    }
+
+    [Fact]
     public async Task Whoever_asks_can_stop_waiting()
     {
         using var stop = new CancellationTokenSource();
         var ready = Create(() => new TaskCompletionSource().Task).IsReadyAsync(stop.Token);
         await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ready);
-    }
-
-    /// <summary>Moves only when told to.</summary>
-    private sealed class Clock : TimeProvider
-    {
-        private readonly Lock _lock = new();
-        private readonly List<Timer> _timers = [];
-        private long _now;
-
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => Interlocked.Read(ref _now);
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = new Timer(() => callback(state), GetTimestamp() + dueTime.Ticks);
-            lock (_lock) _timers.Add(timer);
-            return timer;
-        }
-
-        public void Pass(TimeSpan time)
-        {
-            var now = Interlocked.Add(ref _now, time.Ticks);
-            Timer[] due;
-            lock (_lock)
-            {
-                due = [.. _timers.Where(t => t.At <= now)];
-                _timers.RemoveAll(t => t.At <= now);
-            }
-            foreach (var timer in due) timer.Ring();
-        }
-
-        private sealed class Timer(Action ring, long at) : ITimer
-        {
-            private volatile bool _isStopped;
-            public long At => at;
-            public void Ring() { if (!_isStopped) ring(); }
-            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
-            public void Dispose() => _isStopped = true;
-            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
-        }
     }
 }

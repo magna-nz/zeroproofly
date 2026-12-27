@@ -103,9 +103,9 @@ else
 <div class="table-wrap"><table><thead><tr><th>Result</th><th>What it means</th></tr></thead><tbody>
 <tr><td>Healthy</td><td>It gave the right answers about two stored proofs in the last minute: one that holds, and one that does not</td></tr>
 <tr><td>Degraded</td><td>Too busy to check the stored proofs in 10 seconds, but still answering others. ASP.NET Core still replies 200</td></tr>
-<tr><td>Unhealthy</td><td>The library gives a wrong answer, fails, answers nothing, or has not finished the stored proofs after a minute. The log says which</td></tr>
+<tr><td>Unhealthy</td><td>The library gives a wrong answer, fails, answers nothing, or has not finished the stored proofs after a minute. The log has the error</td></tr>
 </tbody></table></div>
-<p>It checks the stored proofs at most once a minute while all is well, and at most every 10 seconds when it is not, however often it is asked.</p>
+<p>It checks the stored proofs at most once a minute while all is well, and at most every 10 seconds when it is not, however often it is asked. An answer can take 10 seconds, so give whatever reads your health page longer than that.</p>
 <p>In development it is healthy with <code>PretendProofs</code> too. Anywhere else, it is unhealthy if the site does not use <code>LongfellowProofs</code>.</p>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Both checks</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Website/Program.cs">builder.Services.AddHealthChecks().AddZeroProoflyVerifier().AddZeroProoflyLongfellow();</code></pre></div></div>

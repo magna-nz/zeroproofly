@@ -11,16 +11,20 @@ public class StandInTests
     private readonly ConcurrentQueue<ZkProofRequest> _asked = [];
     private TaskCompletionSource<bool> _visitors = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>So that a mistake fails a test, and does not make it wait for ever.</summary>
+    private static readonly TimeSpan Soon = TimeSpan.FromSeconds(30);
+
     private static readonly ZeroKnowledgeProof Visitor = new(Real.Older.SystemId, new MdocClaim("type", "space", "element"), "2026-12-28T01:02:03Z",
         [.. Enumerable.Range(0, 64).Select(i => (byte)i)], [1, 2, 3], [4, 5]);
 
-    private LongfellowProofs Create(int atOnce = 1, Func<bool, bool>? answer = null) => new(new LongfellowProofs.Library((request, ct) =>
+    private LongfellowProofs Create(int atOnce = 1, Func<bool, bool>? answer = null, TimeProvider? clock = null, Task<bool>? never = null) => new(new LongfellowProofs.Library((request, ct) =>
     {
         _asked.Enqueue(request);
         if (request.Proof.Length == Visitor.Proof.Length) return _visitors.Task.WaitAsync(ct);
+        if (never is not null) return never;
         var isRight = request.Timestamp == Real.Newest.Timestamp;
         return Task.FromResult(answer is null ? isRight : answer(isRight));
-    }, [Real.Older.SystemId, Real.Newest.SystemId], atOnce), TimeProvider.System);
+    }, [Real.Older.SystemId, Real.Newest.SystemId], atOnce), clock ?? TimeProvider.System);
 
     [Fact]
     public async Task Every_value_is_passed_on_and_so_is_the_answer()
@@ -53,19 +57,20 @@ public class StandInTests
         {
             using var stop = new CancellationTokenSource();
             var inside = Enumerable.Range(0, 101 * atOnce).Select(_ => proofs.VerifyAsync(Visitor, stop.Token)).ToArray();
-            for (var i = 0; i < 20; i++) await Assert.ThrowsAsync<InvalidOperationException>(() => proofs.VerifyAsync(Visitor));
+            for (var i = 0; i < 20; i++) await Assert.ThrowsAsync<InvalidOperationException>(() => proofs.VerifyAsync(Visitor).WaitAsync(Soon));
             Assert.All(inside, t => Assert.False(t.IsCompleted));
 
             // Strangers can fill the queue, and that does not make the library look broken.
-            await proofs.Working.CheckNowAsync();
+            await proofs.Working.CheckNowAsync().WaitAsync(Soon);
 
             if (end == "cancelled") await stop.CancelAsync();
             else if (end == "failed") _visitors.SetException(new OutOfMemoryException());
             else _visitors.SetResult(true);
             foreach (var task in inside)
             {
-                if (end == "answered") Assert.True(await task);
-                else await Assert.ThrowsAnyAsync<Exception>(() => task);
+                if (end == "answered") Assert.True(await task.WaitAsync(Soon));
+                else if (end == "failed") await Assert.ThrowsAsync<OutOfMemoryException>(() => task.WaitAsync(Soon));
+                else await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Soon));
             }
             _visitors = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
@@ -91,5 +96,27 @@ public class StandInTests
 
     /// <summary>The health check needs this to tell a busy library from one that is stuck.</summary>
     [Fact]
-    public void Answers_are_reported() => Assert.True(Create().Working.HasAnsweredLately);
+    public async Task Answers_to_visitors_are_reported()
+    {
+        var clock = new Clock();
+        var proofs = Create(clock: clock);
+        clock.Pass(TimeSpan.FromSeconds(11));
+        Assert.False(proofs.Working.HasAnsweredLately);
+        _visitors.SetResult(false);
+        await proofs.VerifyAsync(Visitor);
+        Assert.True(proofs.Working.HasAnsweredLately);
+    }
+
+    [Fact]
+    public async Task A_library_that_hangs_at_the_start_is_not_used()
+    {
+        var clock = new Clock();
+        var start = Task.Factory.StartNew(() => Create(clock: clock, never: new TaskCompletionSource<bool>().Task), TaskCreationOptions.LongRunning);
+        while (!start.IsCompleted)
+        {
+            clock.Pass(TimeSpan.FromSeconds(1)); // It may not have begun to wait yet.
+            await Task.Delay(1, TestContext.Current.CancellationToken);
+        }
+        Assert.Contains("in a minute", (await Assert.ThrowsAsync<InvalidOperationException>(() => start)).Message);
+    }
 }

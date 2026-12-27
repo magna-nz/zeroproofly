@@ -33,7 +33,7 @@ public sealed class LongfellowProofs : IZeroKnowledgeProofs
     /// at most half of the memory, and leave one processor free.
     /// </param>
     /// <exception cref="PlatformNotSupportedException">This is not Linux x64, or something that the library needs is missing. The message says what to do.</exception>
-    /// <exception cref="InvalidOperationException">The library gives wrong answers on this server.</exception>
+    /// <exception cref="InvalidOperationException">The library gives wrong answers on this server, or none.</exception>
     public LongfellowProofs(int? maxAtOnce = null) : this(Load(maxAtOnce), TimeProvider.System)
     {
     }
@@ -46,7 +46,15 @@ public sealed class LongfellowProofs : IZeroKnowledgeProofs
         SystemIds = Array.AsReadOnly(library.SystemIds.Reverse().ToArray()); // Newest first.
         // Not through the queue: a full one is not a broken library.
         Working = new WorkingCheck(() => CheckAnswersAsync(proof => AskAsync(proof, default)), clock);
-        Working.CheckNowAsync().GetAwaiter().GetResult();
+        var check = Working.CheckNowAsync();
+        try
+        {
+            check.WaitAsync(WorkingCheck.StuckAfter, clock).GetAwaiter().GetResult();
+        }
+        catch (TimeoutException e) when (!check.IsCompleted)
+        {
+            throw new InvalidOperationException("The proof library did not check the stored proofs in a minute, so it cannot be used on this server.", e);
+        }
     }
 
     internal sealed record Library(Func<ZkProofRequest, CancellationToken, Task<bool>> VerifyAsync, IEnumerable<string> SystemIds, int MaxAtOnce);

@@ -55,13 +55,21 @@
 <p>This works with a <strong>zero-knowledge proof</strong>. That is a calculation that shows a statement is true, without showing why. You do not need to know the mathematics to use these libraries.</p>
 <figure><picture><source media="(prefers-reduced-motion: reduce)" srcset="how-it-works.png"><img src="how-it-works.gif" alt="Animation in five steps. A bank checks its own records and gives Alice&#39;s wallet a signed credential that says over 18. A wine shop asks if she is over 18. She agrees, and her wallet makes a new proof. The shop learns only that the answer is yes and that her bank signed it. Another site gets a different proof, and nothing in the two proofs shows that both came from Alice." width="960" height="540"></picture><figcaption>Alice proves that she is over 18. <a href="how-it-works.html">Read what happens in each step.</a></figcaption></figure>
 <div class="note"><p><strong>This is a preview.</strong> Nobody outside the project has reviewed its security. It has been tried on an Android emulator, but not yet on a real phone. Nothing is on NuGet yet. Do not rely on it for anything important. <a href="status.html">See what works today.</a></p></div>
+<h3>What it is</h3>
+<p>ZeroProofly is a .NET library for the two server sides. <strong>Issuers</strong> give people credentials, with OpenID4VCI. <strong>Sites</strong>, also called verifiers, ask for zero-knowledge proofs and check them, with OpenID4VP or the browser's Digital Credentials API. <code>ZeroProofly.Longfellow</code> checks the mathematics.</p>
+<p>It is built on the same standards that the EU chose for age verification: ISO mdoc, OpenID4VCI, OpenID4VP and Longfellow. <strong>It is not a wallet, and nothing in it runs on a phone.</strong> It is not only for age: an issuer can also give <a href="facts.html">facts of its own</a>, such as "club member".</p>
 <h3>Three parties</h3>
-<div class="table-wrap"><table><thead><tr><th>Party</th><th>Example</th><th>What it does</th></tr></thead><tbody>
-<tr><td><strong>Issuer</strong></td><td>A bank</td><td>Already knows the person. It signs a <strong>credential</strong> that says one thing, such as "over 18"</td></tr>
-<tr><td><strong>Wallet</strong></td><td>An app on a phone</td><td>Keeps the credential. Makes a proof from it when its owner agrees</td></tr>
-<tr><td><strong>Site</strong></td><td>A wine shop</td><td>Asks the question and checks the proof</td></tr>
+<div class="table-wrap"><table><thead><tr><th>Party</th><th>Example</th><th>What it does</th><th>Built with</th></tr></thead><tbody>
+<tr><td><strong>Issuer</strong></td><td>A bank</td><td>Already knows the person. It signs a <strong>credential</strong> that says one thing, such as "over 18"</td><td>ZeroProofly (.NET)</td></tr>
+<tr><td><strong>Wallet</strong></td><td>An app on a phone</td><td>Keeps the credential. Makes a proof from it when its owner agrees</td><td><a href="https://github.com/openwallet-foundation/multipaz">Multipaz</a> (Kotlin, for Android, iOS and desktop, Apache 2.0, from the OpenWallet Foundation), or an existing wallet that follows the same standards</td></tr>
+<tr><td><strong>Site</strong></td><td>A wine shop</td><td>Asks the question and checks the proof</td><td>ZeroProofly (.NET) and <code>ZeroProofly.Longfellow</code></td></tr>
 </tbody></table></div>
-<p>ZeroProofly is the code for the issuer and the site. The wallet is a separate app, made by someone else. <a href="standards.html#wallets">We know of no wallet app that works with it yet.</a></p>
+<h3>Wallets today</h3>
+<ul>
+<li><strong>The EU's age verification app:</strong> a debug build, on an Android emulator, sent a ZeroProofly site a proof that <code>ZeroProofly.Longfellow</code> accepts. But sites cannot trust the EU's issuers yet, and ZeroProofly's issuers cannot give credentials to that app. Nobody has tried the released app on a real phone.</li>
+<li><strong>Multipaz:</strong> its library collects from our issuers and proves to our sites in our tests, also in a small test app on an Android emulator. A team can build a wallet with it. Nobody has tried a real phone.</li>
+</ul>
+<p><a href="standards.html#wallets">Read what works with which wallet, and what has not been tried.</a></p>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">What a shop writes</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =&gt;
 {
@@ -89,7 +97,7 @@
 </ul>
 <h3>It does not suit you if</h3>
 <ul>
-<li>you need something for real visitors today. There is <a href="standards.html#wallets">no wallet app</a> that we know works with it</li>
+<li>you need something for real visitors today. There is <a href="standards.html#wallets">no wallet app that people use</a> and that we know works with it</li>
 <li>you need to know who the person is. This is made to hide that</li>
 <li>a law or contract names a certain product or approval. This has none.</li>
 </ul>

@@ -85,17 +85,46 @@
 <div class="prose">
 <div class="eyebrow">Who can use it</div>
 <h2>Wallets <a class="anchor" href="#wallets" aria-label="Link to this section">#</a></h2>
-<p><strong>We know of no wallet app that works with ZeroProofly today.</strong></p>
-<p>What we have tested is a library for making wallets: <a href="https://github.com/openwallet-foundation/multipaz">Multipaz</a> 0.103.0, on desktop Java. It collects credentials and makes proofs that our sites accept. It does the same in <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/android/README.md">a small test app</a> on an Android emulator. Nobody has tried it on a real phone yet.</p>
-<p>A wallet needs all of this:</p>
+<p><strong>ZeroProofly is not a wallet.</strong> It is a .NET library for the two server sides: issuers, which give credentials with OpenID4VCI, and sites, which ask for zero-knowledge proofs and check them, with OpenID4VP or the browser's Digital Credentials API. <code>ZeroProofly.Longfellow</code> checks the mathematics. Nothing in it runs on a phone. It is built on the same standards that the EU chose for age verification, and it is not only for age: an issuer can also give <a href="facts.html">facts of its own</a>.</p>
+<h3>Who builds what</h3>
+<div class="table-wrap"><table><thead><tr><th>Role</th><th>Built with</th></tr></thead><tbody>
+<tr><td><strong>Issuer</strong></td><td>ZeroProofly (.NET)</td></tr>
+<tr><td><strong>Site</strong></td><td>ZeroProofly (.NET) and <code>ZeroProofly.Longfellow</code></td></tr>
+<tr><td><strong>Wallet</strong></td><td><a href="https://github.com/openwallet-foundation/multipaz">Multipaz</a> (Kotlin, for Android, iOS and desktop, Apache 2.0, from the OpenWallet Foundation), or an existing wallet that follows the same standards</td></tr>
+</tbody></table></div>
+<p><strong>We know of no wallet app that people use and that works with ZeroProofly today.</strong></p>
+<h3>What a wallet needs</h3>
 <ul>
 <li>ISO mdoc credentials with P-256 keys</li>
 <li>OpenID4VCI with a pre-authorized code, and DPoP</li>
 <li>OpenID4VP with a signed request, and an encrypted answer sent to the site. Or the browser's Digital Credentials API, <a href="site.html#browser">if the site turns it on</a></li>
 <li>Longfellow proofs, with the names above.</li>
 </ul>
-<p><strong>The EU's age verification app does not work with it.</strong> Our sites can now ask in the way that app needs, through the browser. A test build of that app has already sent one of our sites a proof that holds. But sites cannot trust its issuers yet, because those use certificates from a certificate authority, and we trust exact certificates only. And the app collects only from issuers that are built into it, so not from yours. We use the same document type for ages, <code>eu.europa.ec.av.1</code>, but the EU has nothing to do with this project.</p>
+<p>The names used to ask for zero-knowledge proofs over OpenID4VP are not standardised yet, and may change.</p>
+<h3>The EU's age verification app</h3>
+<p>This is how it stands today:</p>
+<ul>
+<li><strong>A proof from it holds.</strong> On 28 December 2026, a debug build of its release 2026.11-1, on an Android emulator, sent a ZeroProofly site a zero-knowledge proof through the browser. <code>ZeroProofly.Longfellow</code> accepts that proof. CI keeps that answer as a test, so a change that stops us reading it fails.</li>
+<li><strong>Sites cannot trust the EU's issuers yet.</strong> Those use certificates from a certificate authority, and we trust exact certificates only. So the site refused that proof. A package for that, <code>ZeroProofly.EuAge</code>, is planned. It is not available. <a href="https://github.com/magna-nz/zeroproofly/blob/main/design/eu-age-trust.md">The draft design</a></li>
+<li><strong>ZeroProofly's issuers cannot give credentials to the EU app.</strong> It collects only from issuers that are built into it and registered on the EU's list, under the EU's certificate rules.</li>
+<li><strong>ZeroProofly refuses a credential sent without a proof</strong>, because that shows the credential. The EU's rules ask sites to accept one when a phone cannot make a proof. So a ZeroProofly site does not fully meet the EU's rules, and phones that cannot make a proof fail.</li>
+<li><strong>No released EU app on a real phone has been tried.</strong> The released app refused to run on an emulator. On one real phone, Google Play services failed before the app was asked.</li>
+</ul>
+<p>We use the same document type for ages, <code>eu.europa.ec.av.1</code>, but the EU has nothing to do with this project, and has not approved or reviewed it. <a href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md#the-eus-age-verification-app">The specification has the details.</a></p>
+<h3>Multipaz</h3>
+<p>This is how it stands today:</p>
+<ul>
+<li><strong>Its library works with ZeroProofly in our tests.</strong> Multipaz 0.103.0, on desktop Java, collects from our issuers and proves to our sites in <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">the interop test</a>.</li>
+<li><strong>Our Android test app is built with it.</strong> <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/android/README.md">That app</a> passed 33 checks on an Android emulator. It is only for the test.</li>
+<li><strong>A team can build a wallet with Multipaz.</strong> A real wallet still needs its own screens, consent, PIN or fingerprint, backup, a release in the app stores, and a security review.</li>
+</ul>
 <p>An issuer can also build a wallet into an app that its customers already have.</p>
+<h3>Not tried</h3>
+<ul>
+<li>Multipaz's own wallet app</li>
+<li>a real phone, with any wallet</li>
+<li>other wallets, such as the EU's reference wallet, wwWallet and Google Wallet. Google Wallet holds only IDs from issuers that Google works with.</li>
+</ul>
 </div>
 <div class="rail"><p class="rail-note">If you make a wallet and want to try it, <a href="https://github.com/magna-nz/zeroproofly/issues">open an issue</a>. We would like to help.</p></div>
 </div>

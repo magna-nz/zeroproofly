@@ -54,6 +54,7 @@
 <figure><picture><source media="(prefers-reduced-motion: reduce)" srcset="how-it-works.png"><img src="how-it-works.gif" alt="Animation in five steps. A bank checks its own records and gives Alice&#39;s wallet a signed credential that says over 18. A wine shop asks if she is over 18. She agrees, and her wallet makes a new proof. The shop learns only that the answer is yes and that her bank signed it. Another site gets a different proof, and nothing in the two proofs shows that both came from Alice." width="960" height="540"></picture></figure>
 <p>An ordinary signed document has a problem. If Alice shows the same one to two sites, both see the same signature. They can compare notes and learn that it was the same person.</p>
 <p>So her wallet never shows the credential. It sends a <strong>proof</strong> that it holds one. The wallet makes a new proof each time, and two proofs from one credential look unrelated.</p>
+<p>ZeroProofly is the code for the bank's server and the shop's server. The wallet is an app on Alice's phone, made by someone else, for example with <a href="https://github.com/openwallet-foundation/multipaz">Multipaz</a>. <a href="standards.html#wallets">See which wallets have been tried.</a></p>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">What the site ends up with</span><span class="cb-lang">text</span></div><pre><code class="language-text">Fact       age_over_18 is true
 Issuer     https://id.example

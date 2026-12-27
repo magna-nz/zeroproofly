@@ -27,6 +27,8 @@ public static class TrustList
     {
         ArgumentNullException.ThrowIfNull(signer);
         ArgumentNullException.ThrowIfNull(content);
+        // A signed list has no place for them, and leaving them out without a word would trust less than the caller meant.
+        if (content.AuthorityIssuers is { Count: > 0 }) throw new ArgumentException("A signed trust list cannot hold issuers with an authority.", nameof(content));
         var claims = new JsonObject
         {
             ["iss"] = listIssuer,

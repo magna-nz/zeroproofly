@@ -1,0 +1,183 @@
+using System.Formats.Asn1;
+using Org.BouncyCastle.Asn1;
+using Org.BouncyCastle.Asn1.X509;
+
+namespace ZeroProofly.Core.Crypto;
+
+/// <summary>An X.509 certificate of an authority's issuer (SPEC.md section 4), read but not yet trusted.</summary>
+internal sealed class AuthorityCertificate
+{
+    public required byte[] Der { get; init; }
+    public required byte[] Subject { get; init; }
+    public required byte[] Issuer { get; init; }
+    /// <summary>Null if the key is not P-256.</summary>
+    public required byte[]? PublicKey { get; init; }
+    public required bool IsAuthority { get; init; }
+    public required DateTimeOffset NotBefore { get; init; }
+    public required DateTimeOffset NotAfter { get; init; }
+    /// <summary>Null if the certificate does not limit what its key may do.</summary>
+    public required int? KeyUsage { get; init; }
+    /// <summary>A critical extension that is not known here, or a critical purpose that does not allow signing mdocs.</summary>
+    public required bool HasUnknownLimit { get; init; }
+    public required bool SignedWithEs256 { get; init; }
+    public required byte[] SignedPart { get; init; }
+    public required byte[] Signature { get; init; }
+
+    public bool IsValidAt(DateTimeOffset now) => NotBefore <= now && now <= NotAfter;
+}
+
+/// <summary>
+/// Certificates of issuers whose document signing certificates come from an authority, such as those on the EU's age verification list.
+/// Unlike <see cref="Certificates"/>, these are made by others, so more shapes are read. Only the rules of section 4 make one trusted.
+/// </summary>
+internal static class AuthorityCertificates
+{
+    /// <summary>
+    /// ISO 18013-5's purpose for a document signing key, any purpose, and the spelling that the EU's reference issuer writes for ISO's. A critical list
+    /// of purposes without one of them is for something else.
+    /// </summary>
+    private static readonly string[] SigningPurposes = ["1.0.18013.5.1.2", "2.5.29.37.0", "1.3.130.2.0.0.1.2"];
+
+    private static readonly DerObjectIdentifier[] Known =
+    [
+        X509Extensions.BasicConstraints, X509Extensions.KeyUsage, X509Extensions.ExtendedKeyUsage, X509Extensions.SubjectKeyIdentifier,
+        X509Extensions.AuthorityKeyIdentifier, X509Extensions.CrlDistributionPoints, X509Extensions.SubjectAlternativeName,
+        X509Extensions.IssuerAlternativeName, X509Extensions.CertificatePolicies, X509Extensions.AuthorityInfoAccess,
+    ];
+
+    /// <exception cref="FormatException">Not a strict DER X.509 version 3 certificate.</exception>
+    public static AuthorityCertificate Read(byte[] der)
+    {
+        ArgumentNullException.ThrowIfNull(der);
+        try
+        {
+            return ReadCore(der);
+        }
+        catch (Exception e) when (e is not FormatException)
+        {
+            // BouncyCastle reports bad input with many exception types.
+            throw new FormatException("Not a valid certificate.", e);
+        }
+    }
+
+    /// <summary>
+    /// Whether this anchor vouches for this document signing certificate now: it is the anchor exactly, and the anchor is not an authority, or the anchor
+    /// is an authority that signed it with no certificate between. Never the issuer of an anchor that is not an authority.
+    /// </summary>
+    public static bool Vouches(AuthorityCertificate anchor, AuthorityCertificate signer, DateTimeOffset now)
+    {
+        if (!CanSign(signer, now)) return false;
+        if (!anchor.IsAuthority) return anchor.Der.AsSpan().SequenceEqual(signer.Der);
+        if (anchor.PublicKey is not { } key) return false;
+        return anchor.IsValidAt(now) && !anchor.HasUnknownLimit
+            && (anchor.KeyUsage is not { } usage || (usage & Org.BouncyCastle.Asn1.X509.KeyUsage.KeyCertSign) != 0)
+            && !anchor.Der.AsSpan().SequenceEqual(signer.Der)
+            && signer.Issuer.AsSpan().SequenceEqual(anchor.Subject)
+            && signer.SignedWithEs256 && P256.VerifyCertificate(key, signer.SignedPart, signer.Signature);
+    }
+
+    /// <summary>What a document signing certificate must be, whoever vouches for it.</summary>
+    private static bool CanSign(AuthorityCertificate signer, DateTimeOffset now) =>
+        signer.IsValidAt(now) && signer.PublicKey is not null && !signer.IsAuthority && !signer.HasUnknownLimit
+        && (signer.KeyUsage is not { } usage || (usage & Org.BouncyCastle.Asn1.X509.KeyUsage.DigitalSignature) != 0);
+
+    private static AuthorityCertificate ReadCore(byte[] der)
+    {
+        var certificate = X509CertificateStructure.GetInstance(Asn1Object.FromByteArray(der));
+        Require(certificate.GetDerEncoded().AsSpan().SequenceEqual(der), "not DER"); // BouncyCastle also reads looser encodings.
+        var signedPart = certificate.TbsCertificate;
+        Require(signedPart.Version == 3, "not version 3");
+        Require(Same(certificate.SignatureAlgorithm, signedPart.Signature), "two signature algorithms");
+
+        var notBefore = new DateTimeOffset(signedPart.StartDate.ToDateTime().ToUniversalTime());
+        var notAfter = new DateTimeOffset(signedPart.EndDate.ToDateTime().ToUniversalTime());
+        Require(notBefore < notAfter, "ends before it starts");
+
+        var publicKey = Same(signedPart.SubjectPublicKeyInfo.Algorithm, P256.KeyIdentifier)
+            ? P256.ReadCertificateKey(signedPart.SubjectPublicKeyInfo.PublicKey.GetOctets()) : null;
+        if (publicKey is not null) RequirePoint(publicKey);
+
+        var (isAuthority, keyUsage, unknownLimit) = ReadExtensions(signedPart.Extensions);
+        var receivedSignedPart = new AsnReader(der, AsnEncodingRules.DER).ReadSequence().PeekEncodedValue().ToArray();
+        return new AuthorityCertificate
+        {
+            Der = [.. der],
+            Subject = signedPart.Subject.GetDerEncoded(),
+            Issuer = signedPart.Issuer.GetDerEncoded(),
+            PublicKey = publicKey,
+            IsAuthority = isAuthority,
+            NotBefore = notBefore,
+            NotAfter = notAfter,
+            KeyUsage = keyUsage,
+            HasUnknownLimit = unknownLimit,
+            SignedWithEs256 = Same(certificate.SignatureAlgorithm, P256.SignatureIdentifier),
+            SignedPart = receivedSignedPart,
+            Signature = certificate.Signature.GetOctets(),
+        };
+    }
+
+    private static (bool IsAuthority, int? KeyUsage, bool UnknownLimit) ReadExtensions(X509Extensions? extensions)
+    {
+        if (extensions is null) return (false, null, false);
+        var unknownLimit = false;
+        foreach (var oid in extensions.GetExtensionOids())
+        {
+            var extension = extensions.GetExtension(oid);
+            if (extension.IsCritical && !Known.Contains(oid)) unknownLimit = true;
+            RequireDer(oid, extension);
+        }
+
+        var isAuthority = extensions.GetExtension(X509Extensions.BasicConstraints) is { } constraints && BasicConstraints.GetInstance(constraints.GetParsedValue()).IsCA();
+        int? keyUsage = extensions.GetExtension(X509Extensions.KeyUsage) is { } usage ? KeyUsage.GetInstance(usage.GetParsedValue()).IntValue : null;
+        if (extensions.GetExtension(X509Extensions.ExtendedKeyUsage) is { IsCritical: true } purposes
+            && !ExtendedKeyUsage.GetInstance(purposes.GetParsedValue()).GetAllUsages().Any(p => SigningPurposes.Contains(p.Id)))
+            unknownLimit = true;
+        return (isAuthority, keyUsage, unknownLimit);
+    }
+
+    /// <summary>
+    /// Each extension's value must be strict DER too. One that is used here, or is critical, is read as its own type and must give the same bytes again,
+    /// which also refuses a default written out, such as CA=false. Any other must at least be DER. Not more, because the EU's own test authority,
+    /// "Age Verification Issuer CA 01", has an Issuer Alternative Name that is not one, and nothing reads it.
+    /// </summary>
+    private static void RequireDer(DerObjectIdentifier oid, X509Extension extension)
+    {
+        var value = extension.GetParsedValue();
+        var used = oid.Equals(X509Extensions.BasicConstraints) || oid.Equals(X509Extensions.KeyUsage) || oid.Equals(X509Extensions.ExtendedKeyUsage);
+        Asn1Encodable typed =
+            !used && !extension.IsCritical ? value
+            : oid.Equals(X509Extensions.BasicConstraints) ? BasicConstraints.GetInstance(value)
+            // Written again from its bits, as BouncyCastle keeps the count of unused bits that it read.
+            : oid.Equals(X509Extensions.KeyUsage) ? new KeyUsage(KeyUsage.GetInstance(value).IntValue)
+            : oid.Equals(X509Extensions.ExtendedKeyUsage) ? ExtendedKeyUsage.GetInstance(value)
+            : oid.Equals(X509Extensions.SubjectKeyIdentifier) ? SubjectKeyIdentifier.GetInstance(value)
+            : oid.Equals(X509Extensions.AuthorityKeyIdentifier) ? AuthorityKeyIdentifier.GetInstance(value)
+            : oid.Equals(X509Extensions.CrlDistributionPoints) ? CrlDistPoint.GetInstance(value)
+            : oid.Equals(X509Extensions.SubjectAlternativeName) || oid.Equals(X509Extensions.IssuerAlternativeName) ? GeneralNames.GetInstance(value)
+            : oid.Equals(X509Extensions.CertificatePolicies) ? CertificatePolicies.GetInstance(value)
+            : oid.Equals(X509Extensions.AuthorityInfoAccess) ? AuthorityInformationAccess.GetInstance(value)
+            : value;
+        Require(typed.GetDerEncoded().AsSpan().SequenceEqual(extension.Value.GetOctets()), "an extension is not DER");
+    }
+
+    /// <summary>A point that is not on P-256 cannot be anyone's key.</summary>
+    private static void RequirePoint(byte[] publicKey)
+    {
+        try
+        {
+            P256.RequirePublicKey(publicKey);
+        }
+        catch (ArgumentException)
+        {
+            throw new FormatException("Certificate refused: its key is not a point on P-256.");
+        }
+    }
+
+    private static bool Same(AlgorithmIdentifier received, AlgorithmIdentifier expected) =>
+        received.GetDerEncoded().AsSpan().SequenceEqual(expected.GetDerEncoded()); // With its parameters.
+
+    private static void Require(bool condition, string problem)
+    {
+        if (!condition) throw new FormatException($"Certificate refused: {problem}.");
+    }
+}

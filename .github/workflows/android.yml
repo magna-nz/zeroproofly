@@ -3,7 +3,7 @@ name: android
 
 on:
   push:
-    branches: [main, claude/android-interop]
+    branches: [main]
     paths: &paths
       - .github/workflows/android.yml
       - interop/**

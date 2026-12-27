@@ -51,7 +51,7 @@ HTTPS is checked as usual. In the test build, names under `.example` lead to the
 
 ## What it shows
 
-On 28 December 2026, with Multipaz 0.103.0 on Android 15 in an emulator, all @CHECKS@ checks passed:
+On 28 December 2026, with Multipaz 0.103.0 on Android 15 in an emulator, all 30 checks passed:
 
 - **Collecting:** over 18 with a transaction code, and a fact of our own without one. A wrong code gives nothing. After three wrong codes, the right one does not work either. An offer works once.
 - **Proving:** over 18, a fact of our own, and two facts from two issuers in one answer. Also after the app was closed and opened again, and for a site that is open on another device. The app shows who asks, for what, and which issuer says so.
@@ -61,11 +61,22 @@ On 28 December 2026, with Multipaz 0.103.0 on Android 15 in an emulator, all @CH
 
 ## Numbers
 
-**These are from an emulator on an Apple M4 Pro, not from a phone.** A phone can be much slower, and a cheap one slower still.
+**These are from emulators, not from a phone.** They use the computer's own processor, so a phone will differ, and a cheap one can be much slower. "Usual" is the median.
 
-| | |
-|---|---|
-@NUMBERS@
+| | Emulator on an Apple M4 Pro | Emulator on GitHub's Linux runner |
+|---|---|---|
+| Making a proof, usual | 0.4 s | 5.9 s |
+| Making a proof, fastest and slowest of 11 | 0.38 to 0.42 s | 5.4 to 6.9 s |
+| From the owner's yes to the site's reply, for one fact, usual | 0.9 s | 6.6 s |
+| Reading the proof circuits, once each time the app starts | 0.3 s | 0.7 s |
+| Memory while making a proof, on top of the app's own | 145 MB | 135 MB |
+| Memory of the whole app at that moment | 344 MB | 319 MB |
+
+The test build of the app is 16 MB. It holds the proof code for two kinds of processor, 2.4 MB for arm64 and 3.0 MB for x86_64, and a phone needs only one.
+
+## In GitHub Actions
+
+[The `android` workflow](../../.github/workflows/android.yml) runs the same command on an emulator when this folder or the code that it tests changes. It takes about 7 minutes, and keeps the pictures. A pull request can be merged without it.
 
 ## Not tested
 

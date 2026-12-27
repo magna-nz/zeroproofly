@@ -83,7 +83,7 @@
 <h2>Known limits <a class="anchor" href="#limits" aria-label="Link to this section">#</a></h2>
 <p>These are not bugs that we plan to fix soon. Most come from the design, or from the standards. Decide if you can live with them.</p>
 <div class="table-wrap"><table><thead><tr><th>Limit</th><th>What helps</th></tr></thead><tbody>
-<tr><td><strong>Not reviewed, and not tried on a phone</strong></td><td>Wait, or help us</td></tr>
+<tr><td><strong>Not reviewed, and tried only on an Android emulator</strong>, not yet on a real phone</td><td>Wait, or help us</td></tr>
 <tr><td><strong>Not safe against quantum computers.</strong> Someone with a large one could forge credentials</td><td>Nothing here. The proofs work only with P-256, an older kind of signature</td></tr>
 <tr><td><strong>People can lend their credentials.</strong> Nobody can tell, because proofs cannot be matched</td><td>Wallets that keep keys in the phone's secure hardware and ask for a fingerprint or face. If the risk is high, check the person in another way too</td></tr>
 <tr><td><strong>Two facts can come from two people</strong> who share a wallet</td><td>One rule at one issuer, instead of two facts</td></tr>
@@ -110,8 +110,9 @@
 <li>Unit tests and tests in real web servers, for the issuer and the site.</li>
 <li>Storage, with a real Redis.</li>
 <li>Real proofs from the Multipaz wallet library, checked with Longfellow. This includes proofs that must be refused: changed, late, repeated, or from the wrong issuer.</li>
+<li>A small test app that uses the same library, on an <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/android/README.md">Android emulator</a>.</li>
 </ul>
-<p>Not tested: phones, wallet apps that people use, and checking proofs on anything but Linux x64.</p>
+<p>Not tested: real phones, wallet apps that people use, and checking proofs on anything but Linux x64.</p>
 </div>
 <div class="rail"><p class="rail-note"><a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">The interop test</a> lists what it shows and what it does not.</p></div>
 </div>

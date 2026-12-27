@@ -85,6 +85,8 @@ app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =>
 <form method="post" action="/age-check"><button>Prove I'm over 18</button></form>
 ```
 
+**Some wallets answer only through the browser**, with its Digital Credentials API. Add `browserApi: true` to the check, `data-zeroproofly` to the form, and one script to the page to [ask that way too](https://magna-nz.github.io/zeroproofly/site.html#browser). The link stays as the fallback.
+
 **Set up the rate limit yourself**, here called "visitors", with `AddRateLimiter`. Strangers can call these addresses, and the library does not limit them. [samples/Website](samples/Website/Program.cs) has limits to copy.
 
 **`UseLongfellow` checks real proofs**, and is in the package `ZeroProofly.Longfellow`. It runs on Linux x64 only, and a site that calls it anywhere else does not start. The mathematics is checked by Google's Longfellow code, through [another company's package](https://www.nuget.org/packages/Tessio.Verifier.Core.Mdoc.Zk). **We have not reviewed either.** [Checking the proofs](https://magna-nz.github.io/zeroproofly/checking.html) says what the server needs, and how to use another library.
@@ -130,7 +132,7 @@ if (offer is null)
 
 The most important ones. [All of them](SPEC.md#12-known-limits) are in the specification.
 
-- **There is no wallet app that we know works with it.** We have tested only the [Multipaz](https://github.com/openwallet-foundation/multipaz) wallet library, on desktop Java.
+- **There is no wallet app that we know works with it.** We have tested only the [Multipaz](https://github.com/openwallet-foundation/multipaz) wallet library, on desktop Java and in a small test app on an Android emulator. The EU's age verification app [does not work with it](SPEC.md#the-eus-age-verification-app).
 - **People can lend their credentials**, and nobody can tell.
 - **A QR code can be passed on** to someone else. A button on the same device cannot.
 - **A credential cannot be recalled.** It works until it expires, after 2 to 3 weeks by default.
@@ -145,7 +147,7 @@ ZeroProofly does not invent a protocol or any cryptography.
 |---|---|
 | Credentials | [ISO/IEC 18013-5](https://www.iso.org/standard/69084.html) (mdoc), also used for mobile driving licences |
 | Collecting them | [OpenID4VCI 1.0](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html) |
-| Asking for proofs | [OpenID4VP 1.0](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html) |
+| Asking for proofs | [OpenID4VP 1.0](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html), and the [Digital Credentials API](https://www.w3.org/TR/digital-credentials/) of browsers |
 | Signatures | ES256 (P-256) |
 | Zero-knowledge proofs | [Longfellow](https://github.com/google/longfellow-zk), made by Google |
 

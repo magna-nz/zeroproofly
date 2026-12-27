@@ -7,5 +7,6 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../ZeroProofly.Verifier/ZeroProofly.Verifier.csproj" />
     <Compile Include="../Shared/*.cs" LinkBase="Shared" />
+    <EmbeddedResource Include="check.js" LogicalName="check.js" />
   </ItemGroup>
 </Project>

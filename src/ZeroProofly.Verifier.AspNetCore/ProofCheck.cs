@@ -12,10 +12,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace ZeroProofly.Verifier.AspNetCore;
 
-/// <summary>A whole same-device proof behind one button: starting it, the page the wallet returns to, and finishing it.</summary>
+/// <summary>A whole proof behind one button: starting it with a link or through the browser, the page the wallet returns to, and finishing it.</summary>
 internal static class ProofCheck
 {
     public const string ReturnPath = "/zeroproofly/return";
+    public const string ScriptPath = "/zeroproofly/check.js";
 
     /// <summary>Holds the address of the check that this browser started, so that the return page knows where to send the code.</summary>
     private const string CookieName = "__Host-zeroproofly-check";
@@ -26,6 +27,9 @@ internal static class ProofCheck
     private const string Script = """const form = document.forms[0]; form.elements.code.value = new URLSearchParams(location.hash.slice(1)).get("response_code") ?? ""; """
         + """history.replaceState(null, "", location.pathname); form.submit();""";
 
+    /// <summary>For the app's own pages. A file, so that it works with <c>script-src 'self'</c>.</summary>
+    private static readonly string CheckScript = ReadScript();
+
     private static readonly string Policy = $"default-src 'none'; script-src 'sha256-{Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(Script)))}'; "
         + "form-action 'self' https:; base-uri 'none'; frame-ancestors 'none'";
 
@@ -34,7 +38,7 @@ internal static class ProofCheck
     /// <summary>Registered if the return address is <see cref="ReturnPath"/>.</summary>
     public sealed class Marker;
 
-    public static IEndpointConventionBuilder Map(IEndpointRouteBuilder endpoints, string path, ProofPolicy policy, Func<HttpContext, ProofResult, Task<IResult>> finish)
+    public static IEndpointConventionBuilder Map(IEndpointRouteBuilder endpoints, string path, ProofPolicy policy, Func<HttpContext, ProofResult, Task<IResult>> finish, bool browserApi)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -50,6 +54,11 @@ internal static class ProofCheck
         var group = endpoints.MapGroup("");
         group.MapPost(path, (HttpContext context) => StartAsync(context, proofs, policy));
         group.MapPost($"{path.TrimEnd('/')}/finish", (HttpContext context) => FinishAsync(context, proofs, policy, finish));
+        if (browserApi)
+        {
+            group.MapPost($"{path.TrimEnd('/')}/browser", (HttpContext context) => StartInBrowserAsync(context, proofs, policy));
+            group.MapPost($"{path.TrimEnd('/')}/browser/answer", (HttpContext context) => proofs.ReceiveBrowserAnswerAsync(context));
+        }
         return group.ExcludeFromDescription();
     }
 
@@ -76,6 +85,29 @@ internal static class ProofCheck
             </body>
             </html>
             """, context.RequestAborted);
+    }
+
+    public static Task SendScriptAsync(HttpContext context)
+    {
+        context.Response.ContentType = "text/javascript; charset=utf-8";
+        context.Response.Headers.CacheControl = "max-age=3600";
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+        return context.Response.WriteAsync(CheckScript, context.RequestAborted);
+    }
+
+    private static string ReadScript()
+    {
+        using var reader = new StreamReader(typeof(ProofCheck).Assembly.GetManifestResourceStream("check.js")!);
+        return reader.ReadToEnd();
+    }
+
+    private static async Task StartInBrowserAsync(HttpContext context, BrowserProofs proofs, ProofPolicy policy)
+    {
+        Protect(context.Response);
+        if (!BrowserProofs.IsFromOwnPage(context)) return;
+        var request = await proofs.StartBrowserAsync(context, policy, context.RequestAborted);
+        context.Response.ContentType = HttpText.Json;
+        await context.Response.WriteAsync(request.Json, context.RequestAborted);
     }
 
     private static async Task StartAsync(HttpContext context, BrowserProofs proofs, ProofPolicy policy)

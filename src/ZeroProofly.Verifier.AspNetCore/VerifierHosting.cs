@@ -33,7 +33,7 @@ public static class VerifierHosting
 
     /// <summary>
     /// The short way: keys come from the settings <c>ZeroProofly:Site:Key</c> and <c>ZeroProofly:Site:Certificate</c>, and wallets use addresses under
-    /// <c>/zeroproofly</c>. Also register an <see cref="ITransactionStore"/>. Then use <see cref="MapZeroProoflyCheck(IEndpointRouteBuilder, string, MdocClaim, Func{HttpContext, ProofResult, IResult})"/>.
+    /// <c>/zeroproofly</c>. Also register an <see cref="ITransactionStore"/>. Then use <see cref="MapZeroProoflyCheck(IEndpointRouteBuilder, string, MdocClaim, Func{HttpContext, ProofResult, IResult}, bool)"/>.
     /// </summary>
     /// <param name="address">The site's HTTPS address with no path, such as <c>https://shop.example</c>.</param>
     /// <exception cref="ArgumentException">The address is not allowed.</exception>
@@ -63,7 +63,7 @@ public static class VerifierHosting
                 Read(provider).RequireAllowedEnvironment();
                 return new OpenIdVerifierOptions
                 {
-                    Host = host, RequestUriBase = $"{address}/zeroproofly/request", ResponseUriBase = $"{address}/zeroproofly/response", ReturnUri = address + ProofCheck.ReturnPath,
+                    Host = host, RequestUriBase = $"{address}/zeroproofly/request", ResponseUriBase = $"{address}/zeroproofly/response", ReturnUri = address + ProofCheck.ReturnPath, Origin = address,
                     Proofs = setup.Proofs?.Invoke(provider) ?? throw new InvalidOperationException("Nothing can check proofs. In AddZeroProoflyVerifier, call UseLongfellow from ZeroProofly.Longfellow. For development, set Proofs to PretendProofs from ZeroProofly.Testing."),
                 };
             },
@@ -119,7 +119,11 @@ public static class VerifierHosting
             await (refusal is not null ? HttpReplies.SendAsync(c.Response, refusal) : HttpReplies.HandleAsync(c, OpenIdVerifier.MaxBodyBytes, (request, body, ct) =>
                 verifier.ReceiveAnswerAsync(id, HttpReplies.ContentType(request), body, ct)));
         });
-        if (services.GetService<ProofCheck.Marker>() is not null) group.MapGet(ProofCheck.ReturnPath, ProofCheck.ReturnAsync);
+        if (services.GetService<ProofCheck.Marker>() is not null)
+        {
+            group.MapGet(ProofCheck.ReturnPath, ProofCheck.ReturnAsync);
+            group.MapGet(ProofCheck.ScriptPath, ProofCheck.SendScriptAsync);
+        }
         return group.AllowAnonymous().ExcludeFromDescription();
     }
 
@@ -134,24 +138,29 @@ public static class VerifierHosting
     /// Called once with a valid result, and with an invalid one if the visitor refused, waited too long or came back without a proof. Keep what you decide
     /// in your own session, then usually redirect.
     /// </param>
+    /// <param name="browserApi">
+    /// Also ask through the browser's Digital Credentials API, for wallets that need it. Give the form the attribute <c>data-zeroproofly</c>, and add
+    /// <c>&lt;script src="/zeroproofly/check.js" defer&gt;&lt;/script&gt;</c> to the page. A browser that cannot do it uses the link. <c>{path}/browser</c> and
+    /// <c>{path}/browser/answer</c> are used too. A Content-Security-Policy must allow <c>script-src 'self'; connect-src 'self'</c>.
+    /// </param>
     /// <exception cref="InvalidOperationException">The site was not added with <see cref="AddZeroProoflyVerifier(IServiceCollection, string, Action{SiteSetup})"/>.</exception>
-    public static IEndpointConventionBuilder MapZeroProoflyCheck(this IEndpointRouteBuilder endpoints, string path, MdocClaim fact, Func<HttpContext, ProofResult, IResult> finish) =>
-        endpoints.MapZeroProoflyCheck(path, ProofPolicy.Require(fact), finish);
+    public static IEndpointConventionBuilder MapZeroProoflyCheck(this IEndpointRouteBuilder endpoints, string path, MdocClaim fact, Func<HttpContext, ProofResult, IResult> finish, bool browserApi = false) =>
+        endpoints.MapZeroProoflyCheck(path, ProofPolicy.Require(fact), finish, browserApi);
 
-    /// <inheritdoc cref="MapZeroProoflyCheck(IEndpointRouteBuilder, string, MdocClaim, Func{HttpContext, ProofResult, IResult})"/>
-    public static IEndpointConventionBuilder MapZeroProoflyCheck(this IEndpointRouteBuilder endpoints, string path, MdocClaim fact, Func<HttpContext, ProofResult, Task<IResult>> finish) =>
-        endpoints.MapZeroProoflyCheck(path, ProofPolicy.Require(fact), finish);
+    /// <inheritdoc cref="MapZeroProoflyCheck(IEndpointRouteBuilder, string, MdocClaim, Func{HttpContext, ProofResult, IResult}, bool)"/>
+    public static IEndpointConventionBuilder MapZeroProoflyCheck(this IEndpointRouteBuilder endpoints, string path, MdocClaim fact, Func<HttpContext, ProofResult, Task<IResult>> finish, bool browserApi = false) =>
+        endpoints.MapZeroProoflyCheck(path, ProofPolicy.Require(fact), finish, browserApi);
 
-    /// <inheritdoc cref="MapZeroProoflyCheck(IEndpointRouteBuilder, string, MdocClaim, Func{HttpContext, ProofResult, IResult})"/>
-    public static IEndpointConventionBuilder MapZeroProoflyCheck(this IEndpointRouteBuilder endpoints, string path, ProofPolicy policy, Func<HttpContext, ProofResult, IResult> finish)
+    /// <inheritdoc cref="MapZeroProoflyCheck(IEndpointRouteBuilder, string, MdocClaim, Func{HttpContext, ProofResult, IResult}, bool)"/>
+    public static IEndpointConventionBuilder MapZeroProoflyCheck(this IEndpointRouteBuilder endpoints, string path, ProofPolicy policy, Func<HttpContext, ProofResult, IResult> finish, bool browserApi = false)
     {
         ArgumentNullException.ThrowIfNull(finish);
-        return ProofCheck.Map(endpoints, path, policy, (context, result) => Task.FromResult(finish(context, result)));
+        return ProofCheck.Map(endpoints, path, policy, (context, result) => Task.FromResult(finish(context, result)), browserApi);
     }
 
-    /// <inheritdoc cref="MapZeroProoflyCheck(IEndpointRouteBuilder, string, MdocClaim, Func{HttpContext, ProofResult, IResult})"/>
-    public static IEndpointConventionBuilder MapZeroProoflyCheck(this IEndpointRouteBuilder endpoints, string path, ProofPolicy policy, Func<HttpContext, ProofResult, Task<IResult>> finish) =>
-        ProofCheck.Map(endpoints, path, policy, finish);
+    /// <inheritdoc cref="MapZeroProoflyCheck(IEndpointRouteBuilder, string, MdocClaim, Func{HttpContext, ProofResult, IResult}, bool)"/>
+    public static IEndpointConventionBuilder MapZeroProoflyCheck(this IEndpointRouteBuilder endpoints, string path, ProofPolicy policy, Func<HttpContext, ProofResult, Task<IResult>> finish, bool browserApi = false) =>
+        ProofCheck.Map(endpoints, path, policy, finish, browserApi);
 
     /// <summary>Healthy if proofs can be asked for and their answers read. Does not try what checks the proofs, so watch for <see cref="ProofFailure.CheckUnavailable"/> too.</summary>
     public static IHealthChecksBuilder AddZeroProoflyVerifier(this IHealthChecksBuilder builder, string name = "zeroproofly-verifier") =>

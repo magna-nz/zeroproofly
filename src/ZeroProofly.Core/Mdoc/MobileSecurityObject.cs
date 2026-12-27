@@ -82,7 +82,7 @@ internal sealed class MobileSecurityObject
         return writer.Encode();
     }
 
-    private static void WriteKey(CborWriter writer, byte[] publicKey)
+    internal static void WriteKey(CborWriter writer, byte[] publicKey)
     {
         writer.WriteStartMap(4);
         writer.WriteInt32(1);

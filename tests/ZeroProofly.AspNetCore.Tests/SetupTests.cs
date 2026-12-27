@@ -30,7 +30,7 @@ public class SetupTests
 
     private static string TextOf(NewKey key, string id = "https://id.example") => new IssuerDescription(id, 2, [Convert.FromBase64String(key.Certificate)]).ToText();
 
-    private static Dictionary<string, string?> Good() => new()
+    internal static Dictionary<string, string?> Good() => new()
     {
         ["ZeroProofly:Issuer:Key"] = Bank.Key, ["ZeroProofly:Issuer:Certificate"] = Bank.Certificate, ["ZeroProofly:Issuer:NonceKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
         ["ZeroProofly:Site:Key"] = Shop.Key, ["ZeroProofly:Site:Certificate"] = Shop.Certificate, ["ZeroProofly:Site:Issuers:Bank"] = TextOf(Bank),
@@ -38,7 +38,7 @@ public class SetupTests
 
     private static IResult Show(HttpContext http, ProofResult result) => Results.Text(result.IsValid ? "Welcome" : $"No: {result.Failure}");
 
-    private static async Task<LiveApp> StartAsync(Dictionary<string, string?>? settings, string environment = "Production", bool isDevelopment = false, MdocClaim? trustedFor = null,
+    internal static async Task<LiveApp> StartAsync(Dictionary<string, string?>? settings, string environment = "Production", bool isDevelopment = false, MdocClaim? trustedFor = null,
         Action<WebApplication>? use = null, Action<WebApplicationBuilder>? change = null, Action<IssuerSetup>? issuer = null, Action<SiteSetup>? site = null)
     {
         var (builder, logs) = LiveApp.CreateBuilder(environment);
@@ -73,7 +73,7 @@ public class SetupTests
             new([new TrustedIssuer(await app.Services.GetRequiredService<OpenIdIssuer>().GetDescriptionAsync(ct), new HashSet<MdocClaim> { MdocClaim.AgeOver18 })], []);
     }
 
-    private static FormUrlEncodedContent Code(string code) => new([new("code", code)]);
+    internal static FormUrlEncodedContent Code(string code) => new([new("code", code)]);
 
     /// <summary>What a browser does, script included. Gives the final page and the code.</summary>
     private static async Task<(string Page, string Code)> VisitAsync(LiveApp app, HttpClient browser, string path = "/age-check")
@@ -230,7 +230,7 @@ public class SetupTests
         Assert.Contains("No issuer is trusted", Assert.Throws<InvalidOperationException>(() => app.MapZeroProoflyVerifier()).Message);
     }
 
-    private static void AssertProtected(HttpResponseMessage reply)
+    internal static void AssertProtected(HttpResponseMessage reply)
     {
         Assert.Equal("no-store", reply.Headers.CacheControl!.ToString());
         Assert.Equal("nosniff", reply.Headers.GetValues("X-Content-Type-Options").Single());

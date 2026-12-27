@@ -57,7 +57,7 @@ internal sealed class Net : HttpMessageHandler, IAttributeSource, ITrustSource
         var certificate = Certificates.CreateSiteAsync(key, host, TestKeys.NotBefore, TestKeys.NotAfter).Result;
         var options = new OpenIdVerifierOptions
         {
-            Host = host, ResponseUriBase = $"https://{host}/response", RequestUriBase = $"https://{host}/request", ReturnUri = $"https://{host}/back", EncryptAnswers = encrypt,
+            Host = host, ResponseUriBase = $"https://{host}/response", RequestUriBase = $"https://{host}/request", ReturnUri = $"https://{host}/back", Origin = $"https://{host}", EncryptAnswers = encrypt,
             Proofs = new PretendProofs(),
         };
         return new OpenIdVerifier(options, new StaticKeyRing(new CertifiedKey(key, certificate)), this, _store, Clock);

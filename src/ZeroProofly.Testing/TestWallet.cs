@@ -122,17 +122,66 @@ public sealed class TestWallet
     {
         ArgumentNullException.ThrowIfNull(consent);
         var request = await SiteRequest.FetchAsync(_http, requestLink, _clock, ct).ConfigureAwait(false);
+        var reply = request.Reply!;
+        if (Agree(request.Groups, request.Host, request.ExpiresAt, consent) is not { } agreed)
+            return await PostAsync(reply, new() { ["error"] = "access_denied", ["state"] = reply.State }, ct).ConfigureAwait(false);
 
+        var token = await ProveAsync(agreed, request, ct).ConfigureAwait(false);
+        if (request.EncryptionKey is not { } key) return await PostAsync(reply, new() { ["vp_token"] = token.ToJsonString(), ["state"] = reply.State }, ct).ConfigureAwait(false);
+        return await PostAsync(reply, new() { ["response"] = Encrypt(key, new() { ["vp_token"] = token, ["state"] = reply.State }) }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Answers a request made through the browser's Digital Credentials API, in place of both the browser and the wallet. Returns what the page would get, to
+    /// post to the site: <c>{"protocol":"...","data":{...}}</c>. Null if the user says no, when a real browser gives the page an error.
+    /// </summary>
+    /// <param name="requests">What the page gives to the browser: <c>{"requests":[...]}</c>.</param>
+    /// <param name="origin">The address of the page, such as <c>https://shop.example</c>. A real browser fills this in, and the page cannot change it.</param>
+    /// <param name="consent">Called once every check has passed. Return false to decline, which uses up nothing.</param>
+    /// <param name="protocol">Which request to answer: <c>org-iso-mdoc</c> or <c>openid4vp-v1-signed</c>. By default the first.</param>
+    /// <exception cref="WalletRefusedException">A check failed, or the request or a credential expired before the user agreed.</exception>
+    public async Task<string?> AnswerBrowserAsync(string requests, string origin, Func<ConsentRequest, bool> consent, string? protocol = null, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(requests);
+        ArgumentNullException.ThrowIfNull(consent);
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var page)) throw new ArgumentException("The origin must be like https://shop.example.", nameof(origin));
+
+        var (name, data) = BrowserRequests.Choose(requests, protocol);
+        var answer = new JsonObject();
+        if (name == IsoEncryption.Protocol)
+        {
+            var request = BrowserRequests.ReadIso(data, origin);
+            if (Agree([request.Facts], page.Host, DateTimeOffset.MaxValue, consent) is not { } agreed) return null;
+            var documents = new List<byte[]>();
+            foreach (var (credential, i) in agreed.Chosen.Select((c, i) => (c, i)))
+                documents.Add(await PretendProofs.CreateDocumentAsync(credential, request.Transcript, _clock.GetUtcNow(), requestId: i, ct).ConfigureAwait(false));
+            answer["response"] = IsoEncryption.Encrypt(request.EncryptionInfo, request.Transcript, PretendProofs.WriteResponse(documents));
+        }
+        else
+        {
+            var request = SiteRequest.ReadFromBrowser(data.RequiredText("request", "The request"), origin, _clock);
+            if (Agree(request.Groups, page.Host, request.ExpiresAt, consent) is not { } agreed) return null;
+            var token = await ProveAsync(agreed, request, ct).ConfigureAwait(false);
+            if (request.EncryptionKey is { } key) answer["response"] = Encrypt(key, new() { ["vp_token"] = token });
+            else answer["vp_token"] = token;
+        }
+        return new JsonObject { ["protocol"] = name, ["data"] = answer }.ToJsonString();
+    }
+
+    private sealed record Agreed(AskedFact[] Asked, WalletCredential[] Chosen);
+
+    /// <summary>Chooses credentials for the first group it can, asks the user, and forgets them. Null if the user says no.</summary>
+    private Agreed? Agree(IReadOnlyList<AskedFact[]> groups, string host, DateTimeOffset expiresAt, Func<ConsentRequest, bool> consent)
+    {
         AskedFact[] asked;
         WalletCredential[] chosen;
         lock (_lock)
         {
-            (asked, chosen) = request.Groups.Select(group => (group, Choose(group))).FirstOrDefault(c => c.Item2 is not null) is ({ } group, { } found)
+            (asked, chosen) = groups.Select(group => (group, Choose(group))).FirstOrDefault(c => c.Item2 is not null) is ({ } group, { } found)
                 ? (group, found) : throw Json.Refuse("There are not enough unused credentials for this request.");
         }
 
-        if (!consent(new ConsentRequest(request.Host, [.. chosen.Select(c => new ConsentFact(c.Claim, c.IssuerId))])))
-            return await PostAsync(request, new() { ["error"] = "access_denied", ["state"] = request.State }, ct).ConfigureAwait(false);
+        if (!consent(new ConsentRequest(host, [.. chosen.Select(c => new ConsentFact(c.Claim, c.IssuerId))]))) return null;
 
         // Forgotten before anything is sent. If sending fails they stay forgotten, because the site may have seen them.
         lock (_lock)
@@ -140,29 +189,32 @@ public sealed class TestWallet
             if (!chosen.All(_credentials.Contains)) throw Json.Refuse("Another request used these credentials first. Try again.");
             // The user may have taken a while. Nothing is used up yet, so stop if the answer would come too late.
             var now = _clock.GetUtcNow();
-            Json.Require(now < request.ExpiresAt, "The request expired before the user agreed. Start again.");
+            Json.Require(now < expiresAt, "The request expired before the user agreed. Start again.");
             Json.Require(chosen.All(c => c.Validity.ValidFrom <= now), "A credential is not valid yet. The clock may have changed. Start again.");
             Json.Require(chosen.All(c => now < c.Validity.ValidUntil), "A credential expired before the user agreed. Start again.");
             _credentials.RemoveAll(chosen.Contains);
         }
-
-        var transcript = request.SessionTranscript();
-        var token = new JsonObject();
-        foreach (var (fact, credential) in asked.Zip(chosen))
-        {
-            var response = await PretendProofs.CreateAsync(credential, transcript, _clock.GetUtcNow(), ct).ConfigureAwait(false);
-            token[fact.Id] = new JsonArray(Base64Url.Encode(response));
-        }
-        if (request.EncryptionKey is not { } key)
-            return await PostAsync(request, new() { ["vp_token"] = token.ToJsonString(), ["state"] = request.State }, ct).ConfigureAwait(false);
-
-        var content = new JsonObject { ["vp_token"] = token, ["state"] = request.State };
-        return await PostAsync(request, new() { ["response"] = AnswerEncryption.Encrypt(key, Encoding.UTF8.GetBytes(content.ToJsonString())) }, ct).ConfigureAwait(false);
+        return new(asked, chosen);
     }
 
-    private async Task<string?> PostAsync(SiteRequest request, Dictionary<string, string> form, CancellationToken ct)
+    /// <summary>The <c>vp_token</c>.</summary>
+    private async Task<JsonObject> ProveAsync(Agreed agreed, SiteRequest request, CancellationToken ct)
     {
-        var reply = await _http.PostAsync(request.ResponseUri, new FormUrlEncodedContent(form), NoHeaders, ct).ConfigureAwait(false);
+        var transcript = request.SessionTranscript();
+        var token = new JsonObject();
+        foreach (var (fact, credential) in agreed.Asked.Zip(agreed.Chosen))
+        {
+            var document = await PretendProofs.CreateDocumentAsync(credential, transcript, _clock.GetUtcNow(), requestId: null, ct).ConfigureAwait(false);
+            token[fact.Id] = new JsonArray(Base64Url.Encode(PretendProofs.WriteResponse([document])));
+        }
+        return token;
+    }
+
+    private static string Encrypt(JsonElement key, JsonObject content) => AnswerEncryption.Encrypt(key, Encoding.UTF8.GetBytes(content.ToJsonString()));
+
+    private async Task<string?> PostAsync(SiteReply to, Dictionary<string, string> form, CancellationToken ct)
+    {
+        var reply = await _http.PostAsync(to.Uri, new FormUrlEncodedContent(form), NoHeaders, ct).ConfigureAwait(false);
         var next = StrictJson.Text(reply, "redirect_uri");
         return Uri.TryCreate(next, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps ? next : null;
     }

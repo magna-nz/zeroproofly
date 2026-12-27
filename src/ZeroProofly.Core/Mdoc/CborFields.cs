@@ -28,6 +28,8 @@ internal sealed class CborFields
 
     public CborFields TakeMap(string name) => new(Take(name), $"{_path}.{name}");
 
+    public bool Has(string name) => _fields.ContainsKey((true, name));
+
     /// <summary>The field exactly as received.</summary>
     public ReadOnlyMemory<byte> TakeEncoded(string name) => TakeEncoded((true, name));
 

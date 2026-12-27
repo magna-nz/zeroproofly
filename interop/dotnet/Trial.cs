@@ -21,7 +21,7 @@ using ZeroProofly.Verifier.OpenId;
 namespace ZeroProofly.Interop;
 
 /// <summary>The published Multipaz wallet collects from our issuers and proves to our sites with zero-knowledge proofs, over TLS.</summary>
-internal sealed class Trial(string program, string folder, LinuxProofs proofs, Servers servers, X509Certificate2 tls)
+internal sealed partial class Trial(string program, string folder, LinuxProofs proofs, Servers servers, X509Certificate2 tls)
 {
     private const string AgeHost = "id.example";
     private const string ClubHost = "club.example";
@@ -31,7 +31,7 @@ internal sealed class Trial(string program, string folder, LinuxProofs proofs, S
     private static readonly ProofPolicy Age = ProofPolicy.Require(Over18.Claim);
     private static readonly ProofPolicy Club = ProofPolicy.Require(Member.Claim);
     /// <summary>Change it when you add or remove a check, so that none can go missing unnoticed.</summary>
-    private const int Checks = 34;
+    private const int Checks = 58;
 
     private readonly List<bool> _results = [];
 
@@ -121,6 +121,9 @@ internal sealed class Trial(string program, string folder, LinuxProofs proofs, S
         var old = await servers.StartSiteAsync("old.example", trust, onlySystem: proofs.SystemIds[1]);
         var older = await PresentAsync(old, "ann", Age);
         Check("a site that knows only the older circuit", older.Result.IsValid && proofs.Asked.Last().SystemId == proofs.SystemIds[1], older.Reply, older.Result);
+
+        Console.WriteLine("Through the browser's API");
+        await BrowserAsync(shop, plain);
 
         Console.WriteLine("Recognising a wallet");
         await UnlinkableAsync(plain, collected[0]);

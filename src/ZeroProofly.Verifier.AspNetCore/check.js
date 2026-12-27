@@ -9,10 +9,12 @@
   const protocols = ["org-iso-mdoc", "openid4vp-v1-signed"];
   const startTime = 4000; // Browsers open a wallet only for about 5 seconds after a press.
   const answerTime = 120000; // Longer than the site takes at most.
-  const leaveTime = 10000; // For the site to reply to the last step. Until then the page is still there.
+  const leaveTime = 10000; // For the site to reply to a form. Until then the page is still there.
   let busy = false; // One at a time, because the site keeps only the newest request of each visitor.
   let giveUp = null; // Stops waiting for a wallet. False if it was only just asked.
-  const refused = new WeakSet(); // Forms whose last try gave nothing. After that they are sent as usual.
+  let finishing = 0; // Until when no press counts, because the last step of a check is on its way.
+  let linking = 0; // Until when forms are sent as usual, because a wallet asked now would spoil the link that is on its way.
+  const refused = new WeakSet(); // Forms whose wallet gave nothing. After that they are sent as usual.
 
   const isAllowed = protocol => typeof DigitalCredential.userAgentAllowsProtocol !== "function" || DigitalCredential.userAgentAllowsProtocol(protocol);
   const isSupported = () => typeof DigitalCredential === "function" && typeof navigator.credentials?.get === "function" && protocols.some(isAllowed);
@@ -20,8 +22,8 @@
   const post = (url, body, time) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(time) });
 
   const sendAsUsual = async (form, button) => {
-    refused.add(form); // Asking a wallet now would spoil the link that is on its way.
     await new Promise(done => setTimeout(done)); // A form cannot be sent from its own submit event, if that is not over yet.
+    linking = Date.now() + leaveTime;
     const stop = event => event.stopImmediatePropagation(); // The page's scripts have seen this press already.
     window.addEventListener("submit", stop, true);
     try {
@@ -89,8 +91,8 @@
     } catch {
       // Then the site says that it did not work.
     }
+    finishing = Date.now() + leaveTime;
     finish(check, code);
-    await new Promise(done => setTimeout(done, leaveTime)); // Another check now would stop this one.
   };
 
   // On the window, so that the page's own scripts can stop the form first.
@@ -105,9 +107,17 @@
       if (!giveUp?.()) event.preventDefault();
       return;
     }
-    if (refused.has(form)) return;
+    if (Date.now() < finishing) {
+      event.preventDefault();
+      return;
+    }
+    if (Date.now() < linking || refused.has(form)) return;
     event.preventDefault();
     busy = true;
     prove(form, event.submitter, address.origin + address.pathname.replace(/\/+$/, "")).finally(() => { busy = false; });
+  });
+
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) finishing = linking = 0; // The visitor came back to the page as it was.
   });
 })();

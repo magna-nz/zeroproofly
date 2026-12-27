@@ -219,7 +219,7 @@ public class BrowserApiTests
             page.Wallet = requests => wallet.AnswerBrowserAsync(requests, Origin, _ => true, protocol).Result!;
             page.Fetched.Clear();
             page.Press(page.NewForm(attributes));
-            page.RunTimers();
+            page.Wait(10_000);
             Assert.Equal(["/wine/browser", "/wine/browser/answer"], page.Fetched);
             var sent = page.Forms[^1];
             Assert.Equal((false, "post", Origin + "/wine/finish"), (sent.ByBrowser, sent.Method, sent.Action));
@@ -358,6 +358,7 @@ public class BrowserApiTests
         Assert.Equal(4000, page.Waited);
 
         page.Stalled = null;
+        page.Wait(10_000);
         page.Run("navigator.userActivation.isActive = false;");
         page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""));
         Assert.Equal((false, "/wine"), (page.Forms[^1].ByBrowser, page.Forms[^1].Action));
@@ -365,6 +366,7 @@ public class BrowserApiTests
 
         page.Run("navigator.userActivation = undefined;"); // A browser that cannot say.
         Assert.Equal(0, page.Asked);
+        page.Wait(10_000);
         page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""));
         Assert.Equal(1, page.Asked);
     }
@@ -395,7 +397,9 @@ public class BrowserApiTests
         Assert.Equal(("/scan", "qr"), (page.Forms.Single().Action, page.Forms.Single().Fields["method"]));
 
         page.Fetched.Clear();
+        page.Return();
         page.Press(page.NewForm("""{ action: "/other", "data-zeroproofly": "" }"""), "'', '', '/wine'"); // The button's own address counts.
+        page.Return();
         page.Press(page.NewForm("""{ action: "/other", "data-zeroproofly": "" }"""), "'', '', ''"); // Empty is the page itself.
         Assert.Equal(["/wine/browser", "/wine/browser"], page.Fetched);
     }
@@ -495,18 +499,20 @@ public class BrowserApiTests
         page.Wallet = requests => wallet.AnswerBrowserAsync(requests, Origin, _ => true).Result!;
         var form = page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }""");
         page.Press(form);
+        page.Wait(9999);
+        page.Return(isSamePage: false); // Every page gets this event once, when it opens.
         page.Press(form);
         Assert.Single(page.Forms);
         Assert.Equal(1, page.Asked);
-        page.RunTimers(); // The site never replied, or the visitor came back.
+        page.Wait(1); // The site never replied.
         page.Press(form);
         Assert.Equal(2, page.Asked);
-        page.RunTimers();
+        page.Return(); // The site replied, and the visitor came back.
 
         page.Stalled = "/browser/answer";
         page.IsStillWaiting = true;
         page.Press(form);
-        page.Run("now = 60000;"); // The wallet is done, so there is nothing to give up.
+        page.Wait(60_000); // The wallet is done, so there is nothing to give up.
         page.Press(form);
         Assert.Equal((3, 2), (page.Asked, page.Forms.Count));
     }
@@ -521,9 +527,20 @@ public class BrowserApiTests
         var form = page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }""");
         page.Press(form);
         page.Intercept = null;
+        page.Wait(9999);
         page.Press(form); // Asking a wallet now would spoil the link that is on its way.
-        Assert.Equal([false, true], page.Forms.Select(f => f.ByBrowser));
+        page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }""")); // From another form too.
+        Assert.Equal([false, true, true], page.Forms.Select(f => f.ByBrowser));
         Assert.Equal(["/wine/browser"], page.Fetched);
+        page.Wait(1);
+        page.Press(form); // The site may work again, and some wallets need the browser.
+        Assert.Equal(["/wine/browser", "/wine/browser"], page.Fetched);
+
+        page.Intercept = _ => (500, "");
+        page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""));
+        page.Return();
+        page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""));
+        Assert.Equal(4, page.Fetched.Count);
     }
 
     [Fact]

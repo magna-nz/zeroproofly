@@ -17,12 +17,12 @@ internal sealed class Page
     public sealed record Sent(bool ByBrowser, string Method, string Action, IReadOnlyDictionary<string, string> Fields);
 
     private const string Browser = """
-        const listeners = [], early = [], late = [], timers = [], sent = [];
+        const listeners = [], early = [], late = [], returns = [], sent = [];
         let now = 0, firing = false;
         const Date = { now: () => now };
-        const setTimeout = (later, time) => time > 0 ? timers.push(later) : Promise.resolve().then(later);
+        const setTimeout = later => Promise.resolve().then(later);
         class AbortController { constructor() { this.signal = { aborted: false }; } abort() { this.signal.aborted = true; } }
-        const window = { addEventListener: (name, listener, isFirst) => (isFirst ? early : late).push(listener), removeEventListener: (name, listener) => early.splice(early.indexOf(listener), 1) };
+        const window = { addEventListener: (name, listener, isFirst) => (name === "pageshow" ? returns : isFirst ? early : late).push(listener), removeEventListener: (name, listener) => early.splice(early.indexOf(listener), 1) };
         class HTMLFormElement {
           constructor(attributes) { this.attributes = attributes ?? {}; this.children = []; this.help = { hidden: true }; }
           hasAttribute(name) { return name in this.attributes; }
@@ -117,8 +117,10 @@ internal sealed class Page
         _engine.Advanced.ProcessTasks();
     }
 
-    /// <summary>Much later.</summary>
-    public void RunTimers() => Run("for (const timer of timers.splice(0)) timer();");
+    public void Wait(int milliseconds) => Run($"now += {milliseconds};");
+
+    /// <summary>The visitor left, and comes back to the page as it was.</summary>
+    public void Return(bool isSamePage = true) => Run($"for (const listener of returns) listener({{ persisted: {(isSamePage ? "true" : "false")} }});");
 
     public bool ShowsHelp(JsValue form) => !form.Get("help").Get("hidden").AsBoolean();
 

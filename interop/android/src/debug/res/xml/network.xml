@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The test authority, which ./run makes, is trusted for the test servers only. .example never exists on the internet. Every check stays on. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">example</domain>
+        <trust-anchors><certificates src="@raw/test_ca" /></trust-anchors>
+    </domain-config>
+</network-security-config>

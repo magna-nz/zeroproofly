@@ -197,7 +197,7 @@ Whoever runs a scheme can publish which issuers may state which facts. It is a J
 
 | Limit | What helps |
 |---|---|
-| **No outside review, and not tried on a phone** | Wait, or help us |
+| **No outside review, and tried only on an Android emulator**, not yet on a real phone | Wait, or help us |
 | **P-256 is not safe against quantum computers.** Someone with a large one could forge credentials | Nothing here. The circuits accept only P-256 |
 | **A person can lend a credential to many others.** Nobody can tell, because its proofs cannot be matched | Wallets that keep keys in the phone's secure hardware and ask for a fingerprint or face. For a high risk, check the person in another way too |
 | **An issuer and a site that work together can mark people** by using a different certificate for each group. Honest sites refuse certificates that are not on the published schedule | Get the issuer's text from a public place, so that everyone has the same |
@@ -281,4 +281,4 @@ Also, the app shows the whole credential if it cannot make a proof, even when th
 
 **Tested:** both protocols with Multipaz 0.103.0 and real proofs, on desktop Java, where our test took the browser's place. The script was also tried by hand in Chromium 156, under a strict Content-Security-Policy, with a stand-in for the wallet.
 
-**Not tested:** any real browser with a real wallet, any phone, and the EU's app itself.
+**Not tested:** this API with a real browser and a real wallet, on a computer, a phone or an emulator, and the EU's app itself.

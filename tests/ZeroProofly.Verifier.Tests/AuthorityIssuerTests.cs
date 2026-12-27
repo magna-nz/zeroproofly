@@ -132,6 +132,33 @@ public class AuthorityIssuerTests
         }
     }
 
+    /// <summary>What the store keeps for a certificate: the SHA-256 of its signed part.</summary>
+    private static byte[] Counted(byte[] der) => SHA256.HashData(new System.Formats.Asn1.AsnReader(der, System.Formats.Asn1.AsnEncodingRules.DER).ReadSequence().ReadEncodedValue().Span);
+
+    /// <summary>The same certificate with its signature written as (r, n - s), which verifies too.</summary>
+    private static byte[] HighS(byte[] der)
+    {
+        var outer = new System.Formats.Asn1.AsnReader(der, System.Formats.Asn1.AsnEncodingRules.DER).ReadSequence();
+        var (signedPart, algorithm) = (outer.ReadEncodedValue().ToArray(), outer.ReadEncodedValue().ToArray());
+        var signature = new System.Formats.Asn1.AsnReader(outer.ReadBitString(out _), System.Formats.Asn1.AsnEncodingRules.DER).ReadSequence();
+        var (r, sValue) = (signature.ReadInteger(), signature.ReadInteger());
+        var n = System.Numerics.BigInteger.Parse("0FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", System.Globalization.NumberStyles.HexNumber);
+        var inner = new System.Formats.Asn1.AsnWriter(System.Formats.Asn1.AsnEncodingRules.DER);
+        using (inner.PushSequence())
+        {
+            inner.WriteInteger(r);
+            inner.WriteInteger(n - sValue);
+        }
+        var writer = new System.Formats.Asn1.AsnWriter(System.Formats.Asn1.AsnEncodingRules.DER);
+        using (writer.PushSequence())
+        {
+            writer.WriteEncodedValue(signedPart);
+            writer.WriteEncodedValue(algorithm);
+            writer.WriteBitString(inner.Encode());
+        }
+        return writer.Encode();
+    }
+
     private static AuthorityIssuer Issuer(string id, params byte[][] anchors) => new(id, new HashSet<MdocClaim> { MdocClaim.AgeOver18, Over21 }, anchors);
     private static AuthorityIssuer Eu(params X509Certificate2[] anchors) => Issuer(EuId, [.. anchors.Select(a => a.Der())]);
 
@@ -388,8 +415,31 @@ public class AuthorityIssuerTests
         foreach (var signer in signers) Accepted(await setup.CheckAsync(signer.Der(), Eu(Ca)), setup, signer);
         Assert.Equal(17, setup.Warnings.Count); // The 4th to the 20th.
         Assert.Equal(19, setup.Store.SlotKeys.Distinct(new BytesComparer()).Count());
-        Assert.Equal(1, await setup.Store.CountSlotsAsync(SHA256.HashData(signers[18].Der())));
-        Assert.Equal(0, await setup.Store.CountSlotsAsync(SHA256.HashData(signers[19].Der())));
+        Assert.Equal(1, await setup.Store.CountSlotsAsync(Counted(signers[18].Der())));
+        Assert.Equal(0, await setup.Store.CountSlotsAsync(Counted(signers[19].Der())));
+    }
+
+    [Fact]
+    public async Task Counts_a_certificate_once_when_its_signature_is_written_again_as_high_s()
+    {
+        var setup = new Setup();
+        var highS = HighS(Ds.Der());
+        Assert.False(highS.AsSpan().SequenceEqual(Ds.Der()));
+        Accepted(await setup.CheckAsync(Ds.Der(), Eu(Ca)), setup, Ds);
+        Accepted(await setup.CheckAsync(highS, Eu(Ca)), setup, Ds); // It verifies, so it is otherwise the same certificate.
+        Assert.Single(setup.Store.SlotKeys);
+        Assert.Single(setup.Store.Added, a => a.OwnerLimit == 1);
+
+        // So it cannot push an issuer over the limit.
+        var blocking = new Setup();
+        blocking.Checks = blocking.Checks with { BlockAboveLimit = true };
+        var signers = Enumerable.Range(0, 3).Select(i => TestAuthority.Signer(Ca, $"DS {i}")).ToArray();
+        foreach (var signer in signers) Accepted(await blocking.CheckAsync(HighS(signer.Der()), Eu(Ca)), blocking, signer);
+        foreach (var signer in signers) Accepted(await blocking.CheckAsync(signer.Der(), Eu(Ca)), blocking, signer);
+        Assert.Empty(blocking.Warnings);
+        // And the high-s copy is still refused like any other when nobody vouches for it.
+        blocking.Proofs.Keys.Clear();
+        Refused(await blocking.CheckAsync(HighS(Ds.Der()), Eu(TestAuthority.Authority("Other CA"))), blocking);
     }
 
     [Fact]
@@ -494,7 +544,7 @@ public class AuthorityIssuerTests
 
         setup.Clock.Now = TestKeys.Now.AddDays(32); // The first slot is free again.
         Accepted(await setup.CheckAsync(Ds.Der(), Eu(Ca)), setup, Ds);
-        Assert.Equal(1, await setup.Store.CountSlotsAsync(SHA256.HashData(Ds.Der())));
+        Assert.Equal(1, await setup.Store.CountSlotsAsync(Counted(Ds.Der())));
         Assert.Equal(2, setup.Store.SlotKeys.Count);
     }
 
@@ -505,7 +555,7 @@ public class AuthorityIssuerTests
         setup.Store.LoseNextSlot = true;
         Accepted(await setup.CheckAsync(Ds.Der(), Eu(Ca)), setup, Ds);
         Assert.Single(setup.Store.SlotKeys);
-        Assert.Equal(1, await setup.Store.CountSlotsAsync(SHA256.HashData(Ds.Der())));
+        Assert.Equal(1, await setup.Store.CountSlotsAsync(Counted(Ds.Der())));
         Assert.Empty(setup.Warnings);
         // Two more are within the limit, so the first was counted once.
         foreach (var signer in Enumerable.Range(0, 2).Select(i => TestAuthority.Signer(Ca, $"DS {i}")))
@@ -604,7 +654,7 @@ public class AuthorityIssuerTests
 
         Accepted(await setup.CheckAsync(signers[3].Der(), Eu(Ca)), setup, signers[3]);
         Assert.Contains($"{EuId} used more than 3 new certificates in 30 days", Assert.Single(setup.Warnings), StringComparison.Ordinal);
-        Assert.Contains(Convert.ToHexStringLower(SHA256.HashData(signers[3].Der())), setup.Warnings[0], StringComparison.Ordinal);
+        Assert.Contains(Convert.ToHexStringLower(Counted(signers[3].Der())), setup.Warnings[0], StringComparison.Ordinal);
         Accepted(await setup.CheckAsync(signers[3].Der(), Eu(Ca)), setup, signers[3]);
         Assert.Single(setup.Warnings);
 
@@ -640,7 +690,7 @@ public class AuthorityIssuerTests
         var setup = new Setup();
         Accepted(await setup.CheckAsync(Ds.Der(), Eu(Ca)), setup, Ds);
         Accepted(await setup.CheckAsync(Ds.Der(), Eu(Ca)), setup, Ds);
-        var hash = SHA256.HashData(Ds.Der());
+        var hash = Counted(Ds.Der());
         // A slot and the certificate, once. Only its hash and a 1 are kept, until a whole day or the certificate's end.
         Assert.Equal(2, setup.Store.Added.Count);
         var (slot, known) = (setup.Store.Added[0], setup.Store.Added[1]);

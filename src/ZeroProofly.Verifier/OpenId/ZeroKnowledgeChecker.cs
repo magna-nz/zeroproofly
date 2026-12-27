@@ -134,7 +134,7 @@ internal static class ZeroKnowledgeChecker
             case RevocationStatus.Revoked:
                 throw new FailedException(ProofFailure.UntrustedIssuer);
             case RevocationStatus.Unknown:
-                Warn(checks, $"Whether a certificate of {issuer.IssuerId} is revoked is unknown{(checks.RefuseUnknownRevocation ? ", so its proof was refused" : "")}. Its SHA-256: {Hash(signer)}.");
+                Warn(checks, $"Whether a certificate of {issuer.IssuerId} is revoked is unknown{(checks.RefuseUnknownRevocation ? ", so its proof was refused" : "")}. The SHA-256 of its signed part: {Hash(signer)}.");
                 if (checks.RefuseUnknownRevocation) throw new FailedException(ProofFailure.TrustUnavailable);
                 return;
             default:
@@ -151,7 +151,8 @@ internal static class ZeroKnowledgeChecker
     /// <exception cref="FailedException"></exception>
     private static async Task CountAsync(AuthorityChecks checks, AuthorityIssuer issuer, AuthorityCertificate signer, DateTimeOffset now, CancellationToken ct)
     {
-        var certificate = SHA256.HashData(signer.Der);
+        // Its signed part, not all of it: anyone can write an ECDSA signature again as (r, n - s), which gives other bytes for the same certificate.
+        var certificate = SHA256.HashData(signer.SignedPart);
         var known = StoreKey.Hash("zeroproofly-authority-certificate", issuer.IssuerId, Convert.ToHexString(certificate));
         try
         {
@@ -173,7 +174,7 @@ internal static class ZeroKnowledgeChecker
 
             if (!counted && others >= limit)
             {
-                Warn(checks, $"{issuer.IssuerId} used more than {limit} new certificates in {checks.NewCertificateWindow.TotalDays:0} days, which could mark people{(checks.BlockAboveLimit ? ", so its proof was refused" : "")}. The new one's SHA-256: {Hash(signer)}.");
+                Warn(checks, $"{issuer.IssuerId} used more than {limit} new certificates in {checks.NewCertificateWindow.TotalDays:0} days, which could mark people{(checks.BlockAboveLimit ? ", so its proof was refused" : "")}. The SHA-256 of the new one's signed part: {Hash(signer)}.");
                 // Not counted, and refused again, until a slot ends.
                 if (checks.BlockAboveLimit) throw new FailedException(ProofFailure.UntrustedIssuer);
             }
@@ -213,7 +214,7 @@ internal static class ZeroKnowledgeChecker
         return day < time ? day.AddDays(1) : day;
     }
 
-    private static string Hash(AuthorityCertificate certificate) => Convert.ToHexStringLower(SHA256.HashData(certificate.Der));
+    private static string Hash(AuthorityCertificate certificate) => Convert.ToHexStringLower(SHA256.HashData(certificate.SignedPart));
 
     private static void Warn(AuthorityChecks checks, string message)
     {

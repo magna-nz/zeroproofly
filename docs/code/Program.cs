@@ -31,7 +31,7 @@ try
     Check("a signed trust list with both issuers", trusted.Snapshot.Issuers.Count == 2);
 
     Check("no offer for a stranger", await bank.CreateOfferAsync("ben", "age_over_18") is null && await club.CreateOfferAsync("ben", Club.Member.Id) is null);
-    Check("the offer page", await Bank.OfferAsync(bank, "alice") is not null);
+    Check("the offer page", await Bank.OfferAsync(bank, "alice") is IValueHttpResult { Value: not null } && await Bank.OfferAsync(bank, "ben") is not IValueHttpResult);
 
     var wallet = new TestWallet(Handler(), new StaticTrustSource(trusted.Snapshot));
     foreach (var (issuer, fact) in new[] { (bank, "age_over_18"), (club, Club.Member.Id) })

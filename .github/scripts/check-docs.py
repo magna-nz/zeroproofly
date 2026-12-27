@@ -14,9 +14,15 @@ from urllib.parse import unquote
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
+BADGES = ("https://github.com/magna-nz/zeroproofly/actions/workflows/", "https://img.shields.io/badge/")  # The only outside images, and only in the README.
 GITHUB = re.compile(r"https://github\.com/magna-nz/zeroproofly/(?:blob|tree)/main/([^#?]+)(?:#(.+))?$")
+LANGUAGES = {"language-csharp", "language-bash", "language-json", "language-html", "language-text"}
 VOID = {"meta", "link", "img", "br", "hr", "input", "source"}
 LOADS = {("img", "src"), ("script", "src"), ("source", "src"), ("source", "srcset"), ("img", "srcset"), ("iframe", "src"), ("video", "src"), ("link", "href")}
+
+
+def outside_styles(text):
+    return re.findall(r"""(?i)(?:url\(\s*|@import\s+)["']?((?:[a-z]+:)?//[^"')\s]+)""", text)
 
 
 class Page(HTMLParser):
@@ -26,13 +32,16 @@ class Page(HTMLParser):
         self.text = path.read_text(encoding="utf-8")
         self.feed(self.text)
         self.errors += [f"<{tag}> is never closed" for tag in self.open]
+        self.errors += [f"loads something from another site: {url}" for url in outside_styles(self.text)]
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if tag not in VOID:
             self.open.append(tag)
         self.example = None
-        if "language-csharp" in (attrs.get("class") or "").split():
+        if tag == "code" and self.open[-2:-1] == ["pre"] and (attrs.get("class") or "") not in LANGUAGES:
+            self.errors.append(f"the code at line {self.getpos()[0]} has an unknown language: {attrs.get('class')}")
+        if attrs.get("class") == "language-csharp":
             if "data-source" not in attrs:
                 self.errors.append(f"the C# at line {self.getpos()[0]} does not say which file it is from")
             self.example = [attrs.get("data-source"), ""]
@@ -69,7 +78,7 @@ def missing_parts(example, sources):
     if not parts:
         return ["it is empty"]
     worst = parts
-    for source in map(squeeze, sources):
+    for source in map(squeeze, (re.sub(r"(?s)/\*.*?\*/", "", source) for source in sources)):
         at, missing = 0, []
         for part in parts:
             found = source.find(part, at)
@@ -141,9 +150,7 @@ def check_pages():
 
 
 def check_styles():
-    return [f"{path.name}: loads something from another site: {url}"
-            for path in DOCS.glob("*.css")
-            for url in re.findall(r"""(?i)(?:url\(\s*|@import\s+)["']?((?:[a-z]+:)?//[^"')\s]+)""", path.read_text(encoding="utf-8"))]
+    return [f"{path.name}: loads something from another site: {url}" for path in DOCS.glob("*.css") for url in outside_styles(path.read_text(encoding="utf-8"))]
 
 
 def check_readme(pages):
@@ -151,9 +158,15 @@ def check_readme(pages):
     sources = [path.read_text(encoding="utf-8") for folder in ("docs/code", "samples", "tests") for path in sorted((ROOT / folder).rglob("*.cs"))
                if not {"bin", "obj"} & set(path.relative_to(ROOT).parts)]
     errors = []
+    for language in re.findall(r"(?ms)^ {0,3}```([^\n]*)\n.*?^ {0,3}```", text):
+        if language not in ("csharp", "bash", "html"):
+            errors.append(f"README.md: a code block has an unknown language: '{language}'")
     for example in re.findall(r"(?ms)^```csharp\n(.*?)^```", text):
         errors += [f"README.md: an example is not in the code: {part[:60]}" for part in missing_parts(example, sources)]
     prose = re.sub(r"(?ms)^```.*?^```", "", text)
+    for image in re.findall(r'<img[^>]*?src="([^"]+)"', prose) + re.findall(r"!\[[^\]]*\]\(([^)\s]+)", prose):
+        if re.match(r"(?:[a-z]+:)?//", image, re.I) and not image.startswith(BADGES):
+            errors.append(f"README.md: loads an image from another site: {image}")
     for link in re.findall(r"\]\(([^)\s]+)\)", prose) + re.findall(r'(?:href|src)="([^"]+)"', prose):
         if site := re.match(r"https://magna-nz\.github\.io/zeroproofly/([^#]*)(?:#(.+))?$", link):
             page = pages.get(DOCS / (site[1] or "index.html"))

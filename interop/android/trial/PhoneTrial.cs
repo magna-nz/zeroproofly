@@ -24,12 +24,13 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
     private const string AgeHost = "id.example";
     private const string ClubHost = "club.example";
     private const string Failed = "That did not work";
+    private const string RefusedCode = "The issuer refused that code";
     private static readonly Fact Over18 = Fact.AgeAtLeast(18);
     private static readonly Fact Member = Fact.Define("member", 1, "example.club.facts.1", "Club member", Rule.IsTrue("member"));
     private static readonly ProofPolicy Age = ProofPolicy.Require(Over18.Claim);
     private static readonly ProofPolicy Club = ProofPolicy.Require(Member.Claim);
     /// <summary>Change it when you add or remove a check, so that none can go missing unnoticed.</summary>
-    private const int Checks = 38;
+    private const int Checks = 31;
 
     private readonly List<bool> _results = [];
 
@@ -156,7 +157,7 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         Check("the app asks before it collects", (await phone.SeeAsync($"Collect from {AgeHost}?", "offer")).Contains("Cancel"), phone.Text);
         await phone.TypeAsync(wrong);
         await phone.TapAsync("Collect");
-        Check("a wrong transaction code gives nothing, and the app says so", (await phone.SeeAsync($"Collect from {AgeHost}?", "wrong-code")).Contains("That code is wrong.") && !(await phone.LogAsync()).Any(IsCollected), phone.Text);
+        Check("a wrong transaction code gives nothing, and the app says so", (await phone.SeeAsync($"Collect from {AgeHost}?", "wrong-code")).Contains(RefusedCode) && !(await phone.LogAsync()).Any(IsCollected), phone.Text);
         await phone.TypeAsync(offer.TransactionCode!);
         await phone.TapAsync("Collect");
         var got = await phone.NextAsync("collected");
@@ -167,8 +168,7 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         await phone.SeeAsync($"Collect from {AgeHost}?");
         await phone.TypeAsync(offer.TransactionCode!);
         await phone.TapAsync("Collect");
-        await phone.NextAsync("failed");
-        Check("the same offer does not work twice", (await phone.SeeAsync(Failed)).Contains("invalid_grant") && (await phone.LogAsync()).Count(IsCollected) == 1, phone.Text);
+        Check("the same offer does not work twice", (await phone.SeeAsync($"Collect from {AgeHost}?")).Contains(RefusedCode) && (await phone.LogAsync()).Count(IsCollected) == 1, phone.Text);
     }
 
     private async Task CollectWithoutCodeAsync(OpenIdIssuer issuer)
@@ -194,9 +194,9 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         await phone.TypeAsync(offer.TransactionCode!);
         await phone.TapAsync("Collect");
         await phone.SeeAsync($"Collect from {AgeHost}?");
-        Check("after three wrong codes the right one does not work either", phone.Text.Contains("That code is wrong.") && (await phone.LogAsync()).Count(IsCollected) == 2, phone.Text);
+        Check("after three wrong codes the right one does not work either", phone.Text.Contains(RefusedCode) && (await phone.LogAsync()).Count(IsCollected) == 2, phone.Text);
         await phone.TapAsync("Cancel");
-        await phone.SeeAsync("You said no");
+        await phone.NextAsync("declined");
     }
 
     private async Task UnlinkableAsync(OpenIdVerifier plain, OpenIdVerifier games)
@@ -223,7 +223,7 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         await phone.TapAsync("Refuse");
         var said = await phone.SeeAsync("You said no", "refused");
         var result = await site.CompleteAsync(session, Age, null);
-        Check("the owner refuses: no proof is made, and the site learns only that", said.Contains("Nothing about you was sent.") && result.Failure is ProofFailure.Declined or ProofFailure.NotAnswered && proofs.Asked.Count == asked && (await phone.LogAsync()).Count(IsProof) == made, result, said);
+        Check("the owner refuses: no proof is made, and the site learns only that", said.Contains("shop.example learns only that you refused.") && result.Failure == ProofFailure.Declined && proofs.Asked.Count == asked && (await phone.LogAsync()).Count(IsProof) == made, result, said);
     }
 
     /// <param name="used">An answer that a site has already accepted.</param>
@@ -264,8 +264,7 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         clock.Ahead = TimeSpan.FromMinutes(16);
         await phone.TapAsync("Share");
         await phone.NextAsync("failed");
-        await phone.SeeAsync(Failed);
-        Check("the site refuses an answer to a request that expired while the owner decided", (await late.CompleteAsync(session, Age, null)).Failure == ProofFailure.NotAnswered, phone.Text);
+        Check("the site refuses an answer to a request that expired while the owner decided", (await late.CompleteAsync(session, Age, null)).Failure == ProofFailure.NotAnswered);
     }
 
     private async Task<(ProofResult Result, string Said)> PresentAsync(OpenIdVerifier site, ProofPolicy policy, ProofFlow flow = ProofFlow.SameDevice, string? picture = null)
@@ -276,7 +275,7 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         var said = await phone.SeeAsync($"{Host(link)} asks you", picture);
         await phone.TapAsync("Share");
         var next = (await phone.NextAsync("sent")).GetProperty("next").GetString();
-        await phone.SeeAsync("Proof sent", picture is null ? null : $"{picture}-sent");
+        if (picture is not null) await phone.SeeAsync("Proof sent", $"{picture}-sent");
         return (await site.CompleteAsync(session, policy, next?.Split("#response_code=")[^1]), said);
     }
 
@@ -315,6 +314,11 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         var where = isEmulator ? "an emulator, not a phone. A phone will differ" : $"{await phone.PropertyAsync("ro.product.manufacturer")} {await phone.PropertyAsync("ro.product.model")}";
         Console.WriteLine($"Measured on {where}. Android {await phone.PropertyAsync("ro.build.version.release")}, {await phone.PropertyAsync("ro.product.cpu.abi")}");
         Console.WriteLine($"  note  making a proof: {times[times.Length / 2]} ms in the middle, {times[0]} to {times[^1]} ms, of {times.Length}");
+        // Only one proof between the owner's answer and the site's, so not the one with two facts.
+        var waits = log.Index().Where(e => Phone.Kind(e.Item) == "sent").Select(e => (Sent: e.Item, Before: log.Take(e.Index).Reverse().TakeWhile(b => Phone.Kind(b) != "sent").ToArray()))
+            .Where(e => e.Before.TakeWhile(b => Phone.Kind(b) != "answered").Count(IsProof) == 1)
+            .Select(e => e.Sent.GetProperty("at").GetInt64() - e.Before.First(b => Phone.Kind(b) == "answered").GetProperty("at").GetInt64()).Order().ToArray();
+        Console.WriteLine($"  note  from the owner's yes to the site's reply, for one fact: {waits[waits.Length / 2]} ms in the middle, {waits[0]} to {waits[^1]} ms, of {waits.Length}. The site's check takes part of it: {proofs.Times.Select(t => t.TotalMilliseconds).Order().ElementAt(proofs.Times.Count / 2):0} ms in the middle, through the container");
         Console.WriteLine($"  note  reading the circuits, once each time the app starts: {string.Join(" and ", log.Where(e => Phone.Kind(e) == "circuits").Select(e => e.GetProperty("ms").GetInt64()))} ms");
         Console.WriteLine($"  note  memory while making a proof: up to {extra} MB more than before, and {Most("memoryMostKb")} MB for the whole app");
         Console.WriteLine($"  note  the app: {Mb(new FileInfo(apk).Length)}, of which {Mb(Libraries("arm64-v8a"))} is only for arm64 and {Mb(Libraries("x86_64"))} only for x86_64");

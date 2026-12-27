@@ -7,6 +7,7 @@ import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.engine.okhttp.OkHttpConfig
 import io.ktor.client.plugins.HttpTimeout
 import java.net.InetAddress
+import java.util.concurrent.TimeUnit
 import okhttp3.Dns
 
 /**
@@ -24,6 +25,7 @@ object Net : HttpClientEngineFactory<OkHttpConfig> {
     override fun create(block: OkHttpConfig.() -> Unit): HttpClientEngine = OkHttp.create {
         config {
             followRedirects(false)
+            readTimeout(1, TimeUnit.MINUTES) // A site may take 10 seconds for a check, which is also when OkHttp gives up by itself.
             if (BuildConfig.DEBUG) dns(TestNames)
         }
         block()

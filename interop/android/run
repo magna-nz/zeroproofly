@@ -1,0 +1,74 @@
+#!/bin/sh
+# Builds the test wallet, starts an Android emulator, our issuers and sites, uses the wallet as its owner would, checks what the sites got, and stops everything that it started.
+# usage: run [--phone SERIAL] [--pictures FOLDER]
+# Needs .NET 10, Docker, Gradle 8.12 or later, a JDK in JAVA_HOME (17 or later), and the Android SDK in ANDROID_HOME.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+gradle=${GRADLE:-gradle}
+: "${JAVA_HOME:?Set JAVA_HOME to a JDK, 17 or later}"
+: "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK}"
+adb=$ANDROID_HOME/platform-tools/adb
+phone=
+pictures=
+while [ $# -gt 0 ]; do
+    case "$1${2:+ }" in
+        "--phone ") phone=$2 ;;
+        "--pictures ") pictures=$2 ;;
+        *) echo "usage: run [--phone SERIAL] [--pictures FOLDER]" >&2; exit 2 ;;
+    esac
+    shift 2
+done
+
+emulator=
+checker=$(mktemp -d)
+stop() {
+    if [ -n "$emulator" ]; then
+        kill "$emulator" 2>/dev/null || true
+        wait "$emulator" 2>/dev/null || true
+    fi
+    rm -rf "$checker"
+}
+trap stop EXIT
+trap 'exit 1' INT TERM
+
+if [ -z "$phone" ]; then
+    phone=emulator-5580
+    case $(uname -m) in arm64 | aarch64) kind=arm64-v8a ;; *) kind=x86_64 ;; esac
+    if "$adb" devices | grep -q "^$phone"; then echo "Something else already uses $phone." >&2; exit 1; fi
+    if ! [ -e "${ANDROID_AVD_HOME:-$HOME/.android/avd}/zeroproofly_test.ini" ]; then
+        # The option is for command-line tools that are installed outside the SDK folder.
+        echo no | AVDMANAGER_OPTS="-Dcom.android.sdkmanager.toolsdir=$ANDROID_HOME/cmdline-tools/latest" "${AVDMANAGER:-$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager}" \
+            create avd -n zeroproofly_test -k "system-images;android-35;google_apis;$kind" -d pixel_7 >/dev/null
+    fi
+    "$ANDROID_HOME/emulator/emulator" -avd zeroproofly_test -port 5580 -no-window -no-audio -no-boot-anim -no-snapshot -camera-back none >"$checker/emulator.log" 2>&1 &
+    emulator=$!
+fi
+
+# The authority for the test servers. Its key stays on this computer, and only the test build trusts it, only for names under .example.
+authority=$here/build/authority
+if ! openssl x509 -checkend 86400 -noout -in "$authority/ca.pem" >/dev/null 2>&1; then
+    mkdir -p "$authority"
+    (umask 077 && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -pkeyopt ec_param_enc:named_curve -nodes -days 30 \
+        -config "$here/authority.cnf" -keyout "$authority/key.pem" -out "$authority/ca.pem" 2>/dev/null)
+fi
+mkdir -p "$here/src/debug/res/raw"
+cp "$authority/ca.pem" "$here/src/debug/res/raw/test_ca.pem"
+
+(cd "$here" && "$gradle" --no-daemon -q assembleDebug) &
+wallet=$!
+(cd "$here/../checker" && dotnet publish -c Release -r linux-x64 --self-contained false -o "$checker/app" -v quiet --nologo) & # The proof library is only built for Linux x64.
+proofs=$!
+dotnet build "$here/trial" -c Release -v quiet --nologo
+wait "$wallet"
+wait "$proofs"
+
+if [ -n "$emulator" ]; then
+    waited=0
+    until [ "$("$adb" -s "$phone" shell getprop sys.boot_completed 2>/dev/null)" = 1 ]; do
+        if ! kill -0 "$emulator" 2>/dev/null || [ "$waited" -ge 300 ]; then echo "The emulator did not start:" >&2; tail -20 "$checker/emulator.log" >&2; exit 1; fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    for name in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb" -s "$phone" shell settings put global "$name" 0; done
+fi
+dotnet run --project "$here/trial" -c Release --no-build -- "$adb" "$phone" "$here/build/outputs/apk/debug/wallet-debug.apk" "$authority" "$checker/app" ${pictures:+"$pictures"}

@@ -82,7 +82,7 @@ internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls, bool por
         };
         var app = await WebServers.StartAsync(tls, b =>
         {
-            if (clock is not null) b.Services.AddSingleton<TimeProvider>(clock);
+            if (clock is not null) b.Services.AddSingleton<TimeProvider>(clock).AddSingleton<ITransactionStore>(new InMemoryTransactionStore(clock));
             b.Services.AddSingleton<ITrustSource>(new StaticTrustSource(trust));
             b.Services.AddZeroProoflyVerifier(options, _ => new StaticKeyRing(certified));
         }, a =>

@@ -88,12 +88,12 @@ class WalletApp : Application() {
             return answer.await()?.also { screen.value = Screen.Busy("Collecting from ${offer.issuer}") }
         }
         // Nothing is fetched before the owner agrees.
-        var first: String? = ask(wasWrong = false) ?: return declined()
+        var first: String? = ask(wasWrong = false) ?: return declined("Nothing was collected.")
         val held = try {
             wallet.await().collect(offer) { retry -> if (retry) ask(wasWrong = true) else first.also { first = null } }
         } catch (e: CancellationException) {
             if (job?.isCancelled == true) throw e
-            return declined()
+            return declined("Nothing was collected.")
         }
         screen.value = Screen.Done("Collected", "${held.fact}, from ${held.issuer}")
     }
@@ -106,18 +106,21 @@ class WalletApp : Application() {
                 site = host
                 val answer = CompletableDeferred<Boolean>()
                 screen.value = Screen.Share(host, facts, answer)
-                answer.await().also { screen.value = Screen.Busy(if (it) "Making a proof for $host" else "Telling $host") }
+                answer.await().also {
+                    TestLog.write("answered")
+                    screen.value = Screen.Busy(if (it) "Making a proof for $host" else "Telling $host")
+                }
             }
         } catch (_: PresentmentCanceledException) {
-            return declined()
+            return declined("$site learns only that you refused.")
         }
         TestLog.write("sent") { put("next", next) }
         screen.value = Screen.Done("Proof sent", "$site can now check it.", next)
     }
 
-    private fun declined() {
+    private fun declined(text: String) {
         TestLog.write("declined")
-        screen.value = Screen.Done("You said no", "Nothing about you was sent.")
+        screen.value = Screen.Done("You said no", text)
     }
 }
 
@@ -159,7 +162,7 @@ class MainActivity : Activity() {
             is Screen.Home -> text(if (screen.held.isEmpty()) "None yet. Open an issuer's offer." else screen.held.joinToString("\n") { "${it.fact}, from ${it.issuer}" }, 18f)
             is Screen.Busy -> Unit
             is Screen.Collect -> {
-                if (screen.wasWrong) text("That code is wrong.", 18f)
+                if (screen.wasWrong) text("The issuer refused that code, or the offer has ended.", 18f)
                 val code = EditText(this).apply { hint = "Code from ${screen.issuer}"; inputType = InputType.TYPE_CLASS_NUMBER }
                 if (screen.askCode) page.addView(code)
                 button("Collect") { screen.answer.complete(code.text.toString()) }

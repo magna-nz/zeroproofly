@@ -9,6 +9,7 @@
     <PackageReference Include="xunit.v3" Version="4.0.4" />
     <ProjectReference Include="../../src/ZeroProofly.EuAge/ZeroProofly.EuAge.csproj" />
     <ProjectReference Include="../../src/ZeroProofly.Testing/ZeroProofly.Testing.csproj" />
+    <ProjectReference Include="../../src/ZeroProofly.Issuer.AspNetCore/ZeroProofly.Issuer.AspNetCore.csproj" />
     <Compile Include="../ZeroProofly.Core.Tests/Support/MemoryHistory.cs" LinkBase="CoreSupport" />
     <!-- The EU's two lists, as the Commission served them on 28 December 2026, byte for byte. -->
     <None Include="lists/*.xml" CopyToOutputDirectory="PreserveNewest" />

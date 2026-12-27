@@ -26,7 +26,7 @@ It works beside `site.Trust(...)`. The site's own issuers keep working if the EU
 
 ## What it does
 
-- It fetches the Commission's list over HTTPS: `https://trust.tech.ec.europa.eu/lists/age-verification/av-tl.xml`, or the test list. It does this in the background, every hour, never while a visitor waits.
+- It fetches the Commission's list over HTTPS: `https://trust.tech.ec.europa.eu/lists/age-verification/av-tl.xml`, or the test list. It does this in the background, every hour, never while a visitor waits. A list issued up to 5 minutes in the future is taken, for servers whose clocks are a little slow.
 - It checks the list's one XML signature against the Commission's signing certificates, which ship with the package. They are the six that the Commission published in the Official Journal, C/2026/1944. For the test list, it is the one certificate that signs it. You can give your own with `EuAgeList.Live with { Signers = [...] }`. A list never adds to them.
 - It refuses a list after its own next update, and a list with a lower sequence than one already seen. If the site's store is also an `ITrustListHistory`, such as `RedisTransactionStore`, the sequence is kept through a restart.
 - Each recognised proof of age service on the list becomes one issuer. Its ID is `eu-av:<country>:<16 hex digits>`, which is the start of the SHA-256 of its first certificate. Your code sees that ID, and never the document signing certificate. Services of one provider that share a key, such as a renewed certificate, are one issuer.
@@ -41,7 +41,7 @@ The rules of `SPEC.md` section 4 then apply to every proof. A document signing c
 
 - A certificate whose revocation status is unknown is accepted, with a warning. To refuse it, set `refuseUnknownRevocation: true`.
 - An issuer that uses more than 3 new certificates in 30 days is reported, not refused. To refuse its proofs, set `blockAboveLimit: true`.
-- A certificate that names no revocation list counts as not revoked, because there is nothing to check.
+- A certificate that names no revocation list counts as not revoked, because there is nothing to check. The EU does not require revocation. So `refuseUnknownRevocation: true` does **not** refuse such a certificate. One that names only lists that cannot be fetched here, such as LDAP, is unknown.
 
 ## What it does not do
 

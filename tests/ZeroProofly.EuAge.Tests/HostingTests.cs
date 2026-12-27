@@ -48,7 +48,8 @@ public class HostingTests
         public Task<SeenTrustList> KeepNewestAsync(string listId, SeenTrustList seen, CancellationToken ct = default) => history.KeepNewestAsync(listId, seen, ct);
     }
 
-    private static (WebApplication App, Logs Logs, FakeWeb Web) Build(Action<SiteSetup> site, bool ownIssuer = true, HttpStatusCode status = HttpStatusCode.OK, ITransactionStore? store = null)
+    private static (WebApplication App, Logs Logs, FakeWeb Web) Build(Action<SiteSetup> site, bool ownIssuer = true, HttpStatusCode status = HttpStatusCode.OK, ITransactionStore? store = null,
+        ITrustSource? ownSource = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         var logs = new Logs();
@@ -60,6 +61,7 @@ public class HostingTests
         });
         builder.Services.AddSingleton(store ?? new InMemoryTransactionStore());
         builder.Services.AddSingleton<TimeProvider>(new Clock(Lists.ReadAt));
+        if (ownSource is not null) builder.Services.AddSingleton(ownSource);
         var web = new FakeWeb();
         web.Serve(EuAgeList.Test.Address.AbsoluteUri, Lists.Test, status);
         builder.Services.AddHttpClient(EuAgeSetup.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => web);
@@ -172,5 +174,43 @@ public class HostingTests
         Assert.Null(app.Services.GetService<CombinedTrust>());
         Assert.NotNull(app.Services.GetRequiredService<OpenIdVerifier>());
         Assert.Empty(web.Asked);
+    }
+
+    /// <summary>Gives nothing until told to, as a list that is not read yet. Then issuers with an authority of its own.</summary>
+    private sealed class LaterSource(TrustSnapshot later) : ITrustSource
+    {
+        public bool Ready { get; set; }
+        public ValueTask<TrustSnapshot> GetAsync(CancellationToken ct = default) =>
+            Ready ? ValueTask.FromResult(later) : throw new TrustUnavailableException("Not yet.");
+    }
+
+    private static TrustSnapshot WithAuthorities(bool issuers = true) => new TrustSnapshot([], [])
+    {
+        AuthorityIssuers = issuers ? [new AuthorityIssuer("own-authority", new HashSet<MdocClaim> { MdocClaim.AgeOver18 }, [Certs.Authority().RawData])] : [],
+        AuthorityChecks = new AuthorityChecks { Store = new InMemoryTransactionStore(), Warn = _ => { } },
+    };
+
+    /// <summary>Two sets of checks for issuers with an authority cannot be merged, so the site must use one or the other.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // AuthorityChecks only.
+    public async Task A_site_whose_own_source_has_issuers_with_an_authority_does_not_start_with_the_eu_list(bool issuers)
+    {
+        var (app, _, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test), ownIssuer: false, ownSource: new StaticTrustSource(WithAuthorities(issuers)));
+        await using var _ = app;
+        var e = Assert.Throws<InvalidOperationException>(() => app.Services.GetRequiredService<OpenIdVerifier>());
+        Assert.Contains("TrustEuAgeList", e.Message);
+    }
+
+    [Fact]
+    public async Task One_that_has_them_only_later_is_refused_then()
+    {
+        var own = new LaterSource(WithAuthorities());
+        var (app, _, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test), ownIssuer: false, ownSource: own);
+        await using var _ = app;
+        var trust = app.Services.GetRequiredService<CombinedTrust>();
+        own.Ready = true;
+        var e = await Assert.ThrowsAsync<TrustUnavailableException>(async () => await trust.GetAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("TrustEuAgeList", e.Message);
     }
 }

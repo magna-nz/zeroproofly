@@ -34,13 +34,14 @@ public sealed record EuAgeTrustOptions
         }
     } = FrozenSet.Create(18);
 
-    /// <summary>How often the list is fetched. The Commission serves it with a 5-minute cache. One hour if not set, and at least one minute.</summary>
+    /// <summary>How often the list is fetched. The Commission serves it with a 5-minute cache. One hour if not set. One minute to 7 days.</summary>
     public TimeSpan RefreshAfter
     {
         get;
         init
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(value, TimeSpan.FromMinutes(1));
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, TimeSpan.FromDays(7));
             field = value;
         }
     } = TimeSpan.FromHours(1);
@@ -81,6 +82,8 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
     private sealed record Loaded(EuAgeListContent Content, TrustSnapshot Snapshot);
     private volatile Loaded? _loaded;
     private volatile Exception? _failure;
+    /// <summary>The warnings given for the list held. Only the one refresh at a time touches it.</summary>
+    private readonly HashSet<string> _warned = [];
 
     // Kept even after the list expires. Only the one refresh at a time touches them.
     private long _highestSequence = -1;
@@ -116,9 +119,8 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
 
         (_http, _list, _checks, _options, _clock, _owned) = (http, list, checks, options ?? new EuAgeTrustOptions(), clock ?? TimeProvider.System, owned);
         _claims = _options.Ages.Select(age => MdocClaim.AgeOver18 with { Element = $"age_over_{age:00}" }).ToFrozenSet();
-        // A new signer starts a new history, because the old one's sequence may have been far too high.
-        var signers = string.Join(",", list.Signers.Select(s => Convert.ToHexString(SHA256.HashData(s))).Order(StringComparer.Ordinal));
-        _listId = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"zeroproofly-eu-age-list\n{list.ListType}\n{signers}")));
+        // By the list alone, so that new signers, given by the site or a new version of this package, cannot let an older list back in.
+        _listId = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"zeroproofly-eu-age-list\n{list.Address.AbsoluteUri}\n{list.ListType}")));
         if (background)
         {
             // Started only once it is kept, so that the first run can set the next.
@@ -171,7 +173,7 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
             _failure = e;
-            Warn($"The EU's age verification list from {_list.Address} could not be used{(_loaded is null ? "" : ", so the one held is kept until its next update")}: {e.Message}");
+            Warn($"The EU's age verification list from {_list.Address} could not be used{(_loaded is null ? "" : ", so the one held is kept until its next update")}: {e.Message}", once: false);
             return false;
         }
         finally
@@ -196,8 +198,9 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
         (_highestSequence, _highestHash) = (content.Sequence, content.ContentHash);
 
         // The same list again needs no new snapshot, and no new warnings.
-        var loaded = _loaded;
-        if (loaded is null || !loaded.Content.ContentHash.AsSpan().SequenceEqual(content.ContentHash)) _loaded = loaded = new Loaded(content, Build(content));
+        // Built again each time, as a service may be recognised from a time that has now come. The same warnings are not given twice for one list.
+        if (_loaded is not { } held || !held.Content.ContentHash.AsSpan().SequenceEqual(content.ContentHash)) _warned.Clear();
+        var loaded = _loaded = new Loaded(content, Build(content));
         // Each time, so that lists that no visitor needed for a while are kept too.
         if (_checks.Revocation is CrlRevocationCheck revocation) revocation.Watch(loaded.Snapshot.AuthorityIssuers.SelectMany(i => i.Anchors));
     }
@@ -215,6 +218,7 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
     /// </summary>
     private TrustSnapshot Build(EuAgeListContent content)
     {
+        foreach (var problem in content.Problems) Warn(problem);
         var groups = new List<Group>();
         foreach (var service in content.Services)
         {
@@ -303,8 +307,10 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
 
     private static string Hash(byte[] der) => Convert.ToHexStringLower(SHA256.HashData(der));
 
-    private void Warn(string message)
+    /// <param name="once">Only once for each list, such as for an entry that is left out.</param>
+    private void Warn(string message, bool once = true)
     {
+        if (once && !_warned.Add(message)) return;
         try
         {
             _checks.Warn(message);

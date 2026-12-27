@@ -16,7 +16,8 @@ public sealed class MalformedEuAgeListException(string message, Exception? inner
 internal sealed record ListedService(int Provider, string Country, string Name, IReadOnlyList<byte[]> Certificates);
 
 /// <param name="ContentHash">SHA-256 of the signed digest of the whole list. The same for the same list signed again.</param>
-internal sealed record EuAgeListContent(long Sequence, DateTimeOffset IssuedAt, DateTimeOffset NextUpdate, byte[] ContentHash, IReadOnlyList<ListedService> Services);
+/// <param name="Problems">Services that would be used but cannot be read, and are left out.</param>
+internal sealed record EuAgeListContent(long Sequence, DateTimeOffset IssuedAt, DateTimeOffset NextUpdate, byte[] ContentHash, IReadOnlyList<ListedService> Services, IReadOnlyList<string> Problems);
 
 /// <summary>
 /// Reads the EU's age verification trusted list (ETSI TS 119 612). Signed XML is a known source of attacks, so this is strict: one signature on the root,
@@ -186,32 +187,44 @@ internal static class EuAgeListReader
         var nextUpdate = Time(Single(Single(scheme, Tsl, "NextUpdate"), Tsl, "dateTime"));
         var territory = Text(Single(scheme, Tsl, "SchemeTerritory"));
         if (!IsCountry(territory)) throw Malformed("its territory is not two capital letters");
+        // Five minutes, as for proofs, so that a server whose clock is a little slow still takes a new list. The signature is what makes it the Commission's.
         if (issuedAt > now + ClockAllowance) throw Malformed("it was issued in the future");
         if (nextUpdate <= issuedAt) throw Malformed("its next update is before it was issued");
         if (nextUpdate <= now) throw Malformed($"its next update was due on {nextUpdate:u}");
 
-        var services = new List<ListedService>();
+        var (services, problems) = (new List<ListedService>(), new List<string>());
         var providerLists = Children(root, Tsl, "TrustServiceProviderList");
         if (providerLists.Length > 1) throw Malformed("it has two lists of providers");
         foreach (var (provider, index) in providerLists.SelectMany(l => Children(l, Tsl, "TrustServiceProvider")).Select((p, i) => (p, i)))
         {
             var information = Single(provider, Tsl, "TSPInformation");
             var country = Country(information) ?? territory;
-            foreach (var service in Children(Single(provider, Tsl, "TSPServices"), Tsl, "TSPService"))
+            foreach (var (service, number) in Children(Single(provider, Tsl, "TSPServices"), Tsl, "TSPService").Select((s, i) => (s, i + 1)))
             {
+                // The list's shape. Anything wrong here refuses the whole list.
                 var about = Single(service, Tsl, "ServiceInformation");
                 var type = Text(Single(about, Tsl, "ServiceTypeIdentifier"));
                 var status = Text(Single(about, Tsl, "ServiceStatus"));
-                var since = Time(Single(about, Tsl, "StatusStartingTime"));
-                var name = Children(Single(about, Tsl, "ServiceName"), Tsl, "Name").Select(Text).FirstOrDefault() ?? "";
-                var identity = Single(about, Tsl, "ServiceDigitalIdentity");
-                var certificates = Children(identity, Tsl, "DigitalId").SelectMany(id => Children(id, Tsl, "X509Certificate")).Select(Text).ToArray();
-                // Only the current status counts. A status in the future, or in the service's history, does not.
-                if (type != PaaType || status != Recognized || since > now) continue;
-                services.Add(new ListedService(index, country, name, Array.AsReadOnly(certificates.Select(Decode).ToArray())));
+                if (type != PaaType || status != Recognized) continue;
+
+                // One service that would be used. Anything wrong here leaves out only that service.
+                try
+                {
+                    var since = Time(Single(about, Tsl, "StatusStartingTime"));
+                    // Only the current status counts. A status in the future, or in the service's history, does not.
+                    if (since > now) continue;
+                    var name = Children(Single(about, Tsl, "ServiceName"), Tsl, "Name").Select(Text).FirstOrDefault() ?? "";
+                    var identity = Single(about, Tsl, "ServiceDigitalIdentity");
+                    var certificates = Children(identity, Tsl, "DigitalId").SelectMany(id => Children(id, Tsl, "X509Certificate")).Select(Text).ToArray();
+                    services.Add(new ListedService(index, country, name, Array.AsReadOnly(certificates.Select(Decode).ToArray())));
+                }
+                catch (Exception e) when (e is MalformedEuAgeListException or FormatException)
+                {
+                    problems.Add($"Service {number} of provider {index + 1} ({country}) on the EU's age verification list is left out, because it cannot be read: {e.Message}");
+                }
             }
         }
-        return new EuAgeListContent(sequence, issuedAt, nextUpdate, hash, services.AsReadOnly());
+        return new EuAgeListContent(sequence, issuedAt, nextUpdate, hash, services.AsReadOnly(), problems.AsReadOnly());
     }
 
     /// <summary>Empty for text that is not base64, so that only that entry is left out.</summary>

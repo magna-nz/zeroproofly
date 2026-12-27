@@ -23,6 +23,7 @@ internal static class Certs
     }
 
     /// <summary>A document signing certificate with a P-256 key, as an issuer makes them.</summary>
+    /// <param name="crl">Its list's address. Several, separated by spaces, for one distribution point each.</param>
     public static X509Certificate2 Signer(X509Certificate2 authority, string name = "Test DS", string? crl = null, string? issuerAt = null)
     {
         var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -43,7 +44,7 @@ internal static class Certs
 
     private static void Add(CertificateRequest request, string? crl, string? issuerAt)
     {
-        if (crl is not null) request.CertificateExtensions.Add(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension([crl]));
+        if (crl is not null) request.CertificateExtensions.Add(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension(crl.Split(' ')));
         if (issuerAt is not null) request.CertificateExtensions.Add(new X509AuthorityInformationAccessExtension(null, [issuerAt]));
     }
 
@@ -59,5 +60,12 @@ internal static class Certs
         var builder = new CertificateRevocationListBuilder();
         foreach (var certificate in revoked) builder.AddEntry(certificate, thisUpdate);
         return builder.Build(issuer, BigInteger.One, nextUpdate, HashAlgorithmName.SHA256, issuer.GetRSAPublicKey() is null ? null : RSASignaturePadding.Pkcs1, thisUpdate);
+    }
+
+    /// <summary>The addresses of its lists, as text.</summary>
+    public static string[] Crls(X509Certificate2 certificate)
+    {
+        var extension = certificate.Extensions.First(e => e.Oid?.Value == "2.5.29.31");
+        return [.. System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.ASCII.GetString(extension.RawData), "http://[!-~]+?\\.crl").Select(m => m.Value)];
     }
 }

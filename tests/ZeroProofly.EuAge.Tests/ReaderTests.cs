@@ -278,8 +278,37 @@ public class ReaderTests
     public void The_same_list_signed_again_has_the_same_content_hash()
     {
         var list = new TestList();
-        var (first, second) = (Read(list.Signed(), TestList.Ours), Read(list.Signed(), TestList.Ours));
-        Assert.Equal(first.ContentHash, second.ContentHash);
-        Assert.NotEqual(first.ContentHash, Read((list with { Sequence = 8 }).Signed(), TestList.Ours).ContentHash);
+        var (first, second) = (list.Signed(), list.Signed(shape: new() { Id = "id-again", SigningTime = "2026-12-02T10:00:00Z" }));
+        Assert.NotEqual(first, second); // Another signature, Id and signing time.
+        Assert.Equal(Read(first, TestList.Ours).ContentHash, Read(second, TestList.Ours).ContentHash);
+        Assert.NotEqual(Read(first, TestList.Ours).ContentHash, Read((list with { Sequence = 8 }).Signed(), TestList.Ours).ContentHash);
+    }
+
+    /// <summary>A service that would not be used anyway cannot stop the list. One that would be used, but cannot be read, is left out alone.</summary>
+    [Fact]
+    public void A_service_that_cannot_be_read_is_left_out_alone()
+    {
+        var anchor = Certs.Authority().RawData;
+        var list = new TestList
+        {
+            Providers =
+            [
+                new("DK", "DK",
+                    new TestList.Service("Good", [anchor]),
+                    new TestList.Service("Bad time, another type", [anchor], Type: "http://trust.tech.ec.europa.eu/lists/age-verification/service-type/other") { SinceText = "soon" },
+                    new TestList.Service("Bad time, deprecated", [anchor], Status: TestList.Deprecated) { SinceText = "soon" },
+                    new TestList.Service("Bad time, recognised", [anchor]) { SinceText = "2026-01-01" }),
+            ],
+        };
+        var content = Read(list.Signed(), TestList.Ours);
+        Assert.Equal(["Good"], content.Services.Select(s => s.Name));
+        Assert.Contains("Service 4 of provider 1 (DK)", Assert.Single(content.Problems));
+    }
+
+    [Fact]
+    public void A_service_without_a_status_refuses_the_whole_list()
+    {
+        var list = new TestList { Providers = [new("DK", "DK", new TestList.Service("Good", [Certs.Authority().RawData]), new TestList.Service("No status", [], Status: null))] };
+        Refused(list.Signed(), TestList.Ours, because: "ServiceStatus");
     }
 }

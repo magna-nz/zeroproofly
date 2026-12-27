@@ -59,7 +59,9 @@ public static class VerifierHosting
             Read(provider).RequireAllowedEnvironment();
             var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger<OpenIdVerifier>();
             var checks = new AuthorityChecks { Store = Read(provider).Store(), Warn = message => logger.LogWarning("{Warning}", message) };
-            return new CombinedTrust(provider.GetService<ITrustSource>(), authorities(provider, checks) ?? throw new InvalidOperationException("The issuers with an authority are null."));
+            var own = provider.GetService<ITrustSource>();
+            CombinedTrust.RequireNoAuthorities(own);
+            return new CombinedTrust(own, authorities(provider, checks) ?? throw new InvalidOperationException("The issuers with an authority are null."));
         });
         services.AddSingleton<ProofCheck.Marker>();
 
@@ -185,12 +187,36 @@ public static class VerifierHosting
 /// <summary>
 /// The site's own issuers, from <see cref="SiteSetup.Trust"/> or a registered <see cref="ITrustSource"/>, and the issuers with an authority beside them.
 /// If only the second has no valid list, the site's own issuers still work, and the others are not trusted.
+/// The site's own source must have no issuers with an authority: two sets of their checks cannot be merged.
 /// </summary>
 internal sealed class CombinedTrust(ITrustSource? own, ITrustSource authorities) : ITrustSource, IDisposable
 {
+    private const string Both = "The site's own ITrustSource has issuers with an authority or AuthorityChecks, and TrustEuAgeList is used too. Use one or the other.";
+
+    /// <summary>When the app starts. A source that has no list yet is checked at each use instead.</summary>
+    /// <exception cref="InvalidOperationException"></exception>
+    public static void RequireNoAuthorities(ITrustSource? own)
+    {
+        // These two never have issuers with an authority, and the second would fetch while the app starts.
+        if (own is null or SettingsTrust or TrustListSource) return;
+        TrustSnapshot snapshot;
+        try
+        {
+            snapshot = own.GetAsync().AsTask().GetAwaiter().GetResult();
+        }
+        catch (TrustUnavailableException)
+        {
+            return;
+        }
+        if (HasAuthorities(snapshot)) throw new InvalidOperationException(Both);
+    }
+
+    private static bool HasAuthorities(TrustSnapshot snapshot) => snapshot.AuthorityIssuers is { Count: > 0 } || snapshot.AuthorityChecks is not null;
+
     public async ValueTask<TrustSnapshot> GetAsync(CancellationToken ct = default)
     {
         var mine = own is null ? null : await own.GetAsync(ct).ConfigureAwait(false);
+        if (mine is not null && HasAuthorities(mine)) throw new TrustUnavailableException(Both);
         TrustSnapshot theirs;
         try
         {
@@ -201,11 +227,7 @@ internal sealed class CombinedTrust(ITrustSource? own, ITrustSource authorities)
             return mine;
         }
         if (mine is null) return theirs;
-        return mine with
-        {
-            AuthorityIssuers = [.. mine.AuthorityIssuers ?? [], .. theirs.AuthorityIssuers ?? []],
-            AuthorityChecks = mine.AuthorityChecks ?? theirs.AuthorityChecks,
-        };
+        return mine with { AuthorityIssuers = theirs.AuthorityIssuers, AuthorityChecks = theirs.AuthorityChecks };
     }
 
     public void Dispose() => (authorities as IDisposable)?.Dispose();

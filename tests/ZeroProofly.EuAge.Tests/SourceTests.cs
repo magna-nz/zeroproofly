@@ -68,6 +68,66 @@ public class SourceTests
     public void A_country_must_be_two_capital_letters(string country) =>
         Assert.Throws<ArgumentException>(() => new EuAgeTrustOptions { Countries = [country] });
 
+    private sealed class OneWay(byte[] data) : MemoryStream(data)
+    {
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    }
+
+    /// <summary>Beyond what a timer can wait for, so it would never refresh.</summary>
+    [Fact]
+    public void The_refresh_is_one_minute_to_seven_days()
+    {
+        Assert.Equal(TimeSpan.FromDays(7), new EuAgeTrustOptions { RefreshAfter = TimeSpan.FromDays(7) }.RefreshAfter);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new EuAgeTrustOptions { RefreshAfter = TimeSpan.FromDays(7.01) });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new EuAgeTrustOptions { RefreshAfter = TimeSpan.FromSeconds(59) });
+    }
+
+    /// <summary>The list did not change, but a service on it is recognised from a time that has now come.</summary>
+    [Fact]
+    public async Task A_service_recognised_from_a_later_time_is_trusted_from_the_next_read_after_it()
+    {
+        var anchor = Certs.Authority().RawData;
+        var list = new TestList { Providers = [new("DK", "DK", new TestList.Service("Later", [anchor], Since: Lists.ReadAt.AddHours(1)))] };
+        var (web, clock) = Serving(TestList.Ours, list.Signed());
+        using var source = Lists.Source(web, TestList.Ours, clock);
+        Assert.True(await source.RefreshAsync(Ct));
+        Assert.Empty((await source.GetAsync(Ct)).AuthorityIssuers);
+        clock.Now = Lists.ReadAt.AddHours(2);
+        Assert.True(await source.RefreshAsync(Ct));
+        Assert.Equal(anchor, Assert.Single(Assert.Single((await source.GetAsync(Ct)).AuthorityIssuers).Anchors));
+    }
+
+    /// <summary>New signers, from the site or a new version of the package, must not let an older list back in.</summary>
+    [Fact]
+    public async Task The_history_is_kept_by_the_list_not_its_signers()
+    {
+        var history = new MemoryHistory();
+        var list = new TestList { Sequence = 8 };
+        var (web, clock) = Serving(TestList.Ours, list.Signed());
+        using (var first = Lists.Source(web, TestList.Ours, clock, options: new EuAgeTrustOptions { History = history })) Assert.True(await first.RefreshAsync(Ct));
+
+        web.Serve(TestList.Ours.Address.AbsoluteUri, (list with { Sequence = 7 }).Signed());
+        var moreSigners = TestList.Ours with { Signers = [.. TestList.Ours.Signers, TestList.NewSigner("Another").RawData] };
+        using var restarted = Lists.Source(web, moreSigners, clock, options: new EuAgeTrustOptions { History = history });
+        Assert.False(await restarted.RefreshAsync(Ct));
+        Assert.Single(history.Saved);
+    }
+
+    [Fact]
+    public async Task A_service_that_cannot_be_read_is_left_out_with_a_warning()
+    {
+        var anchor = Certs.Authority().RawData;
+        var list = new TestList { Providers = [new("DK", "DK", new TestList.Service("Good", [anchor]), new TestList.Service("Bad", [anchor]) { SinceText = "soon" })] };
+        var (web, clock) = Serving(TestList.Ours, list.Signed());
+        var warnings = new List<string>();
+        using var source = Lists.Source(web, TestList.Ours, clock, Lists.Checks(warnings));
+        Assert.True(await source.RefreshAsync(Ct));
+        Assert.Single((await source.GetAsync(Ct)).AuthorityIssuers);
+        Assert.Contains(warnings, w => w.Contains("Service 2 of provider 1") && w.Contains("left out"));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(100)]
@@ -131,7 +191,13 @@ public class SourceTests
     public async Task A_list_that_is_too_large_is_refused_while_it_is_read()
     {
         var web = new FakeWeb();
-        web.Serve(EuAgeList.Live.Address.AbsoluteUri, _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new MemoryStream(new byte[EuAgeListReader.MaxSize + 1])) });
+        // A stream that cannot seek, so that there is no length header, and the limit is found only while reading.
+        web.Serve(EuAgeList.Live.Address.AbsoluteUri, _ =>
+        {
+            var content = new StreamContent(new OneWay(new byte[EuAgeListReader.MaxSize + 1]));
+            Assert.Null(content.Headers.ContentLength);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+        });
         var warnings = new List<string>();
         using var source = Lists.Source(web, EuAgeList.Live, new Clock(Lists.ReadAt), Lists.Checks(warnings));
         Assert.False(await source.RefreshAsync(Ct));

@@ -27,10 +27,13 @@ public static class EuAgeSetup
     /// <param name="list"><see cref="EuAgeList.Live"/>, or <see cref="EuAgeList.Test"/> for the EU's test issuers.</param>
     /// <param name="only">Only providers from these countries, such as <c>["DK"]</c>. All if not given.</param>
     /// <param name="ages">The ages that the site accepts, such as <c>[18]</c>. Only 18 if not given. A proof of another age is refused.</param>
-    /// <param name="refuseUnknownRevocation">Refuse a proof whose certificate's revocation is unknown, with <c>TrustUnavailable</c>.</param>
+    /// <param name="refuseUnknownRevocation">
+    /// Refuse a proof whose certificate's revocation is unknown, with <c>TrustUnavailable</c>. A certificate that names no revocation list is not refused:
+    /// it counts as not revoked, as the EU does not require revocation.
+    /// </param>
     /// <param name="blockAboveLimit">Refuse a proof from a provider that has used too many new certificates, with <c>UntrustedIssuer</c>.</param>
     /// <exception cref="ArgumentException">A country or an age is not allowed.</exception>
-    /// <exception cref="InvalidOperationException">It was already called.</exception>
+    /// <exception cref="InvalidOperationException">It was already called. Also when the app starts, if the site's own <see cref="ITrustSource"/> has issuers with an authority.</exception>
     public static void TrustEuAgeList(this SiteSetup site, EuAgeList list, IReadOnlyCollection<string>? only = null, IReadOnlyCollection<int>? ages = null,
         bool refuseUnknownRevocation = false, bool blockAboveLimit = false)
     {

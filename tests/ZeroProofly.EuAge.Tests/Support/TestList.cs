@@ -31,9 +31,12 @@ internal sealed record TestList
 
     public sealed record Provider(string? Country, string? PostalCountry, params Service[] Services);
 
-    public sealed record Service(string Name, IReadOnlyList<byte[]> Certificates, string Type = Paa, string Status = Recognized, DateTimeOffset? Since = null)
+    /// <param name="Status">Null to leave it out.</param>
+    public sealed record Service(string Name, IReadOnlyList<byte[]> Certificates, string Type = Paa, string? Status = Recognized, DateTimeOffset? Since = null)
     {
         public string? History { get; init; }
+        /// <summary>The text of StatusStartingTime, in place of <see cref="Since"/>.</summary>
+        public string? SinceText { get; init; }
     }
 
     public static Provider One(string country, string name, params byte[][] certificates) => new(country, country, new Service(name, certificates));
@@ -61,8 +64,8 @@ internal sealed record TestList
                         new XElement(t + "ServiceTypeIdentifier", s.Type),
                         new XElement(t + "ServiceName", new XElement(t + "Name", new XAttribute(XNamespace.Xml + "lang", "en"), s.Name)),
                         new XElement(t + "ServiceDigitalIdentity", s.Certificates.Select(c => new XElement(t + "DigitalId", new XElement(t + "X509Certificate", Convert.ToBase64String(c))))),
-                        new XElement(t + "ServiceStatus", s.Status),
-                        new XElement(t + "StatusStartingTime", When(s.Since ?? Lists.ReadAt.AddDays(-30)))),
+                        s.Status is null ? null : new XElement(t + "ServiceStatus", s.Status),
+                        new XElement(t + "StatusStartingTime", s.SinceText ?? When(s.Since ?? Lists.ReadAt.AddDays(-30)))),
                     s.History is null ? null : new XElement(t + "ServiceHistory", new XElement(t + "ServiceHistoryInstance",
                         new XElement(t + "ServiceTypeIdentifier", Paa),
                         new XElement(t + "ServiceStatus", s.History),
@@ -81,6 +84,8 @@ internal sealed record TestList
         public X509Certificate2? KeyInfo { get; init; }
         /// <summary>The certificate that the signed properties name, if not the signer's.</summary>
         public X509Certificate2? Named { get; init; }
+        public string Id { get; init; } = "id-test";
+        public string SigningTime { get; init; } = "2026-12-01T10:00:00Z";
     }
 
     /// <summary>Signed by <paramref name="signer"/>, or our own. <paramref name="change"/> can change the document before it is signed.</summary>
@@ -98,10 +103,11 @@ internal sealed record TestList
     /// </summary>
     public static byte[] Sign(XmlDocument document, X509Certificate2 signer, Shape shape)
     {
-        const string id = "id-test", ds = SignedXml.XmlDsigNamespaceUrl;
+        const string ds = SignedXml.XmlDsigNamespaceUrl;
+        var id = shape.Id;
         var whole = SHA512.HashData(Canonical(document, SignedXml.XmlDsigExcC14NTransformUrl));
         var named = shape.Named ?? signer;
-        var properties = $"""<xades:SignedProperties xmlns:xades="{Xades}" xmlns:ds="{ds}" Id="xades-{id}"><xades:SignedSignatureProperties><xades:SigningTime>2026-12-01T10:00:00Z</xades:SigningTime><xades:SigningCertificateV2><xades:Cert><xades:CertDigest><ds:DigestMethod Algorithm="{SignedXml.XmlDsigSHA512Url}"/><ds:DigestValue>{Convert.ToBase64String(SHA512.HashData(named.RawData))}</ds:DigestValue></xades:CertDigest></xades:Cert></xades:SigningCertificateV2></xades:SignedSignatureProperties></xades:SignedProperties>""";
+        var properties = $"""<xades:SignedProperties xmlns:xades="{Xades}" xmlns:ds="{ds}" Id="xades-{id}"><xades:SignedSignatureProperties><xades:SigningTime>{shape.SigningTime}</xades:SigningTime><xades:SigningCertificateV2><xades:Cert><xades:CertDigest><ds:DigestMethod Algorithm="{SignedXml.XmlDsigSHA512Url}"/><ds:DigestValue>{Convert.ToBase64String(SHA512.HashData(named.RawData))}</ds:DigestValue></xades:CertDigest></xades:Cert></xades:SigningCertificateV2></xades:SignedSignatureProperties></xades:SignedProperties>""";
         var propertiesDigest = SHA512.HashData(Canonical(Load(properties), SignedXml.XmlDsigExcC14NTransformUrl));
 
         string Transforms(IEnumerable<string> algorithms) => string.Concat(algorithms.Select(a => $"""<ds:Transform Algorithm="{a}"/>"""));

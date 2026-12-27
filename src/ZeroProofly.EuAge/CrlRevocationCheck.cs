@@ -14,8 +14,8 @@ namespace ZeroProofly.EuAge;
 /// is Unknown, and its list is fetched soon after. Each list's signature is checked with the key of the authority that issued the certificate.
 /// </summary>
 /// <remarks>
-/// <para>A certificate that names no list over HTTP or HTTPS is NotRevoked: there is nothing to check. Unknown means that it names one, and none that is
-/// current is held.</para>
+/// <para>A certificate that names no list is NotRevoked: there is nothing to check, and the EU does not require revocation. One that names only lists of
+/// another kind, such as LDAP, is Unknown. Otherwise Revoked if any current list says so, NotRevoked if at least one is current, and Unknown if none is.</para>
 /// <para>For a listed certificate that is not an authority, such as Denmark's, the list comes from the certificate's own issuer. That issuer's certificate
 /// is fetched from the address in the certificate, and used only because it signed the certificate.</para>
 /// <para>The <see cref="HttpClient"/> must not follow redirects. A redirect is refused.</para>
@@ -118,12 +118,16 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         var issuer = given is not null ? (Signed(given, certificate) ? given : null) : FetchedIssuer(certificate, now);
         if (issuer is null) return RevocationStatus.Unknown;
 
+        // Every current list counts: revoked if any says so, and not revoked only if at least one is current.
         var isAuthority = certificate.GetBasicConstraints() >= 0;
+        var status = RevocationStatus.Unknown;
         foreach (var entry in WantLists(certificate, issuer, now))
         {
-            if (entry.Current(now, isAuthority) is { } list) return list.GetRevokedCertificate(certificate.SerialNumber) is null ? RevocationStatus.NotRevoked : RevocationStatus.Revoked;
+            if (entry.Current(now, isAuthority) is not { } list) continue;
+            if (list.GetRevokedCertificate(certificate.SerialNumber) is not null) return RevocationStatus.Revoked;
+            status = RevocationStatus.NotRevoked;
         }
-        return RevocationStatus.Unknown;
+        return status;
     }
 
     /// <summary>The entries for the certificate's lists, from this issuer. Each is added if it is new.</summary>
@@ -145,7 +149,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         {
             var entry = Want(_issuers, address, () => new IssuerEntry(address), now);
             if (entry is null) continue;
-            if (entry.Certificate is { } issuer && Signed(issuer, certificate)) return issuer;
+            if (entry.Certificates.FirstOrDefault(issuer => Signed(issuer, certificate)) is { } signer) return signer;
             entry.Waiting(certificate);
         }
         return null;
@@ -156,7 +160,10 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         if (!entries.TryGetValue(key, out var entry))
         {
             if (entries.Count >= MaxEntries) return null; // Unknown, rather than growing without end.
-            entry = entries.GetOrAdd(key, _ => create());
+            // Asked for before it is added, so that the cleanup cannot take it first.
+            var created = create();
+            created.LastAsked = now;
+            entry = entries.GetOrAdd(key, created);
             Volatile.Write(ref _added, 1);
         }
         entry.LastAsked = now;
@@ -232,7 +239,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         try
         {
             var der = await Download.GetAsync(_http, new Uri(entry.Address), MaxCertificateSize, Timeout, ct).ConfigureAwait(false);
-            entry.Certificate = Parse(der);
+            entry.Add(Parse(der));
             entry.FetchedAt = now;
             // So that their lists are fetched in this same refresh.
             foreach (var waiting in entry.TakeWaiting()) StatusOf(waiting, given: null, now);
@@ -392,9 +399,23 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         private const int MaxWaiting = 100;
         private readonly ConcurrentDictionary<string, BcCertificate> _waiting = new();
 
+        private const int MaxKept = 4;
+
         public string Address { get; } = address;
-        public volatile BcCertificate? Certificate;
-        protected override bool IsHeld(DateTimeOffset now) => Certificate is not null;
+
+        /// <summary>
+        /// Newest first. An older one is kept, because a new one at the same address may not have signed the certificates that the old one did.
+        /// Each is used only for a certificate that it signed.
+        /// </summary>
+        public volatile BcCertificate[] Certificates = [];
+
+        protected override bool IsHeld(DateTimeOffset now) => Certificates.Length > 0;
+
+        public void Add(BcCertificate certificate)
+        {
+            var encoded = certificate.GetEncoded();
+            Certificates = [certificate, .. Certificates.Where(c => !c.GetEncoded().AsSpan().SequenceEqual(encoded)).Take(MaxKept - 1)];
+        }
 
         /// <summary>A certificate whose list can be fetched once this issuer is.</summary>
         public void Waiting(BcCertificate certificate)

@@ -127,16 +127,17 @@ private suspend fun collect(offer: String, txCode: String?, wallet: Wallet, engi
     }
 }
 
+private fun sourceOf(wallet: Wallet) = SimplePresentmentSource(
+    documentStore = wallet.store,
+    documentTypeRepository = DocumentTypeRepository(),
+    zkSystemRepository = ZkSystemRepository().add(LongfellowZkSystem().apply { addDefaultCircuits() }),
+    showConsentPromptFn = ::promptModelSilentConsent,
+    domainsMdocSignature = listOf("mdoc_no_user_auth"),
+)
+
 private suspend fun present(link: String, wallet: Wallet, engine: Engine): JsonObject {
-    val source = SimplePresentmentSource(
-        documentStore = wallet.store,
-        documentTypeRepository = DocumentTypeRepository(),
-        zkSystemRepository = ZkSystemRepository().add(LongfellowZkSystem().apply { addDefaultCircuits() }),
-        showConsentPromptFn = ::promptModelSilentConsent,
-        domainsMdocSignature = listOf("mdoc_no_user_auth"),
-    )
     val redirect = withContext(JvmPromptModel.Builder().build()) {
-        uriSchemePresentment(source = source, uri = link, appId = null, origin = null, httpClientEngineFactory = engine)
+        uriSchemePresentment(source = sourceOf(wallet), uri = link, appId = null, origin = null, httpClientEngineFactory = engine)
     }
     return buildJsonObject {
         put("ok", true)
@@ -144,20 +145,27 @@ private suspend fun present(link: String, wallet: Wallet, engine: Engine): JsonO
     }
 }
 
-/** `collect` or `present`, with a link and a wallet file, then `--ca`, `--tx-code` and `--connect HOST=PORT`. Returns one JSON object. */
+/**
+ * `collect` or `present`, with a link and a wallet file, then `--ca`, `--tx-code` and `--connect HOST=PORT`. Or `answer`, with what a page gives to the browser
+ * and a wallet file, then `--protocol` and `--origin`. Returns one JSON object.
+ */
 private suspend fun run(args: Array<String>): JsonObject {
     val options = args.drop(3).chunked(2).groupBy({ it[0] }, { it[1] })
     val connect = options["--connect"].orEmpty().associate { it.substringBefore('=') to it.substringAfter('=').toInt() }
     return Engine(Net(connect, options["--ca"]?.single()?.let(::File))).use { engine ->
         withWallet(File(args[2])) { wallet ->
-            if (args[0] == "collect") collect(args[1], options["--tx-code"]?.single(), wallet, engine) else present(args[1], wallet, engine)
+            when (args[0]) {
+                "collect" -> collect(args[1], options["--tx-code"]?.single(), wallet, engine)
+                "answer" -> answerPage(args[1], options.getValue("--protocol").single(), options.getValue("--origin").single(), sourceOf(wallet))
+                else -> present(args[1], wallet, engine)
+            }
         }
     }
 }
 
 fun main(args: Array<String>) {
-    if (args.size < 3 || args[0] !in listOf("collect", "present")) {
-        System.err.println("usage: collect <offer> <wallet file> ... | present <request> <wallet file> ...")
+    if (args.size < 3 || args[0] !in listOf("collect", "present", "answer")) {
+        System.err.println("usage: collect <offer> <wallet file> ... | present <request> <wallet file> ... | answer <requests> <wallet file> ...")
         exitProcess(2)
     }
     val results = System.out

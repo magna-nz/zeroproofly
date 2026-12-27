@@ -134,6 +134,19 @@ public class BrowserTests
         await AssertRefusedAsync(net, requests.ToJsonString(), "never shows a credential", Iso);
     }
 
+    [Fact]
+    public async Task Refuses_an_iso_request_for_the_same_fact_twice()
+    {
+        using var net = new Net();
+        var requests = JsonNode.Parse(await AskAsync(net))!;
+        var data = Data(requests, Iso);
+        var request = CborNode.Decode(Base64Url.Decode((string)data["deviceRequest"]!));
+        var list = request.Children[request.Keys.FindIndex(k => k.AsSpan().SequenceEqual(Cbor.Text("docRequests")))];
+        list.Children.Add(list.Children[0]);
+        data["deviceRequest"] = Base64Url.Encode(request.Encode());
+        await AssertRefusedAsync(net, requests.ToJsonString(), "same fact twice", Iso);
+    }
+
     [Theory]
     [InlineData("", "not allowed")]
     [InlineData("[]", "not allowed")]

@@ -292,6 +292,7 @@ public class BrowserApiTests
     [Theory]
     [InlineData(404, "")]
     [InlineData(429, "")]
+    [InlineData(500, """{"requests":[{"protocol":"org-iso-mdoc","data":{}}]}""")]
     [InlineData(200, "<html>Sign in</html>")]
     [InlineData(200, "{}")]
     [InlineData(200, """{"requests":[{"protocol":"other","data":{}}]}""")]
@@ -308,7 +309,7 @@ public class BrowserApiTests
     }
 
     [Theory]
-    [InlineData(400, "{}")]
+    [InlineData(400, """{"response_code":"x"}""")]
     [InlineData(503, "{}")]
     [InlineData(200, "not json")]
     public async Task If_the_answer_is_refused_the_app_is_told(int status, string body)
@@ -320,6 +321,7 @@ public class BrowserApiTests
         page.Wallet = requests => wallet.AnswerBrowserAsync(requests, Origin, _ => true).Result!;
         page.Intercept = path => path.EndsWith("/answer") ? (status, body) : null;
         page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""));
+        Assert.Equal("", page.Forms.Single().Fields["code"]);
         Assert.Equal("No: NotAnswered", await page.FollowAsync());
     }
 

@@ -213,13 +213,15 @@ public class BrowserTests
     }
 
     [Theory]
-    [InlineData(Iso)]
-    [InlineData(Signed)]
-    public async Task An_answer_works_only_in_the_session_that_asked(string protocol)
+    [InlineData(Iso, true)]
+    [InlineData(Signed, true)]
+    [InlineData(Signed, false)] // Then only the nonce ties the proof to the request.
+    public async Task An_answer_works_only_in_the_session_that_asked(string protocol, bool encrypts)
     {
+        _site.Options = _site.Options with { EncryptAnswers = encrypts };
         var (mine, theirs) = (await AskAsync(session: "mine"), await AskAsync(session: "theirs"));
         var body = await mine.AnswerAsync(protocol);
-        AssertRefused(await mine.PostAsync(body, toSession: "theirs"));
+        if (encrypts) AssertRefused(await mine.PostAsync(body, toSession: "theirs"));
         AssertRefused(await mine.PostAsync(body, toSession: "nobody"));
         // The same proof, encrypted for the other session's request.
         var proof = Response(await mine.ProveAsync(mine.Transcript(protocol)));
@@ -231,15 +233,17 @@ public class BrowserTests
     }
 
     [Theory]
-    [InlineData(Iso)]
-    [InlineData(Signed)]
-    public async Task An_answer_to_an_earlier_request_is_refused(string protocol)
+    [InlineData(Iso, true)]
+    [InlineData(Signed, true)]
+    [InlineData(Signed, false)]
+    public async Task An_answer_to_an_earlier_request_is_refused(string protocol, bool encrypts)
     {
+        _site.Options = _site.Options with { EncryptAnswers = encrypts };
         var old = await AskAsync();
         var body = await old.AnswerAsync(protocol);
         var oldProof = Response(await old.ProveAsync(old.Transcript(protocol)));
         var current = await AskAsync();
-        AssertRefused(await old.PostAsync(body));
+        if (encrypts) AssertRefused(await old.PostAsync(body));
         Assert.Equal(ProofFailure.InvalidProof, (await current.ResultAsync(protocol == Iso ? current.IsoBody(oldProof) : current.OpenIdBody(Asked.Token(("proof", oldProof))))).Failure);
     }
 

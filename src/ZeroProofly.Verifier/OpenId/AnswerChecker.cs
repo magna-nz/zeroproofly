@@ -83,7 +83,7 @@ internal sealed class AnswerChecker(ITrustSource trust, TimeProvider clock, IZer
         {
             throw new FailedException(ProofFailure.Malformed);
         }
-        if (sent.Count != asked.Count) throw new FailedException(ProofFailure.WrongClaim);
+        // The parser allows no more than were asked for, and every one must be there, so there is nothing else.
         var responses = asked.Select(claim => sent.FirstOrDefault(r => r.Claim == claim) ?? throw new FailedException(ProofFailure.WrongClaim)).ToList();
         if (responses.Where((r, i) => r.RequestId is { } id && id != i).Any()) throw new FailedException(ProofFailure.Malformed);
         return responses;

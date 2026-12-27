@@ -65,7 +65,7 @@ A wallet should refuse a credential with any other field, encoding or fixed valu
   - A site **must** refuse an issuer that it trusts for two document types or namespaces, whose certificate names another type, or that shares a key with another issuer.
 - The **current** certificate is the listed one with the latest start that is not after this week's Monday. Two **must not** start together. If the current one has ended, no older one is used.
 - A planned replacement **must** start on a future Monday, and be published before that.
-- A proof hides the credential's dates. So a site **must** accept a certificate only while a credential made on schedule could still be valid: it was current on the Monday of this week or of one of the last `lifetimeWeeks` weeks, and it covers that week's credentials. This also stops an issuer from marking people with certificates of their own.
+- A proof hides the credential's dates, but shows that the credential is valid at the time in the answer: the circuit checks `validFrom <= time <= validUntil`. Whoever has an issuer's key can write any dates, though. So a site **must** accept a certificate only while a credential made on schedule could still be valid: it was current on the Monday of this week or of one of the last `lifetimeWeeks` weeks, and it covers that week's credentials. A stolen key then works for weeks, not for the life of its certificate. This also stops an issuer from marking people with certificates of their own.
 - An app can have its own `ITrustSource`. An issuer that it lists twice, or whose entry is broken, is refused with `TrustUnavailable`, and the others still work. A signed trust list, or a site's settings, with a broken entry is refused **as a whole**, so that the mistake is noticed.
 
 ## 5. JSON and JWT rules
@@ -285,11 +285,13 @@ The decrypted answer is one `DeviceResponse` as in section 7, with one `zkDocume
 
 The request above is made to fit that. Two things still stop it, and the first is ours:
 
-1. **We cannot trust its credentials.** They are signed with certificates that a certificate authority issues. We trust exact self-signed certificates on a weekly schedule (section 4), because a proof hides the credential's dates. Trusting an authority safely needs a design of its own.
+1. **We cannot trust its credentials.** They are signed with certificates that a certificate authority issues. We trust exact self-signed certificates on a weekly schedule (section 4), so that a stolen key works only for weeks and an issuer cannot mark people with certificates of its own. Trusting an authority safely needs a design of its own: see [the draft](design/eu-age-trust.md).
 2. **The app collects only from issuers that are built into it.** So it cannot hold a credential from one of our issuers, unless someone builds it that way.
 
 Also, the app shows the whole credential if it cannot make a proof, even when the request forbids that. We refuse such an answer, but by then the site has received it. The EU has not approved or reviewed this project.
 
 **Tested:** both protocols with Multipaz 0.103.0 and real proofs, on desktop Java, where our test took the browser's place. The script was also tried by hand in Chromium 156, under a strict Content-Security-Policy, with a stand-in for the wallet.
 
-**Not tested:** this API with a real browser and a real wallet, on a computer, a phone or an emulator, and the EU's app itself.
+**The EU's app itself**, on 28 December 2026: a debug build of its release `2026.11-1`, on an Android emulator, answered a ZeroProofly site through Chrome with a zero-knowledge proof of `age_over_18`. `ZeroProofly.Longfellow` accepts that proof, and refuses it with a changed session transcript. Our site then refused it as `UntrustedIssuer`, because it cannot trust the EU's issuers yet. The released app refuses to run on an emulator, and on a real phone Google Play services failed before the app was asked. [The details.](design/eu-age-trust.md#first-test-with-the-eus-app-28-december-2026)
+
+**Not tested:** this API with a real wallet in a real browser on a phone or a computer, the released EU app, and an EU issuer in production.

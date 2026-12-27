@@ -355,6 +355,7 @@ public class BrowserApiTests
         page.Stalled = "/browser";
         page.Press(form);
         Assert.Equal((false, "/wine"), page.Forms.Select(f => (f.ByBrowser, f.Action)).Single());
+        Assert.Equal(4000, page.Waited);
 
         page.Stalled = null;
         page.Run("navigator.userActivation.isActive = false;");
@@ -364,8 +365,9 @@ public class BrowserApiTests
         Assert.False(page.ShowsHelp(form));
 
         page.Run("navigator.userActivation = undefined;"); // A browser that cannot say.
+        Assert.Equal(0, page.Asked);
         page.Press(form);
-        Assert.True(page.ShowsHelp(form)); // The wallet was asked.
+        Assert.Equal(1, page.Asked);
     }
 
     [Fact]
@@ -379,6 +381,7 @@ public class BrowserApiTests
         page.Stalled = "/browser/answer";
         page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""));
         Assert.Equal(("/wine/finish", ""), (new Uri(page.Forms.Single().Action).AbsolutePath, page.Forms.Single().Fields["code"]));
+        Assert.Equal(120_000, page.Waited);
     }
 
     [Fact]
@@ -394,7 +397,8 @@ public class BrowserApiTests
 
         page.Fetched.Clear();
         page.Press(page.NewForm("""{ action: "/other", "data-zeroproofly": "" }"""), "'', '', '/wine'"); // The button's own address counts.
-        Assert.Equal(["/wine/browser"], page.Fetched);
+        page.Press(page.NewForm("""{ action: "/other", "data-zeroproofly": "" }"""), "'', '', ''"); // Empty is the page itself.
+        Assert.Equal(["/wine/browser", "/wine/browser"], page.Fetched);
     }
 
     /// <summary>The site keeps only the newest request of each visitor, so a second one would spoil the first.</summary>
@@ -404,7 +408,8 @@ public class BrowserApiTests
         await using var app = await StartAsync();
         using var browser = app.Browser();
         var page = await Page.OpenAsync(browser, "let answer; navigator.credentials.get = () => new Promise((_, no) => answer = no);");
-        page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""));
+        var first = page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }""");
+        page.Press(first);
         var other = page.NewForm("""{ action: "/wine/", "data-zeroproofly": "" }""");
         page.Press(other);
         Assert.Equal(["/wine/browser"], page.Fetched);
@@ -412,6 +417,56 @@ public class BrowserApiTests
         page.Run("answer(new Error())");
         page.Press(other); // It was not refused itself, so it asks.
         Assert.Equal(["/wine/browser", "/wine/browser"], page.Fetched);
+        page.Press(first); // It was, but its link would spoil the other one's proof too.
+        Assert.Empty(page.Forms);
+    }
+
+    /// <summary>The browser's own window covers the page, so a late press means that it is gone.</summary>
+    [Fact]
+    public async Task A_wallet_that_never_answers_does_not_block_the_page()
+    {
+        await using var app = await StartAsync();
+        using var browser = app.Browser();
+        var page = await Page.OpenAsync(browser, "let answer, signal; navigator.credentials.get = options => new Promise(yes => { answer = yes; signal = options.signal; });");
+        var form = page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }""");
+        page.Press(form);
+        page.Run("now = 1999;");
+        page.Press(form); // Perhaps a double press.
+        Assert.Empty(page.Forms);
+        page.Run("now = 2000;");
+        page.Press(form);
+        Assert.Equal((true, "/wine"), page.Forms.Select(f => (f.ByBrowser, f.Action)).Single());
+        page.Run("""if (!signal.aborted) throw new Error("The browser still waits."); answer({ protocol: "org-iso-mdoc", data: {} });""");
+        Assert.Equal(["/wine/browser"], page.Fetched); // Too late.
+        page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }""")); // Another form can ask.
+        Assert.Equal(["/wine/browser", "/wine/browser"], page.Fetched);
+    }
+
+    /// <summary>An app may stop every press after the first, or count them.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("AbortSignal.timeout = undefined;")] // Fails before the browser is done with the press.
+    public async Task The_apps_own_script_sees_a_press_once(string change)
+    {
+        await using var app = await StartAsync();
+        using var browser = app.Browser();
+        var page = await Page.OpenAsync(browser, "let presses = 0; listeners.push(event => { if (++presses > 1) event.preventDefault(); });" + change);
+        page.Intercept = _ => (500, "");
+        page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""));
+        Assert.Equal((false, "/wine"), page.Forms.Select(f => (f.ByBrowser, f.Action)).Single());
+    }
+
+    [Fact]
+    public async Task The_script_works_if_it_is_on_the_page_twice()
+    {
+        await using var app = await StartAsync();
+        using var browser = app.Browser();
+        var page = await Page.OpenAsync(browser, twice: true);
+        var form = page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }""");
+        page.Press(form);
+        page.Press(form);
+        Assert.Equal(["/wine/browser"], page.Fetched);
+        Assert.Equal((true, "/wine"), page.Forms.Select(f => (f.ByBrowser, f.Action)).Single());
     }
 
     [Fact]

@@ -2,11 +2,15 @@
 // data-zeroproofly can hold the address of the check. Otherwise it is where the form goes.
 (() => {
   "use strict";
+  const loaded = Symbol.for("zeroproofly.check");
+  if (document[loaded]) return; // A layout and a page may both have the script.
+  document[loaded] = true;
+
   const protocols = ["org-iso-mdoc", "openid4vp-v1-signed"];
   const startTime = 4000; // Browsers open a wallet only for about 5 seconds after a press.
   const answerTime = 120000; // Longer than the site takes at most.
   let busy = false; // One at a time, because the site keeps only the newest request of each visitor.
-  let asUsual = false; // While the script itself sends a form.
+  let giveUp = null; // Stops waiting for a wallet. False if it was only just asked.
   const refused = new WeakSet(); // Forms whose last try gave nothing. The next one is sent as usual.
 
   const isAllowed = protocol => typeof DigitalCredential.userAgentAllowsProtocol !== "function" || DigitalCredential.userAgentAllowsProtocol(protocol);
@@ -14,15 +18,28 @@
 
   const post = (url, body, time) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(time) });
 
-  // Not submit(), which forgets what the pressed button says.
-  const sendAsUsual = (form, button) => {
-    asUsual = true;
+  const sendAsUsual = async (form, button) => {
+    await new Promise(done => setTimeout(done)); // A form cannot be sent from its own submit event, if that is not over yet.
+    const stop = event => event.stopImmediatePropagation(); // The page's scripts have seen this press already.
+    window.addEventListener("submit", stop, true);
     try {
-      HTMLFormElement.prototype.requestSubmit.call(form, button);
+      HTMLFormElement.prototype.requestSubmit.call(form, button); // Not submit(), which forgets what the pressed button says.
     } finally {
-      asUsual = false;
+      window.removeEventListener("submit", stop, true);
     }
   };
+
+  const askWallet = digital => new Promise((resolve, reject) => {
+    const controller = new AbortController();
+    const asked = Date.now();
+    giveUp = () => {
+      if (Date.now() - asked < 2000) return false; // A double press.
+      controller.abort();
+      reject(new Error("Pressed again."));
+      return true;
+    };
+    navigator.credentials.get({ mediation: "required", digital, signal: controller.signal }).then(resolve, reject);
+  }).finally(() => { giveUp = null; });
 
   const finish = (check, code) => {
     const form = document.createElement("form");
@@ -48,13 +65,13 @@
       if (digital.requests.length === 0) throw new Error("The browser knows none of these.");
       if (navigator.userActivation?.isActive === false) throw new Error("Too late to open a wallet.");
     } catch {
-      sendAsUsual(form, button); // Before any wallet was asked, so do not make the visitor press twice.
+      await sendAsUsual(form, button); // Before any wallet was asked, so do not make the visitor press twice.
       return;
     }
 
     let answer;
     try {
-      const { protocol, data } = await navigator.credentials.get({ mediation: "required", digital });
+      const { protocol, data } = await askWallet(digital);
       answer = JSON.stringify({ protocol, data: typeof data === "string" ? JSON.parse(data) : data });
     } catch {
       // No wallet, or the visitor said no. Browsers do not say which, so the page stays as it is.
@@ -75,11 +92,17 @@
 
   document.addEventListener("submit", event => {
     const form = event.target;
-    if (asUsual || event.defaultPrevented || !form.hasAttribute("data-zeroproofly") || refused.has(form) || !isSupported()) return;
-    const address = new URL(form.getAttribute("data-zeroproofly") || event.submitter?.getAttribute("formaction") || form.getAttribute("action") || "", document.baseURI);
+    if (event.defaultPrevented || !form.hasAttribute("data-zeroproofly") || !isSupported()) return;
+    const action = event.submitter?.getAttribute("formaction") ?? form.getAttribute("action");
+    const address = new URL(form.getAttribute("data-zeroproofly") || action || document.URL, document.baseURI);
     if (address.origin !== location.origin) return;
+    if (busy) {
+      // The browser's own window covers the page while it asks, so a later press means that it is gone. Then the form is sent as usual.
+      if (!giveUp?.()) event.preventDefault();
+      return;
+    }
+    if (refused.has(form)) return;
     event.preventDefault();
-    if (busy) return;
     busy = true;
     prove(form, event.submitter, address.origin + address.pathname.replace(/\/+$/, "")).finally(() => { busy = false; });
   });

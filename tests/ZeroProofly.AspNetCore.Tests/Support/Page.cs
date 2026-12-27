@@ -17,7 +17,12 @@ internal sealed class Page
     public sealed record Sent(bool ByBrowser, string Method, string Action, IReadOnlyDictionary<string, string> Fields);
 
     private const string Browser = """
-        const listeners = [], sent = [];
+        const listeners = [], early = [], sent = [];
+        let now = 0, firing = false;
+        const Date = { now: () => now };
+        const setTimeout = later => Promise.resolve().then(later);
+        class AbortController { constructor() { this.signal = { aborted: false }; } abort() { this.signal.aborted = true; } }
+        const window = { addEventListener: (name, listener) => early.push(listener), removeEventListener: (name, listener) => early.splice(early.indexOf(listener), 1) };
         class HTMLFormElement {
           constructor(attributes) { this.attributes = attributes ?? {}; this.children = []; this.help = { hidden: true }; }
           hasAttribute(name) { return name in this.attributes; }
@@ -37,13 +42,14 @@ internal sealed class Page
         const location = { origin: "https://shop.example" };
         const document = {
           baseURI: "https://shop.example/wine?page=1",
+          URL: "https://shop.example/wine?page=1",
           body: { append() {} },
           addEventListener: (name, listener) => { if (name === "submit") listeners.push(listener); },
           createElement: name => name === "form" ? new HTMLFormElement() : {},
         };
         const fetch = async (url, options) => {
           if (host.Stalls(url)) {
-            if (options.signal?.ms > 0) throw new Error("TimeoutError");
+            if (host.GivesUp(url, options.signal?.ms ?? 0)) throw new Error("TimeoutError");
             return new Promise(() => {});
           }
           const reply = host.Fetch(options.method, url, options.headers["Content-Type"], options.body);
@@ -56,8 +62,11 @@ internal sealed class Page
         } } };
         class DigitalCredential { static userAgentAllowsProtocol(name) { return host.Allows(name); } }
         const press = (form, submitter = null, byBrowser = true) => {
-          const event = { target: form, submitter, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
-          for (const listener of listeners) listener(event);
+          if (firing) return; // A form cannot be sent again from its own event.
+          const event = { target: form, submitter, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopImmediatePropagation() { this.stopped = true; } };
+          firing = true;
+          for (const listener of [...early, ...listeners]) if (!event.stopped) listener(event);
+          firing = false;
           if (!event.defaultPrevented) send(form, byBrowser, submitter);
         };
         """;
@@ -74,6 +83,9 @@ internal sealed class Page
 
     /// <summary>The end of an address that never answers.</summary>
     public string? Stalled { get; set; }
+    /// <summary>How many milliseconds the script waited for it. 0 is for ever.</summary>
+    public double Waited { get; private set; }
+    public int Asked { get; private set; }
 
     /// <param name="change">Runs before the page's script, to take something away from the browser.</param>
     private Page(HttpClient client, string script, string change)
@@ -83,7 +95,11 @@ internal sealed class Page
         _engine.Execute(Browser).Execute(change).Execute(script);
     }
 
-    public static async Task<Page> OpenAsync(HttpClient client, string change = "") => new(client, await client.GetStringAsync("/zeroproofly/check.js"), change);
+    public static async Task<Page> OpenAsync(HttpClient client, string change = "", bool twice = false)
+    {
+        var script = await client.GetStringAsync("/zeroproofly/check.js");
+        return new(client, twice ? script + "\n" + script : script, change);
+    }
 
     public JsValue NewForm(string attributes) => _engine.Evaluate($"new HTMLFormElement({attributes})");
 
@@ -133,7 +149,13 @@ internal sealed class Page
             return true;
         }
 
-        public string Ask(string digital) => page.Wallet(digital);
+        public bool GivesUp(string url, double time) => (page.Waited = time) > 0;
+
+        public string Ask(string digital)
+        {
+            page.Asked++;
+            return page.Wallet(digital);
+        }
 
         public Reply Fetch(string method, string url, string type, string body)
         {

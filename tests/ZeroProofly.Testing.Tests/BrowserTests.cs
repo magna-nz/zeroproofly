@@ -146,6 +146,16 @@ public class BrowserTests
             await AssertRefusedAsync(net, requests.ToJsonString(), "", protocol);
         }
         await RefusesAsync(bytes => bytes[..^1]);
+        if (protocol == Iso)
+        {
+            // x loses its last byte to y, so that together they are still right.
+            await RefusesAsync(bytes =>
+            {
+                var (x, y) = (bytes.AsSpan().IndexOf((ReadOnlySpan<byte>)[0x21, 0x58, 0x20]), bytes.AsSpan().IndexOf((ReadOnlySpan<byte>)[0x22, 0x58, 0x20]));
+                Assert.Equal(x + 35, y);
+                return [.. bytes[..(x + 2)], 31, .. bytes[(x + 3)..(y - 1)], 0x22, 0x58, 33, bytes[y - 1], .. bytes[(y + 3)..]];
+            });
+        }
         await RefusesAsync(bytes => [.. bytes[..^1], (byte)(bytes[^1] ^ 1)]); // Not on the curve.
     }
 

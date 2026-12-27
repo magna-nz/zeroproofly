@@ -104,7 +104,8 @@ internal static class IsoEncryption
     {
         var key = ReadFields(cbor).TakeMap("recipientPublicKey");
         if (key.Take(1).ReadInt64() != MobileSecurityObject.KeyType || key.Take(-1).ReadInt64() != MobileSecurityObject.Curve) throw new MalformedMdocException("Not a P-256 key.");
-        return [.. key.Take(-2).ReadByteString(), .. key.Take(-3).ReadByteString()];
+        var (x, y) = (key.Take(-2).ReadByteString(), key.Take(-3).ReadByteString());
+        return x.Length == P256.PartSize && y.Length == P256.PartSize ? [.. x, .. y] : throw new MalformedMdocException("Each part of the key must be 32 bytes.");
     }
 
     /// <summary>The map in <c>["dcapi", {...}]</c>.</summary>

@@ -413,6 +413,51 @@ public class ZeroKnowledgeTests
         Assert.Equal(ProofFailure.CheckUnavailable, (await site.CompleteAsync(code)).Failure);
     }
 
+    /// <summary>All its timers go off at once.</summary>
+    private sealed class NoTime(TimeProvider clock) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => clock.GetUtcNow();
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            callback(state);
+            return clock.CreateTimer(_ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    /// <summary>As on a computer so busy that the check's own thread gets no turn for 10 seconds.</summary>
+    [Fact]
+    public Task A_check_may_be_given_up_before_it_starts() => Task.Run(async () => // So that only the check has a thread that is not shared.
+    {
+        // Not disposed, and used only once, because .NET ends the whole process if the callback below throws.
+        ManualResetEventSlim isHeld = new(), mayGoOn = new();
+        var holds = 0;
+        // .NET calls this on the check's thread, just before the check.
+        var hold = new AsyncLocal<bool>(change =>
+        {
+            if (!change.ThreadContextChanged || !change.CurrentValue || Thread.CurrentThread.IsThreadPoolThread || Interlocked.Exchange(ref holds, 1) == 1) return;
+            isHeld.Set();
+            mayGoOn.Wait(TimeSpan.FromMinutes(1));
+        });
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var site = NewSite(new Custom(ct =>
+        {
+            started.TrySetResult(ct.IsCancellationRequested);
+            throw new IOException("Too late.");
+        }));
+        var busy = new OpenIdVerifier(site.Options, site, site, site.Store, new NoTime(site.Clock));
+        var asked = await AskAsync(site);
+        var form = asked.Form(Asked.Token(("proof", new Answer().For(asked))));
+
+        hold.Value = true;
+        var reply = await asked.PostAsync(form, busy).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.True(isHeld.Wait(TimeSpan.FromSeconds(20)));
+        Assert.False(started.Task.IsCompleted);
+        Assert.Equal(ProofFailure.CheckUnavailable, (await site.CompleteAsync(Asked.Code(reply))).Failure);
+
+        mayGoOn.Set();
+        Assert.True(await started.Task.WaitAsync(TimeSpan.FromSeconds(20)), "It was not told that nobody waits for it.");
+    });
+
     /// <summary>A wallet must not make a site wait once for each fact.</summary>
     [Fact]
     public async Task Two_checks_that_hang_are_given_up_together()

@@ -75,7 +75,7 @@ jobs:
         run: |
           for package in packages/*.nupkg; do
             file=$(basename "$package" .nupkg | tr '[:upper:]' '[:lower:]')
-            version=${GITHUB_REF_NAME#v}; version=${version,,}
+            version=$(tr '[:upper:]' '[:lower:]' <<< "${GITHUB_REF_NAME#v}")
             id=${file%".$version"}
             status=$(curl --silent --show-error --retry 3 --max-time 30 --output published.xml --write-out '%{http_code}' "https://api.nuget.org/v3-flatcontainer/$id/$version/$id.nuspec")
             case $status in

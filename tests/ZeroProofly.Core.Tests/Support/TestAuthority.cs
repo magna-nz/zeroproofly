@@ -1,3 +1,4 @@
+using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
@@ -63,4 +64,29 @@ internal static class TestAuthority
         RSA rsa => new CertificateRequest(name, rsa, hash, RSASignaturePadding.Pkcs1),
         _ => throw new ArgumentException("Not a key kind of these tests.", nameof(key)),
     };
+
+    /// <summary>The certificate with its signed part changed, and signed again by the authority, so that only the change is wrong.</summary>
+    public static byte[] Resign(byte[] der, X509Certificate2 authority, Func<byte[], byte[]> change)
+    {
+        var outer = new AsnReader(der, AsnEncodingRules.DER).ReadSequence();
+        var signedPart = change(outer.ReadEncodedValue().ToArray());
+        var algorithm = outer.ReadEncodedValue().ToArray();
+        var signature = authority.GetECDsaPrivateKey()!.SignData(signedPart, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        var writer = new AsnWriter(AsnEncodingRules.DER);
+        using (writer.PushSequence())
+        {
+            writer.WriteEncodedValue(signedPart);
+            writer.WriteEncodedValue(algorithm);
+            writer.WriteBitString(signature);
+        }
+        return writer.Encode();
+    }
+
+    /// <summary>The first copy of some bytes replaced by others of the same length.</summary>
+    public static byte[] Replace(byte[] data, byte[] old, byte[] replacement)
+    {
+        var index = data.AsSpan().IndexOf(old);
+        Assert.True(index >= 0 && old.Length == replacement.Length);
+        return [.. data[..index], .. replacement, .. data[(index + old.Length)..]];
+    }
 }

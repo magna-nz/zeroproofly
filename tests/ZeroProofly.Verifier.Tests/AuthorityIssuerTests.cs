@@ -55,17 +55,55 @@ public class AuthorityIssuerTests
     {
         public List<(byte[] Owner, byte[] Key, byte[] Value, DateTimeOffset ExpiresAt, int OwnerLimit)> Added { get; } = [];
 
-        public Task<bool> TryAddAsync(byte[] owner, byte[] key, byte[] value, DateTimeOffset expiresAt, int ownerLimit = 5, CancellationToken ct = default)
+        /// <summary>How many of the next writes that remember a known certificate fail, after a slot was taken.</summary>
+        public int FailingKnownWrites { get; set; }
+        /// <summary>The next slot is taken by "another server" with the same certificate, just before this one tries.</summary>
+        public bool LoseNextSlot { get; set; }
+
+        /// <summary>Slots that hold a certificate now, read from the store itself.</summary>
+        public List<byte[]> SlotKeys { get; } = [];
+
+        public async Task<bool> TryAddAsync(byte[] owner, byte[] key, byte[] value, DateTimeOffset expiresAt, int ownerLimit = 5, CancellationToken ct = default)
         {
             if (fails) throw new StoreFullException();
+            if (ownerLimit == 1 && FailingKnownWrites > 0)
+            {
+                FailingKnownWrites--;
+                throw new StoreFullException();
+            }
+            if (ownerLimit > 1 && LoseNextSlot)
+            {
+                LoseNextSlot = false;
+                Assert.True(await inner.TryAddAsync(owner, key, value, expiresAt, ownerLimit, ct));
+                SlotKeys.Add(key);
+                return false;
+            }
             Added.Add((owner, key, value, expiresAt, ownerLimit));
-            return inner.TryAddAsync(owner, key, value, expiresAt, ownerLimit, ct);
+            var added = await inner.TryAddAsync(owner, key, value, expiresAt, ownerLimit, ct);
+            if (added && ownerLimit > 1) SlotKeys.Add(key);
+            return added;
         }
+
+        public async Task<int> CountSlotsAsync(byte[] value) =>
+            (await Task.WhenAll(SlotKeys.Distinct(new BytesComparer()).Select(k => inner.GetAsync(k)))).Count(v => v is not null && v.AsSpan().SequenceEqual(value));
 
         public Task RemoveOwnerAsync(byte[] owner, CancellationToken ct = default) => inner.RemoveOwnerAsync(owner, ct);
         public Task<byte[]?> GetAsync(byte[] key, CancellationToken ct = default) => fails ? throw new StoreFullException() : inner.GetAsync(key, ct);
         public Task<byte[]?> TakeAsync(byte[] key, CancellationToken ct = default) => inner.TakeAsync(key, ct);
         public Task<bool> TryMarkUsedAsync(byte[] key, DateTimeOffset expiresAt, CancellationToken ct = default) => inner.TryMarkUsedAsync(key, expiresAt, ct);
+    }
+
+    private sealed class BytesComparer : IEqualityComparer<byte[]>
+    {
+        public bool Equals(byte[]? a, byte[]? b) => a.AsSpan().SequenceEqual(b);
+        public int GetHashCode(byte[] bytes) => bytes.Length == 0 ? 0 : bytes[0];
+    }
+
+    /// <summary>Says that every fact is the same, as an app's own set might.</summary>
+    private sealed class LooseComparer : IEqualityComparer<MdocClaim>
+    {
+        public bool Equals(MdocClaim? a, MdocClaim? b) => true;
+        public int GetHashCode(MdocClaim claim) => 0;
     }
 
     private sealed class Setup
@@ -275,11 +313,180 @@ public class AuthorityIssuerTests
     {
         var setup = new Setup();
         Refused(await setup.CheckAsync(new OwnSource(new TrustSnapshot([], []) { AuthorityIssuers = [Eu(Ca)] }), Ds.Der()), setup, ProofFailure.TrustUnavailable);
-        Refused(await setup.CheckAsync(new OwnSource(setup.Trust(Eu(Ca), null!)), Ds.Der()), setup, ProofFailure.TrustUnavailable);
+        Refused(await setup.CheckAsync(new OwnSource(setup.Trust([null!])), Ds.Der()), setup, ProofFailure.TrustUnavailable);
         Refused(await setup.CheckAsync(new OwnSource(setup.Trust(new AuthorityIssuer(EuId, null!, [Ca.Der()]))), Ds.Der()), setup, ProofFailure.TrustUnavailable);
         Refused(await setup.CheckAsync(new OwnSource(setup.Trust(Issuer(EuId, [1, 2, 3]))), Ds.Der()), setup, ProofFailure.TrustUnavailable);
+        // With no broken entry, a certificate that nobody vouches for is simply not trusted.
+        Refused(await setup.CheckAsync(new OwnSource(setup.Trust(Issuer("eu-av:XX:other", TestAuthority.Authority("Other CA").Der()))), Ds.Der()), setup);
         // A source written before authorities, which leaves them null.
         Refused(await setup.CheckAsync(new OwnSource(new TrustSnapshot([], []) { AuthorityIssuers = null! }), Ds.Der()), setup);
+    }
+
+    /// <summary>As section 4 says for our own issuers: a broken entry does not stop the others.</summary>
+    [Fact]
+    public async Task A_broken_entry_does_not_stop_an_issuer_that_vouches()
+    {
+        var setup = new Setup();
+        Accepted(await setup.CheckAsync(new OwnSource(setup.Trust(null!, Eu(Ca))), Ds.Der()), setup, Ds);
+        Accepted(await setup.CheckAsync(new OwnSource(setup.Trust(Eu(Ca), new AuthorityIssuer("eu-av:XX:broken", null!, [Ca.Der()]))), Ds.Der()), setup, Ds);
+        Accepted(await setup.CheckAsync(new OwnSource(setup.Trust(Issuer("eu-av:XX:broken", [1, 2, 3]), Eu(Ca))), Ds.Der()), setup, Ds);
+        var brokenOwn = new TrustSnapshot([null!], []) { AuthorityIssuers = [Eu(Ca)], AuthorityChecks = setup.Checks };
+        Accepted(await setup.CheckAsync(new OwnSource(brokenOwn), Ds.Der()), setup, Ds);
+        setup.Proofs.Keys.Clear();
+        // But then a certificate that nobody vouches for may have been the broken one's.
+        Refused(await setup.CheckAsync(new OwnSource(brokenOwn), TestAuthority.Signer(TestAuthority.Authority("Other CA")).Der()), setup, ProofFailure.TrustUnavailable);
+    }
+
+    [Fact]
+    public async Task Asks_about_revocation_with_the_authority_whatever_the_order_of_the_anchors()
+    {
+        foreach (var anchors in new[] { new[] { Ca, Ds }, [Ds, Ca] })
+        {
+            var setup = new Setup();
+            var revocation = new Revocation(RevocationStatus.NotRevoked);
+            setup.Checks = setup.Checks with { Revocation = revocation };
+            Accepted(await setup.CheckAsync(Ds.Der(), Eu(anchors)), setup, Ds);
+            Assert.Equal(Ca.Der(), Assert.Single(revocation.Asked).Issuer);
+        }
+    }
+
+    [Fact]
+    public async Task Refuses_a_key_that_is_not_a_point_on_p256_before_the_mathematics()
+    {
+        var setup = new Setup();
+        Accepted(await setup.CheckAsync(TestAuthority.Resign(Ds.Der(), Ca, tbs => tbs), Eu(Ca)), setup, Ds); // The control.
+        setup.Proofs.Keys.Clear();
+        var key = Ds.PublicKey();
+        var offCurve = TestAuthority.Resign(Ds.Der(), Ca, tbs => TestAuthority.Replace(tbs, key, [.. key[..32], .. TestKeys.Flip(key[32..], 31)]));
+        Refused(await setup.CheckAsync(offCurve, Eu(Ca)), setup);
+        Refused(await setup.CheckAsync(new OwnSource(setup.Trust(Issuer("eu-av:XX:listed", offCurve))), offCurve), setup);
+    }
+
+    [Fact]
+    public async Task Refuses_a_valid_signature_over_another_issuer_name()
+    {
+        var setup = new Setup();
+        var renamed = TestAuthority.Resign(Ds.Der(), Ca, tbs => TestAuthority.Replace(tbs, "Test CA"u8.ToArray(), "Test CB"u8.ToArray()));
+        Refused(await setup.CheckAsync(renamed, Eu(Ca)), setup);
+    }
+
+    [Fact]
+    public async Task Refuses_an_authority_as_a_signer_even_if_it_allows_digital_signatures()
+    {
+        var setup = new Setup();
+        var both = TestAuthority.Authority("Signing CA", usage: X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.DigitalSignature, signedBy: Ca);
+        Refused(await setup.CheckAsync(both.Der(), Eu(Ca)), setup);
+        var selfSigned = TestAuthority.Authority("Self-signing CA", usage: X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.DigitalSignature);
+        Refused(await setup.CheckAsync(selfSigned.Der(), Eu(selfSigned)), setup);
+    }
+
+    [Fact]
+    public async Task Refuses_another_certificate_with_the_key_of_one_of_our_own_issuers()
+    {
+        var setup = new Setup();
+        using var ours = ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, D = TestKeys.IssuerSeed, Q = new ECPoint { X = TestKeys.Issuer.PublicKey[..32], Y = TestKeys.Issuer.PublicKey[32..] } });
+        var sameKey = TestAuthority.Signer(Ca, "Same key", key: ours);
+        var snapshot = new TrustSnapshot([Site.Issuer(Site.IssuerId, [TestKeys.IssuerCertificate], MdocClaim.AgeOver18)], []) { AuthorityIssuers = [Eu(Ca)], AuthorityChecks = setup.Checks };
+        Refused(await setup.CheckAsync(new StaticTrustSource(snapshot), sameKey.Der()), setup, ProofFailure.TrustUnavailable);
+    }
+
+    [Fact]
+    public async Task Compares_facts_exactly_whatever_comparer_an_apps_own_set_has()
+    {
+        var setup = new Setup();
+        var loose = new AuthorityIssuer(EuId, new HashSet<MdocClaim>(new LooseComparer()) { MdocClaim.AgeOver18 }, [Ca.Der()]);
+        Refused(await setup.CheckAsync(new OwnSource(setup.Trust(loose)), Ds.Der(), Over21), setup);
+        Accepted(await setup.CheckAsync(new OwnSource(setup.Trust(loose)), Ds.Der()), setup, Ds); // The control.
+
+        var ours = new TrustedIssuer(new IssuerDescription(Site.IssuerId, 2, [TestKeys.IssuerCertificate]), new HashSet<MdocClaim>(new LooseComparer()) { MdocClaim.AgeOver18 });
+        var weekly = new Setup();
+        Refused(await weekly.CheckAsync(new OwnSource(new TrustSnapshot([ours], [])), TestKeys.IssuerCertificate, Over21), weekly);
+    }
+
+    [Fact]
+    public async Task Refuses_an_issuer_id_in_both_lists_both_ways()
+    {
+        var setup = new Setup();
+        var ours = Site.Issuer(Site.IssuerId, [TestKeys.IssuerCertificate], MdocClaim.AgeOver18);
+        var snapshot = new TrustSnapshot([ours], []) { AuthorityIssuers = [Issuer(Site.IssuerId, Ca.Der())], AuthorityChecks = setup.Checks };
+        Refused(await setup.CheckAsync(new OwnSource(snapshot), TestKeys.IssuerCertificate), setup, ProofFailure.TrustUnavailable);
+        Refused(await setup.CheckAsync(new OwnSource(snapshot), Ds.Der()), setup, ProofFailure.TrustUnavailable);
+        // (control) Under other names, both work.
+        var apart = snapshot with { AuthorityIssuers = [Eu(Ca)] };
+        Assert.Equal(ProofFailure.None, (await setup.CheckAsync(new OwnSource(apart), TestKeys.IssuerCertificate)).Failure);
+        Accepted(await setup.CheckAsync(new OwnSource(apart), Ds.Der()), setup, Ds);
+    }
+
+    [Fact]
+    public async Task Counts_certificates_above_the_limit_as_their_slots_end_at_different_times()
+    {
+        var setup = new Setup();
+        var signers = Enumerable.Range(0, 6).Select(i => TestAuthority.Signer(Ca, $"DS {i}")).ToArray();
+        async Task UseAsync(int day, int signer)
+        {
+            setup.Clock.Now = TestKeys.Now.AddDays(day);
+            Accepted(await setup.CheckAsync(signers[signer].Der(), Eu(Ca)), setup, signers[signer]);
+        }
+        await UseAsync(0, 0);
+        await UseAsync(9, 1);
+        await UseAsync(10, 2);
+        Assert.Empty(setup.Warnings);
+        await UseAsync(11, 3); // The 4th in 30 days.
+        Assert.Single(setup.Warnings);
+        await UseAsync(31, 4); // The first has left the window, but the 2nd, 3rd and 4th have not.
+        Assert.Equal(2, setup.Warnings.Count);
+        await UseAsync(45, 5); // Only the 5th is still in it.
+        Assert.Equal(2, setup.Warnings.Count);
+    }
+
+    [Fact]
+    public async Task Counts_a_certificate_once_after_a_failure_and_a_retry_when_an_earlier_slot_has_ended()
+    {
+        var setup = new Setup();
+        var first = TestAuthority.Signer(Ca, "First");
+        Accepted(await setup.CheckAsync(first.Der(), Eu(Ca)), setup, first); // Takes the first slot.
+        setup.Clock.Now = TestKeys.Now.AddDays(10);
+        setup.Store.FailingKnownWrites = 1;
+        Accepted(await setup.CheckAsync(Ds.Der(), Eu(Ca)), setup, Ds); // Takes the second, and is not remembered as known.
+        Assert.Contains("could not be counted", Assert.Single(setup.Warnings), StringComparison.Ordinal);
+
+        setup.Clock.Now = TestKeys.Now.AddDays(32); // The first slot is free again.
+        Accepted(await setup.CheckAsync(Ds.Der(), Eu(Ca)), setup, Ds);
+        Assert.Equal(1, await setup.Store.CountSlotsAsync(SHA256.HashData(Ds.Der())));
+        Assert.Equal(2, setup.Store.SlotKeys.Count);
+    }
+
+    [Fact]
+    public async Task Counts_a_certificate_once_when_another_server_counts_it_at_the_same_moment()
+    {
+        var setup = new Setup();
+        setup.Store.LoseNextSlot = true;
+        Accepted(await setup.CheckAsync(Ds.Der(), Eu(Ca)), setup, Ds);
+        Assert.Single(setup.Store.SlotKeys);
+        Assert.Equal(1, await setup.Store.CountSlotsAsync(SHA256.HashData(Ds.Der())));
+        Assert.Empty(setup.Warnings);
+        // Two more are within the limit, so the first was counted once.
+        foreach (var signer in Enumerable.Range(0, 2).Select(i => TestAuthority.Signer(Ca, $"DS {i}")))
+            Accepted(await setup.CheckAsync(signer.Der(), Eu(Ca)), setup, signer);
+        Assert.Empty(setup.Warnings);
+    }
+
+    [Fact]
+    public async Task Remembers_a_certificate_until_after_its_last_second()
+    {
+        var setup = new Setup();
+        var end = TestKeys.Now.AddDays(40);
+        var signer = TestAuthority.Signer(Ca, notAfter: end);
+        Accepted(await setup.CheckAsync(signer.Der(), Eu(Ca)), setup, signer);
+        foreach (var other in Enumerable.Range(0, 3).Select(i => TestAuthority.Signer(Ca, $"DS {i}", notAfter: end.AddDays(30))))
+        {
+            setup.Clock.Now = end.AddDays(-5);
+            Accepted(await setup.CheckAsync(other.Der(), Eu(Ca)), setup, other);
+        }
+        Assert.Empty(setup.Warnings);
+        setup.Clock.Now = end; // Still valid, and still known, so not a 4th new one.
+        Accepted(await setup.CheckAsync(signer.Der(), Eu(Ca)), setup, signer);
+        Assert.Empty(setup.Warnings);
     }
 
     [Fact]
@@ -396,9 +603,10 @@ public class AuthorityIssuerTests
         Assert.Equal(2, setup.Store.Added.Count);
         var (slot, known) = (setup.Store.Added[0], setup.Store.Added[1]);
         Assert.Equal(hash, slot.Value);
-        Assert.Equal((new DateTimeOffset(TestKeys.Now.Date.AddDays(31), TimeSpan.Zero), 3), (slot.ExpiresAt, slot.OwnerLimit));
+        Assert.Equal((new DateTimeOffset(TestKeys.Now.Date.AddDays(31), TimeSpan.Zero), 19), (slot.ExpiresAt, slot.OwnerLimit));
         Assert.Equal([1], known.Value);
-        Assert.Equal((new DateTimeOffset(Ds.NotAfter.ToUniversalTime()), 1), (known.ExpiresAt, known.OwnerLimit));
+        // A day after the day that it ends, because it is still valid at its last second.
+        Assert.Equal((new DateTimeOffset(Ds.NotAfter.ToUniversalTime().Date.AddDays(2), TimeSpan.Zero), 1), (known.ExpiresAt, known.OwnerLimit));
         Assert.DoesNotContain(setup.Store.Added, a => a.Key.AsSpan().IndexOf(Transcript) >= 0 || a.Value.AsSpan().IndexOf(Transcript) >= 0);
     }
 

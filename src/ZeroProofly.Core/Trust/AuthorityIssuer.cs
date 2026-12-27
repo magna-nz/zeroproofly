@@ -62,8 +62,16 @@ public sealed record AuthorityChecks
     /// <summary>False: above the limit, a warning only. True: proofs with a certificate above the limit are refused as <c>UntrustedIssuer</c>.</summary>
     public bool BlockAboveLimit { get; init; }
 
-    /// <summary>Gets warnings. They name the issuer and the certificate's SHA-256, and nothing about visitors.</summary>
-    public Action<string>? Warn { get; init; }
+    /// <summary>Gets warnings, such as to a log. They name the issuer and the certificate's SHA-256, and nothing about visitors. Required, so that none is lost.</summary>
+    public required Action<string> Warn
+    {
+        get;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            field = value;
+        }
+    }
 
     internal const int MaxNewCertificateLimit = 100;
 }

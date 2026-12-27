@@ -19,16 +19,15 @@ internal static class ZeroKnowledgeChecker
     {
         var now = clock.GetUtcNow();
         if (!response.IsTrue || !proofs.SystemIds.Contains(response.SystemId, StringComparer.Ordinal)) throw new FailedException(ProofFailure.ProfileViolation);
-        var issuer = trusted.Issuers.FirstOrDefault(i => IsComplete(i) && i.AllowedClaims.Contains(response.Claim)
-            && i.Issuer.Certificates.Any(c => c.AsSpan().SequenceEqual(response.CertificateDer)));
+        var issuer = trusted.Issuers.FirstOrDefault(i => IsComplete(i) && Allows(i.AllowedClaims, response.Claim) && Lists(i, response.CertificateDer));
         if (issuer is null)
         {
             // Without the broken entry, nobody can say that the issuer is not trusted.
-            if (!trusted.Issuers.All(IsComplete)) throw new FailedException(ProofFailure.TrustUnavailable);
+            var broken = !trusted.Issuers.All(IsComplete);
             // A certificate of our own issuers is never also one of an authority's.
-            if (trusted.AuthorityIssuers is not { Count: > 0 } || trusted.Issuers.Any(i => i.Issuer.Certificates.Any(c => c.AsSpan().SequenceEqual(response.CertificateDer))))
-                throw new FailedException(ProofFailure.UntrustedIssuer);
-            return await CheckFromAuthorityAsync(proofs, response, trusted, transcript, clock, now, ct).ConfigureAwait(false);
+            if (trusted.AuthorityIssuers is not { Count: > 0 } || trusted.Issuers.Any(i => IsComplete(i) && Lists(i, response.CertificateDer)))
+                throw new FailedException(broken ? ProofFailure.TrustUnavailable : ProofFailure.UntrustedIssuer);
+            return await CheckFromAuthorityAsync(proofs, response, trusted, transcript, clock, now, broken, ct).ConfigureAwait(false);
         }
         if (!IsInUse(trusted, issuer, response.CertificateDer, now)) throw new FailedException(ProofFailure.UntrustedIssuer);
         if ((response.Time - now).Duration() > ClockAllowance) throw new FailedException(ProofFailure.NotValidNow);
@@ -40,7 +39,8 @@ internal static class ZeroKnowledgeChecker
 
     /// <summary>Section 4's rules for an issuer whose document signing certificates come from an authority, then everything that a proof needs.</summary>
     /// <exception cref="FailedException"></exception>
-    private static async Task<ProvedFact> CheckFromAuthorityAsync(IZeroKnowledgeProofs proofs, ZeroKnowledgeResponse response, TrustSnapshot trusted, byte[] transcript, TimeProvider clock, DateTimeOffset now, CancellationToken ct)
+    /// <param name="broken">Whether an entry of our own issuers is broken.</param>
+    private static async Task<ProvedFact> CheckFromAuthorityAsync(IZeroKnowledgeProofs proofs, ZeroKnowledgeResponse response, TrustSnapshot trusted, byte[] transcript, TimeProvider clock, DateTimeOffset now, bool broken, CancellationToken ct)
     {
         var checks = trusted.AuthorityChecks ?? throw new FailedException(ProofFailure.TrustUnavailable);
         AuthorityCertificate signer;
@@ -53,8 +53,8 @@ internal static class ZeroKnowledgeChecker
             throw new FailedException(ProofFailure.UntrustedIssuer); // Nobody could have listed it.
         }
 
-        var (issuer, anchor) = FindAuthority(trusted, signer, now);
-        if (!AuthorityTrust.IsEuAge(response.Claim) || !issuer.AllowedClaims.Contains(response.Claim)) throw new FailedException(ProofFailure.UntrustedIssuer);
+        var (issuer, anchor) = FindAuthority(trusted, signer, now, broken);
+        if (!AuthorityTrust.IsEuAge(response.Claim) || !Allows(issuer.AllowedClaims, response.Claim)) throw new FailedException(ProofFailure.UntrustedIssuer);
         await RequireNotRevokedAsync(checks, issuer, signer, anchor, ct).ConfigureAwait(false);
         if ((response.Time - now).Duration() > ClockAllowance) throw new FailedException(ProofFailure.NotValidNow);
 
@@ -66,30 +66,34 @@ internal static class ZeroKnowledgeChecker
     }
 
     /// <summary>The one authority's issuer that vouches for this certificate, and the anchor that does.</summary>
+    /// <param name="broken">Whether an entry of our own issuers is broken. Broken entries are left out, as section 4 says, but then nobody can say that the issuer is not trusted.</param>
     /// <exception cref="FailedException"></exception>
-    private static (AuthorityIssuer Issuer, AuthorityCertificate Anchor) FindAuthority(TrustSnapshot trusted, AuthorityCertificate signer, DateTimeOffset now)
+    private static (AuthorityIssuer Issuer, AuthorityCertificate Anchor) FindAuthority(TrustSnapshot trusted, AuthorityCertificate signer, DateTimeOffset now, bool broken)
     {
         var vouching = new List<(AuthorityIssuer, AuthorityCertificate)>();
-        try
+        foreach (var issuer in trusted.AuthorityIssuers)
         {
-            foreach (var issuer in trusted.AuthorityIssuers)
+            try
             {
                 // From an app's own trust source, so anything may be missing.
                 if (issuer is not { IssuerId: not null, AllowedClaims: not null, Anchors: not null } || issuer.Anchors.Any(a => a is null))
                     throw new FormatException("An authority's issuer is incomplete.");
-                if (AuthorityTrust.RequireAllowed(issuer).FirstOrDefault(a => AuthorityCertificates.Vouches(a, signer, now)) is { } anchor) vouching.Add((issuer, anchor));
+                // An authority first, so that the order of the anchors does not matter, and a revocation check is told who signed it.
+                var anchor = AuthorityTrust.RequireAllowed(issuer).Where(a => AuthorityCertificates.Vouches(a, signer, now)).OrderByDescending(a => a.IsAuthority).FirstOrDefault();
+                if (anchor is not null) vouching.Add((issuer, anchor));
+            }
+            catch (Exception)
+            {
+                broken = true;
             }
         }
-        catch (Exception)
-        {
-            throw new FailedException(ProofFailure.TrustUnavailable);
-        }
-        if (vouching.Count == 0) throw new FailedException(ProofFailure.UntrustedIssuer);
+        if (vouching.Count == 0) throw new FailedException(broken ? ProofFailure.TrustUnavailable : ProofFailure.UntrustedIssuer);
         // Then the fact would count as either issuer's. The list is wrong, not the wallet.
         if (vouching.Count > 1) throw new FailedException(ProofFailure.TrustUnavailable);
         var found = vouching[0];
-        if (trusted.AuthorityIssuers.Count(i => i.IssuerId == found.Item1.IssuerId) != 1 || trusted.Issuers.Any(i => i.Issuer.IssuerId == found.Item1.IssuerId)
-            || trusted.Issuers.Any(i => i.Issuer.Certificates.Any(c => HasKey(c, signer.PublicKey!))))
+        var id = found.Item1.IssuerId;
+        if (trusted.AuthorityIssuers.Count(i => i?.IssuerId == id) != 1 || trusted.Issuers.Any(i => i?.Issuer?.IssuerId == id)
+            || trusted.Issuers.Any(i => (i?.Issuer?.Certificates ?? []).Any(c => c is not null && HasKey(c, signer.PublicKey!))))
             throw new FailedException(ProofFailure.TrustUnavailable);
         return found;
 
@@ -139,6 +143,8 @@ internal static class ZeroKnowledgeChecker
     /// <summary>
     /// An issuer with an authority could give each person a certificate of their own, which every site would then see. So the new ones that each issuer
     /// uses are counted in the store, by hashes of the issuer and the certificate. Nothing about the visitor is kept, and each time is rounded up to a day.
+    /// Each new certificate takes a slot for the window, also above the limit, up to <see cref="ExtraSlots"/> more, so that the count stays right as
+    /// slots end at different times.
     /// </summary>
     /// <exception cref="FailedException"></exception>
     private static async Task CountAsync(AuthorityChecks checks, AuthorityIssuer issuer, AuthorityCertificate signer, DateTimeOffset now, CancellationToken ct)
@@ -149,23 +155,37 @@ internal static class ZeroKnowledgeChecker
         {
             if (await checks.Store.GetAsync(known, ct).ConfigureAwait(false) is not null) return;
 
-            // One slot for each new certificate, held for the window. An entry is never dropped for its owner's limit while its key is taken.
-            var (limit, expiresAt) = (checks.NewCertificateLimit, NextDay(now + checks.NewCertificateWindow));
+            var limit = checks.NewCertificateLimit;
+            var slots = limit + ExtraSlots;
             var owner = StoreKey.Hash("zeroproofly-authority-new", issuer.IssuerId);
-            var counted = false;
-            for (var slot = 0; slot < limit && !counted; slot++)
+            // All of them first, so that a certificate that another server, or an earlier try that then failed, already counted is not counted twice.
+            var (others, counted, free) = (0, false, new List<byte[]>());
+            for (var slot = 0; slot < slots; slot++)
             {
                 var key = StoreKey.Hash("zeroproofly-authority-new", issuer.IssuerId, slot.ToString(CultureInfo.InvariantCulture));
-                // A slot that holds this certificate already counted it, at the same moment on another server.
-                counted = await checks.Store.TryAddAsync(owner, key, certificate, expiresAt, limit, ct).ConfigureAwait(false)
-                    || (await checks.Store.GetAsync(key, ct).ConfigureAwait(false))?.AsSpan().SequenceEqual(certificate) == true;
+                var held = await checks.Store.GetAsync(key, ct).ConfigureAwait(false);
+                if (held is null) free.Add(key);
+                else if (held.AsSpan().SequenceEqual(certificate)) counted = true;
+                else others++;
+            }
+
+            if (!counted && others >= limit)
+            {
+                Warn(checks, $"{issuer.IssuerId} used more than {limit} new certificates in {checks.NewCertificateWindow.TotalDays:0} days, which could mark people{(checks.BlockAboveLimit ? ", so its proof was refused" : "")}. The new one's SHA-256: {Hash(signer)}.");
+                // Not counted, and refused again, until a slot ends.
+                if (checks.BlockAboveLimit) throw new FailedException(ProofFailure.UntrustedIssuer);
             }
             if (!counted)
             {
-                Warn(checks, $"{issuer.IssuerId} used more than {limit} new certificates in {checks.NewCertificateWindow.TotalDays:0} days, which could mark people{(checks.BlockAboveLimit ? ", so its proof was refused" : "")}. The new one's SHA-256: {Hash(signer)}.");
-                if (checks.BlockAboveLimit) throw new FailedException(ProofFailure.UntrustedIssuer); // Again, until a slot is free.
+                var expiresAt = NextDay(now + checks.NewCertificateWindow);
+                // An entry is never dropped for its owner's limit, which is the number of slots. With every slot taken, the count stays above the limit.
+                foreach (var key in free)
+                    if (await checks.Store.TryAddAsync(owner, key, certificate, expiresAt, slots, ct).ConfigureAwait(false)
+                        || (await checks.Store.GetAsync(key, ct).ConfigureAwait(false))?.AsSpan().SequenceEqual(certificate) == true) // Another server, at the same moment.
+                        break;
             }
-            await checks.Store.TryAddAsync(known, known, [1], signer.NotAfter, ownerLimit: 1, ct).ConfigureAwait(false);
+            // Kept for a day after the certificate ends, as it is still valid at its last second.
+            await checks.Store.TryAddAsync(known, known, [1], NextDay(signer.NotAfter).AddDays(1), ownerLimit: 1, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not FailedException && !ct.IsCancellationRequested)
         {
@@ -173,6 +193,9 @@ internal static class ZeroKnowledgeChecker
             if (checks.BlockAboveLimit) throw new FailedException(ProofFailure.TrustUnavailable);
         }
     }
+
+    /// <summary>Slots beyond the limit, so that certificates above it are counted too.</summary>
+    private const int ExtraSlots = 16;
 
     private static DateTimeOffset NextDay(DateTimeOffset time)
     {
@@ -194,6 +217,11 @@ internal static class ZeroKnowledgeChecker
         }
     }
 
+    /// <summary>Exactly, whatever comparer the app's own set has.</summary>
+    private static bool Allows(IEnumerable<MdocClaim?> allowed, MdocClaim claim) => allowed.Any(c => c == claim);
+
+    private static bool Lists(TrustedIssuer issuer, byte[] certificate) => issuer.Issuer.Certificates.Any(c => c.AsSpan().SequenceEqual(certificate));
+
     /// <summary>An app's own trust source may leave something out. That must not stop the other issuers, and is not the wallet's fault.</summary>
     private static bool IsComplete(TrustedIssuer? issuer) => issuer is { AllowedClaims: not null, Issuer: { IssuerId: not null, Certificates: not null } };
 
@@ -207,7 +235,9 @@ internal static class ZeroKnowledgeChecker
         try
         {
             TrustList.RequireProvable(issuer);
-            if (!TrustList.SharesKey(issuer, trusted.Issuers) && trusted.Issuers.Count(i => i?.Issuer?.IssuerId == issuer.Issuer.IssuerId) == 1)
+            // Also not under the same name as an authority's issuer, whose facts would then look like ours.
+            if (!TrustList.SharesKey(issuer, trusted.Issuers) && trusted.Issuers.Count(i => i?.Issuer?.IssuerId == issuer.Issuer.IssuerId) == 1
+                && !(trusted.AuthorityIssuers ?? []).Any(a => a?.IssuerId == issuer.Issuer.IssuerId))
                 return issuer.Issuer.CouldBeInUse(certificate, now);
         }
         catch (Exception)

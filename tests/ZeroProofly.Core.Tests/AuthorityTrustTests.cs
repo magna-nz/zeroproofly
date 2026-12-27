@@ -10,7 +10,7 @@ public class AuthorityTrustTests
 {
     private static readonly X509Certificate2 Ca = TestAuthority.Authority();
     private static readonly X509Certificate2 Ds = TestAuthority.Signer(Ca);
-    private static readonly AuthorityChecks Checks = new() { Store = new InMemoryTransactionStore() };
+    private static readonly AuthorityChecks Checks = new() { Store = new InMemoryTransactionStore(), Warn = _ => { } };
 
     private static AuthorityIssuer Issuer(string id = "eu-av:EU:test", MdocClaim? fact = null, params byte[][] anchors) =>
         new(id, new HashSet<MdocClaim> { fact ?? MdocClaim.AgeOver18 }, anchors.Length == 0 ? [Ca.Der()] : anchors);
@@ -93,11 +93,12 @@ public class AuthorityTrustTests
     [Fact]
     public void The_checks_follow_the_eu_and_refuse_limits_out_of_range()
     {
-        Assert.Equal((3, TimeSpan.FromDays(30), false, false, null), (Checks.NewCertificateLimit, Checks.NewCertificateWindow, Checks.BlockAboveLimit, Checks.RefuseUnknownRevocation, Checks.Revocation));
+        Assert.Equal((3, TimeSpan.FromDays(30), false, false, (IRevocationCheck?)null), (Checks.NewCertificateLimit, Checks.NewCertificateWindow, Checks.BlockAboveLimit, Checks.RefuseUnknownRevocation, Checks.Revocation));
         Assert.Throws<ArgumentOutOfRangeException>(() => Checks with { NewCertificateLimit = 0 });
         Assert.Throws<ArgumentOutOfRangeException>(() => Checks with { NewCertificateLimit = 101 });
         Assert.Throws<ArgumentOutOfRangeException>(() => Checks with { NewCertificateWindow = TimeSpan.FromHours(23) });
         Assert.Throws<ArgumentOutOfRangeException>(() => Checks with { NewCertificateWindow = TimeSpan.FromDays(367) });
+        Assert.Throws<ArgumentNullException>(() => Checks with { Warn = null! }); // So that no warning is lost.
     }
 
     [Fact]
@@ -119,5 +120,46 @@ public class AuthorityTrustTests
         Assert.Throws<FormatException>(() => AuthorityCertificates.Read([0x30, 0x83, 0x00, der[2], der[3], .. der[4..]]));
         Assert.Throws<FormatException>(() => AuthorityCertificates.Read(der[..^1]));
         Assert.Throws<FormatException>(() => AuthorityCertificates.Read([]));
+    }
+
+    [Fact]
+    public void Refuses_a_key_that_is_not_a_point_on_p256()
+    {
+        Assert.NotNull(AuthorityCertificates.Read(TestAuthority.Resign(Ds.Der(), Ca, tbs => tbs)).PublicKey); // The control.
+        var key = Ds.PublicKey();
+        Assert.Throws<FormatException>(() => AuthorityCertificates.Read(TestAuthority.Resign(Ds.Der(), Ca, tbs => TestAuthority.Replace(tbs, key, [.. key[..32], .. TestKeys.Flip(key[32..], 31)]))));
+        Assert.Throws<FormatException>(() => AuthorityCertificates.Read(TestAuthority.Resign(Ds.Der(), Ca, tbs => TestAuthority.Replace(tbs, key, new byte[64]))));
+        // An anchor too: it could never vouch, so a list with one is wrong.
+        var anchorKey = Ca.PublicKey();
+        Assert.Throws<FormatException>(() => AuthorityCertificates.Read(TestAuthority.Resign(Ca.Der(), Ca, tbs => TestAuthority.Replace(tbs, anchorKey, [.. anchorKey[..32], .. TestKeys.Flip(anchorKey[32..], 31)]))));
+    }
+
+    public static TheoryData<string> LooseExtensions => ["CA=false written out", "long length in SAN", "long length in an unknown extension"];
+
+    [Theory, MemberData(nameof(LooseExtensions))]
+    public void Refuses_an_extension_that_is_not_strict_der(string problem)
+    {
+        X509Extension extension = problem switch
+        {
+            "CA=false written out" => new X509Extension("2.5.29.19", [0x30, 0x03, 0x01, 0x01, 0x00], critical: true),
+            "long length in SAN" => new X509Extension("2.5.29.17", [0x30, 0x81, 0x0b, 0x82, 0x09, .. "a.example"u8], critical: false),
+            _ => new X509Extension("1.2.3.4.5", [0x04, 0x81, 0x01, 0x00], critical: false),
+        };
+        X509Extension strict = problem switch
+        {
+            "CA=false written out" => new X509Extension("2.5.29.19", [0x30, 0x00], critical: true),
+            "long length in SAN" => new X509Extension("2.5.29.17", [0x30, 0x0b, 0x82, 0x09, .. "a.example"u8], critical: false),
+            _ => new X509Extension("1.2.3.4.5", [0x04, 0x01, 0x00], critical: false),
+        };
+        Assert.False(AuthorityCertificates.Read(TestAuthority.Signer(Ca, extra: [strict]).Der()).IsAuthority); // The control.
+        Assert.Throws<FormatException>(() => AuthorityCertificates.Read(TestAuthority.Signer(Ca, extra: [extension]).Der()));
+    }
+
+    [Fact]
+    public async Task A_signed_list_refuses_issuers_with_an_authority_instead_of_leaving_them_out()
+    {
+        var snapshot = new TrustSnapshot([], []) { AuthorityIssuers = [Issuer()], AuthorityChecks = Checks };
+        await Assert.ThrowsAsync<ArgumentException>(() => TrustList.CreateAsync(TestKeys.Issuer, "https://list.example", 1, snapshot, TestKeys.Now, TestKeys.Now.AddDays(1), TestContext.Current.CancellationToken));
+        _ = await TrustList.CreateAsync(TestKeys.Issuer, "https://list.example", 1, snapshot with { AuthorityIssuers = [] }, TestKeys.Now, TestKeys.Now.AddDays(1), TestContext.Current.CancellationToken);
     }
 }

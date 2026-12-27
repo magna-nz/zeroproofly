@@ -95,6 +95,7 @@ internal static class AuthorityCertificates
 
         var publicKey = Same(signedPart.SubjectPublicKeyInfo.Algorithm, P256.KeyIdentifier)
             ? P256.ReadCertificateKey(signedPart.SubjectPublicKeyInfo.PublicKey.GetOctets()) : null;
+        if (publicKey is not null) RequirePoint(publicKey);
 
         var (isAuthority, keyUsage, unknownLimit) = ReadExtensions(signedPart.Extensions);
         var receivedSignedPart = new AsnReader(der, AsnEncodingRules.DER).ReadSequence().PeekEncodedValue().ToArray();
@@ -120,25 +121,55 @@ internal static class AuthorityCertificates
         if (extensions is null) return (false, null, false);
         var unknownLimit = false;
         foreach (var oid in extensions.GetExtensionOids())
-            if (extensions.GetExtension(oid).IsCritical && !Known.Contains(oid)) unknownLimit = true;
-
-        var isAuthority = false;
-        if (Parsed(extensions, X509Extensions.BasicConstraints) is { } constraints) isAuthority = BasicConstraints.GetInstance(constraints).IsCA();
-        int? keyUsage = Parsed(extensions, X509Extensions.KeyUsage) is { } usage ? KeyUsage.GetInstance(usage).IntValue : null;
-        if (Parsed(extensions, X509Extensions.ExtendedKeyUsage) is { } purposes && extensions.GetExtension(X509Extensions.ExtendedKeyUsage).IsCritical)
         {
-            if (!ExtendedKeyUsage.GetInstance(purposes).GetAllUsages().Any(p => SigningPurposes.Contains(p.Id))) unknownLimit = true;
+            var extension = extensions.GetExtension(oid);
+            if (extension.IsCritical && !Known.Contains(oid)) unknownLimit = true;
+            RequireDer(oid, extension);
         }
+
+        var isAuthority = extensions.GetExtension(X509Extensions.BasicConstraints) is { } constraints && BasicConstraints.GetInstance(constraints.GetParsedValue()).IsCA();
+        int? keyUsage = extensions.GetExtension(X509Extensions.KeyUsage) is { } usage ? KeyUsage.GetInstance(usage.GetParsedValue()).IntValue : null;
+        if (extensions.GetExtension(X509Extensions.ExtendedKeyUsage) is { IsCritical: true } purposes
+            && !ExtendedKeyUsage.GetInstance(purposes.GetParsedValue()).GetAllUsages().Any(p => SigningPurposes.Contains(p.Id)))
+            unknownLimit = true;
         return (isAuthority, keyUsage, unknownLimit);
     }
 
-    /// <summary>The extension's value, which must be strict DER too.</summary>
-    private static Asn1Object? Parsed(X509Extensions extensions, DerObjectIdentifier oid)
+    /// <summary>
+    /// Each extension's value must be strict DER too. One that is used here, or is critical, is read as its own type and must give the same bytes again,
+    /// which also refuses a default written out, such as CA=false. Any other must at least be DER. Not more, because the EU's own test authority,
+    /// "Age Verification Issuer CA 01", has an Issuer Alternative Name that is not one, and nothing reads it.
+    /// </summary>
+    private static void RequireDer(DerObjectIdentifier oid, X509Extension extension)
     {
-        if (extensions.GetExtension(oid) is not { } extension) return null;
         var value = extension.GetParsedValue();
-        Require(value.GetDerEncoded().AsSpan().SequenceEqual(extension.Value.GetOctets()), "not DER");
-        return value;
+        var used = oid.Equals(X509Extensions.BasicConstraints) || oid.Equals(X509Extensions.KeyUsage) || oid.Equals(X509Extensions.ExtendedKeyUsage);
+        Asn1Encodable typed =
+            !used && !extension.IsCritical ? value
+            : oid.Equals(X509Extensions.BasicConstraints) ? BasicConstraints.GetInstance(value)
+            : oid.Equals(X509Extensions.KeyUsage) ? KeyUsage.GetInstance(value)
+            : oid.Equals(X509Extensions.ExtendedKeyUsage) ? ExtendedKeyUsage.GetInstance(value)
+            : oid.Equals(X509Extensions.SubjectKeyIdentifier) ? SubjectKeyIdentifier.GetInstance(value)
+            : oid.Equals(X509Extensions.AuthorityKeyIdentifier) ? AuthorityKeyIdentifier.GetInstance(value)
+            : oid.Equals(X509Extensions.CrlDistributionPoints) ? CrlDistPoint.GetInstance(value)
+            : oid.Equals(X509Extensions.SubjectAlternativeName) || oid.Equals(X509Extensions.IssuerAlternativeName) ? GeneralNames.GetInstance(value)
+            : oid.Equals(X509Extensions.CertificatePolicies) ? CertificatePolicies.GetInstance(value)
+            : oid.Equals(X509Extensions.AuthorityInfoAccess) ? AuthorityInformationAccess.GetInstance(value)
+            : value;
+        Require(typed.GetDerEncoded().AsSpan().SequenceEqual(extension.Value.GetOctets()), "an extension is not DER");
+    }
+
+    /// <summary>A point that is not on P-256 cannot be anyone's key.</summary>
+    private static void RequirePoint(byte[] publicKey)
+    {
+        try
+        {
+            P256.RequirePublicKey(publicKey);
+        }
+        catch (ArgumentException)
+        {
+            throw new FormatException("Certificate refused: its key is not a point on P-256.");
+        }
     }
 
     private static bool Same(AlgorithmIdentifier received, AlgorithmIdentifier expected) =>

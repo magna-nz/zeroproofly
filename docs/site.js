@@ -63,7 +63,7 @@
       { re: /"(?:[^"\\\n]|\\.)*"/y, cls: 'tok-string' },
       { re: /'[^'\n]*'/y, cls: 'tok-string' },
       { re: /\b(?:dotnet|curl|git|openssl|cd)\b/y, cls: 'tok-keyword' },
-      { re: /--?[A-Za-z][\w-]*/y, cls: 'tok-type' },
+      { re: /(?<=\s)--?[A-Za-z][\w-]*/y, cls: 'tok-type' },
       { re: /\b\d[\d_.]*\b/y, cls: 'tok-number' }
     ],
     json: [

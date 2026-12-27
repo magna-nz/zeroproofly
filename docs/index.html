@@ -61,7 +61,7 @@
 <tr><td><strong>Wallet</strong></td><td>An app on a phone</td><td>Keeps the credential. Makes a proof from it when its owner agrees</td></tr>
 <tr><td><strong>Site</strong></td><td>A wine shop</td><td>Asks the question and checks the proof</td></tr>
 </tbody></table></div>
-<p>ZeroProofly is the code for the issuer and the site. The wallet is a separate app, made by someone else. <a href="standards.html#wallets">Which wallets work</a> is a short list today.</p>
+<p>ZeroProofly is the code for the issuer and the site. The wallet is a separate app, made by someone else. <a href="standards.html#wallets">We know of no wallet app that works with it yet.</a></p>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">What a shop writes</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =&gt;
 {

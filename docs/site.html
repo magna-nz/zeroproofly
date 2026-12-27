@@ -125,7 +125,8 @@ app.MapPost("/scan/finish", async (HttpContext http, BrowserProofs proofs, Cance
         return Results.Accepted();
     }
     // Remember the answer in your own session. It can be read only once.
-    return Results.Json(new { result.IsValid });</code></pre></div></div>
+    return Results.Json(new { result.IsValid });
+}).RequireRateLimiting("visitors");</code></pre></div></div>
 </div>
 </section>
 <section class="section" id="several">

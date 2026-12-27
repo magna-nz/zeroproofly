@@ -95,7 +95,8 @@ app.MapZeroProoflyIssuer().RequireRateLimiting("wallets");</code></pre></div></d
     // Leave out what you don't know.
     // A missing value is never a yes.
     return Task.FromResult&lt;UserAttributes?&gt;(new UserAttributes()
-        .Set("birth_date", customer.BirthDate));</code></pre></div></div>
+        .Set("birth_date", customer.BirthDate));
+}</code></pre></div></div>
 </div>
 </section>
 <section class="section" id="offer">

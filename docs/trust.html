@@ -133,7 +133,8 @@ return list;</code></pre></div><p class="rail-note"><a href="https://github.com/
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">The interface</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="src/ZeroProofly.Core/Trust/ITrustSource.cs">public interface ITrustSource
 {
     /// &lt;exception cref="TrustUnavailableException"&gt;There is no list that is still valid.&lt;/exception&gt;
-    ValueTask&lt;TrustSnapshot&gt; GetAsync(CancellationToken ct = default);</code></pre></div><p class="rail-note">An issuer that you leave out stops being trusted at the next proof.</p></div>
+    ValueTask&lt;TrustSnapshot&gt; GetAsync(CancellationToken ct = default);
+}</code></pre></div><p class="rail-note">An issuer that you leave out stops being trusted at the next proof.</p></div>
 </div>
 </section>
 <nav class="pager" aria-label="Previous and next page"><a class="prev" href="facts.html"><span>Previous</span>Facts of your own</a><a class="next" href="security.html"><span>Next</span>Security and limits</a></nav>

@@ -72,13 +72,13 @@
 <div class="eyebrow">Keys and storage</div>
 <h2>Keys <a class="anchor" href="#keys" aria-label="Link to this section">#</a></h2>
 <p>Each app has its own key and a certificate that it signs itself. You do not buy one. They are settings, so they can come from any .NET configuration source.</p>
-<div class="table-wrap"><table><thead><tr><th>Setting</th><th>App</th><th>What it is</th></tr></thead><tbody>
-<tr><td><code>ZeroProofly:Site:Key</code></td><td>Site</td><td><strong>Secret.</strong> Signs requests</td></tr>
-<tr><td><code>ZeroProofly:Site:Certificate</code></td><td>Site</td><td>Public. Names your host</td></tr>
-<tr><td><code>ZeroProofly:Site:Issuers:{name}</code></td><td>Site</td><td>Public. The text from each issuer that you trust</td></tr>
-<tr><td><code>ZeroProofly:Issuer:Key</code></td><td>Issuer</td><td><strong>Secret.</strong> Signs credentials</td></tr>
-<tr><td><code>ZeroProofly:Issuer:Certificate</code></td><td>Issuer</td><td>Public. Names the document type of your facts</td></tr>
-<tr><td><code>ZeroProofly:Issuer:NonceKey</code></td><td>Issuer</td><td><strong>Secret.</strong> 32 random bytes in base64, the same on every server</td></tr>
+<div class="table-wrap"><table><thead><tr><th>Setting</th><th>What it is</th></tr></thead><tbody>
+<tr><td><code>ZeroProofly:Site:Key</code></td><td><strong>Secret.</strong> Signs requests</td></tr>
+<tr><td><code>ZeroProofly:Site:Certificate</code></td><td>Public. Names your host</td></tr>
+<tr><td><code>ZeroProofly:Site:Issuers:{name}</code></td><td>Public. The text from each issuer that you trust</td></tr>
+<tr><td><code>ZeroProofly:Issuer:Key</code></td><td><strong>Secret.</strong> Signs credentials</td></tr>
+<tr><td><code>ZeroProofly:Issuer:Certificate</code></td><td>Public. Names the document type of your facts</td></tr>
+<tr><td><code>ZeroProofly:Issuer:NonceKey</code></td><td><strong>Secret.</strong> 32 random bytes in base64, the same on every server</td></tr>
 </tbody></table></div>
 <p>In an environment variable, write two underscores for each colon: <code>ZeroProofly__Site__Key</code>.</p>
 <p><strong>Use an issuer's key for one document type only, for ever.</strong> With two, someone could pass one fact off as the other. <a href="facts.html#second-issuer">Why, and what to do instead.</a></p>

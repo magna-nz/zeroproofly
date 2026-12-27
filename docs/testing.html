@@ -74,7 +74,8 @@
     // A real browser does this step by itself.
     using var finish = await browser.PostAsync("/age-check/finish", World.Code(next));
     Assert.Equal("/wine", finish.Headers.Location?.OriginalString);
-    Assert.Contains("Welcome", await browser.GetStringAsync("/wine"));</code></pre></div></div>
+    Assert.Contains("Welcome", await browser.GetStringAsync("/wine"));
+}</code></pre></div></div>
 </div>
 </section>
 <section class="section" id="copy">
@@ -106,7 +107,8 @@
 
     Assert.Equal("/sorry", finish.Headers.Location?.OriginalString);
     using var wine = await browser.GetAsync("/wine");
-    Assert.Equal(HttpStatusCode.Redirect, wine.StatusCode);</code></pre></div></div>
+    Assert.Equal(HttpStatusCode.Redirect, wine.StatusCode);
+}</code></pre></div></div>
 </div>
 </section>
 <section class="section" id="real">

@@ -17,7 +17,7 @@ ZeroProofly uses ISO mdoc credentials, OpenID4VCI, OpenID4VP and Longfellow proo
 | Presenting | Signed request by `request_uri`, answered by `direct_post` |
 | Proofs | Longfellow, `longfellow-libzk-v1`, for one fact each |
 | Base64 | base64url without padding |
-| Random values | 32 bytes, or 16 in the issuer's nonce and in our DPoP `jti`. Encryption uses the sizes in its own standard |
+| Random values | 32 bytes, or 16 in the issuer's nonce, our DPoP `jti` and certificate serial numbers. Encryption uses the sizes in its own standard |
 
 The authorization code flow and certificate chains are refused, not half supported.
 

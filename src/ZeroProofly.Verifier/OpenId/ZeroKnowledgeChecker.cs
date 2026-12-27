@@ -55,21 +55,22 @@ internal static class ZeroKnowledgeChecker
     private static async Task<bool> HoldsAsync(IZeroKnowledgeProofs proofs, ZeroKnowledgeProof proof, TimeProvider clock, CancellationToken ct)
     {
         var stop = new CancellationTokenSource();
-        // On a thread of its own, so that a check that never yields is given up too, and does not take one that answers the app's visitors.
-        var check = Task.Factory.StartNew(() => proofs.VerifyAsync(proof, stop.Token), stop.Token, TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach, TaskScheduler.Default).Unwrap();
+        Task<bool>? check = null;
         try
         {
+            // On a thread of its own, so that a check that never yields is given up too, and does not take one that answers the app's visitors.
+            check = Task.Factory.StartNew(() => proofs.VerifyAsync(proof, stop.Token), stop.Token, TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach, TaskScheduler.Default).Unwrap();
             return await check.WaitAsync(CheckTime, clock, ct).ConfigureAwait(false);
         }
-        catch (Exception) when (!ct.IsCancellationRequested)
+        catch (Exception) when (!ct.IsCancellationRequested) // Also if the computer has no thread left. That is not the wallet's fault.
         {
             throw new FailedException(ProofFailure.CheckUnavailable);
         }
         finally
         {
             // Only a check that was given up is told to stop. Nobody waits for it, so its errors end here and cannot reach the app.
-            Forget(check);
-            if (!check.IsCompleted) Forget(stop.CancelAsync());
+            if (check is not null) Forget(check);
+            if (check is { IsCompleted: false }) Forget(stop.CancelAsync());
         }
     }
 

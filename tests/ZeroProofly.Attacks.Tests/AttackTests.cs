@@ -18,7 +18,8 @@ namespace ZeroProofly.Attacks.Tests;
 public class AttackTests
 {
     private const string Form = "application/x-www-form-urlencoded";
-    private static readonly SoftwareSigningKey AttackerKey = new(TestKeys.Seed(90));
+    private static readonly byte[] AttackerSeed = TestKeys.Seed(90);
+    private static readonly SoftwareSigningKey AttackerKey = new(AttackerSeed);
 
     private static string LastPart(string url) => url.Split('/')[^1];
 
@@ -90,18 +91,19 @@ public class AttackTests
     public async Task Making_your_own_issuer_does_not_work()
     {
         using var net = new Net(encrypt: false);
-        async Task<ProofFailure> TryAsync(CertifiedKey issuer)
+        async Task<ProofFailure> TryAsync(byte[] signingKey, byte[] certificate)
         {
-            var device = new SoftwareSigningKey(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
-            var credential = await IssuerSigned.CreateAsync(issuer, MdocClaim.AgeOver18, device.PublicKey, ValidityPeriod.For(net.Clock.Now, 2));
-            return (await FinishAsync(net.Site, await AnswerAsync(net, net.Site, await OpenAsync(net.Site, await net.AskAsync()), credential, device))).Failure;
+            // By hand, because the library does not sign with a key that is not the certificate's.
+            var credential = new CredentialBuilder { Seed = signingKey };
+            credential.UnprotectedHeaders.Set(33, Cbor.Bytes(certificate));
+            return (await FinishAsync(net.Site, await AnswerAsync(net, net.Site, await OpenAsync(net.Site, await net.AskAsync()), credential.Build(), TestKeys.Device))).Failure;
         }
 
-        Assert.Equal(ProofFailure.None, await TryAsync(TestKeys.CertifiedIssuer)); // The method works for the real issuer.
+        Assert.Equal(ProofFailure.None, await TryAsync(TestKeys.IssuerSeed, TestKeys.IssuerCertificate)); // The method works for the real issuer.
         var own = await Certificates.CreateIssuerAsync(AttackerKey, "Test issuer", MdocClaim.AgeOver18.DocType, TestKeys.NotBefore, TestKeys.NotAfter);
-        Assert.Equal(ProofFailure.UntrustedIssuer, await TryAsync(new CertifiedKey(AttackerKey, own)));
+        Assert.Equal(ProofFailure.UntrustedIssuer, await TryAsync(AttackerSeed, own));
         // The real issuer's certificate, with the attacker's signature.
-        Assert.Equal(ProofFailure.InvalidProof, await TryAsync(new CertifiedKey(AttackerKey, TestKeys.IssuerCertificate)));
+        Assert.Equal(ProofFailure.InvalidProof, await TryAsync(AttackerSeed, TestKeys.IssuerCertificate));
     }
 
     [Fact]

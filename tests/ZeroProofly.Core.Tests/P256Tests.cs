@@ -35,6 +35,42 @@ public class WrongSignatureTests
         await Assert.ThrowsAsync<SigningKeyException>(() => Jose.SignedJwt.CreateAsync(key, "test+jwt", [], []));
     }
 
+    /// <summary>A client library may use one array for every answer. Another call can then change this one while it is checked.</summary>
+    [Fact]
+    public async Task Is_never_handed_out_when_the_key_reuses_its_array()
+    {
+        var shared = new byte[64];
+        var key = new WrongKey(signature => { signature.CopyTo(shared, 0); return shared; });
+        var isDone = false;
+        var others = Task.Run(() =>
+        {
+            while (!Volatile.Read(ref isDone)) shared[40] ^= 1;
+        });
+        try
+        {
+            for (var i = 0; i < 300; i++)
+            {
+                try
+                {
+                    var jwt = await Jose.SignedJwt.CreateAsync(key, "test+jwt", [], []);
+                    Assert.True(Jose.SignedJwt.Parse(jwt, "test+jwt", 1000).Verify(Issuer.PublicKey));
+                }
+                catch (SigningKeyException) { } // Noticed.
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref isDone, true);
+        }
+        await others;
+    }
+
+    /// <summary>A key service may move to its next key at any moment. The certificate was chosen a little earlier.</summary>
+    [Fact]
+    public async Task Of_another_key_than_the_certificates_is_never_handed_out() =>
+        await Assert.ThrowsAsync<SigningKeyException>(() =>
+            Mdoc.CoseSign1.CreateAsync(Site, [1], detached: false, IssuerCertificate, default));
+
     /// <summary>Clears what it was given, or becomes another key, before it signs.</summary>
     private sealed class ShiftyKey(bool clears) : ISigningKey
     {

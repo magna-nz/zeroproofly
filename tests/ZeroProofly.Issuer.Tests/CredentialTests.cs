@@ -501,12 +501,14 @@ public class SigningKeyTests
         }
     }
 
-    [Fact]
-    public async Task If_one_signature_fails_nothing_is_issued_and_everything_can_be_tried_again()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task If_one_signature_fails_or_is_wrong_nothing_is_issued_and_everything_can_be_tried_again(bool isWrong)
     {
         var wallet = await Wallet.ReadyAsync(_world);
         var good = _world.Keys;
-        _world.Keys = Only(new FailingKey(World.IssuerKey, failAt: 3), World.Certificate);
+        _world.Keys = Only(new FailingKey(World.IssuerKey, failAt: 3, isWrong), World.Certificate);
         for (var i = 0; i < 15; i++) (await wallet.SendCredentialAsync(await wallet.BodyAsync(5))).AssertError("temporarily_unavailable", 503);
         _world.Keys = good;
         (await wallet.SendCredentialAsync()).AssertOk(); // More failures than batches a day, so failures did not count.
@@ -514,11 +516,12 @@ public class SigningKeyTests
 
     private static KeySet Only(ISigningKey key, byte[] certificate) => new([new CertifiedKey(key, certificate)], []);
 
-    private sealed class FailingKey(ISigningKey inner, int failAt) : ISigningKey
+    private sealed class FailingKey(ISigningKey inner, int failAt, bool isWrong) : ISigningKey
     {
         private int _calls;
         public byte[] PublicKey => inner.PublicKey;
         public Task<byte[]> SignAsync(byte[] message, CancellationToken ct = default) =>
-            Interlocked.Increment(ref _calls) % failAt == 0 ? throw new HttpRequestException() : inner.SignAsync(message, ct);
+            Interlocked.Increment(ref _calls) % failAt != 0 ? inner.SignAsync(message, ct)
+                : isWrong ? Task.FromResult(new byte[64]) : throw new HttpRequestException();
     }
 }

@@ -49,7 +49,7 @@ public sealed class SignedJwt
         header["alg"] = P256.JoseName;
 
         var signedText = $"{EncodeJson(header)}.{EncodeJson(claims)}";
-        var signature = await key.SignCheckedAsync(Encoding.ASCII.GetBytes(signedText), ct).ConfigureAwait(false);
+        var signature = await key.SignCheckedAsync(Encoding.ASCII.GetBytes(signedText), null, ct).ConfigureAwait(false);
         return $"{signedText}.{Base64Url.Encode(signature)}";
     }
 

@@ -21,6 +21,11 @@ public sealed record OpenIdVerifierOptions
     /// <summary>30 seconds to 15 minutes.</summary>
     public TimeSpan RequestLifetime { get; init; } = TimeSpan.FromMinutes(2);
     public bool EncryptAnswers { get; init; } = true;
+    /// <summary>
+    /// The site's address as browsers write it, such as <c>https://shop.example</c>. Needed only for the browser's Digital Credentials API. It is what stops
+    /// another site from using our visitors' proofs, so never take it from a request.
+    /// </summary>
+    public string? Origin { get; init; }
 }
 
 /// <summary>A fact that was proved, and who stated it.</summary>
@@ -53,3 +58,6 @@ public sealed record ProofResult(ProofFailure Failure, IReadOnlyList<ProvedFact>
 
 /// <param name="Link">Show it as a button on the same device, or as a QR code for another one.</param>
 public sealed record ProofRequest(string Link);
+
+/// <param name="Json">Holds no secret of the site. A script on your page gives it to the browser: <c>navigator.credentials.get({ digital: JSON.parse(json) })</c>.</param>
+public sealed record BrowserProofRequest(string Json);

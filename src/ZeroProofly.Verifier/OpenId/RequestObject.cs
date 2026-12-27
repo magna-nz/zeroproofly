@@ -17,6 +17,22 @@ internal static class RequestObject
     /// <param name="systemIds">The zero-knowledge proof systems to accept.</param>
     public static JsonObject Create(SavedRequest request, string state, JsonObject? encryptionKey, DateTimeOffset issuedAt, DateTimeOffset expiresAt, IReadOnlyList<string> systemIds)
     {
+        var claims = Create(request.ClientId, request.Nonce, request.Policy, encryptionKey, "direct_post", issuedAt, expiresAt, systemIds);
+        claims["response_uri"] = request.ResponseUri;
+        claims["state"] = state;
+        return claims;
+    }
+
+    /// <summary>For <c>openid4vp-v1-signed</c>. A wallet must refuse it on any page but this origin's.</summary>
+    public static JsonObject CreateForBrowser(string origin, string clientId, string nonce, ProofPolicy policy, JsonObject? encryptionKey, DateTimeOffset issuedAt, DateTimeOffset expiresAt, IReadOnlyList<string> systemIds)
+    {
+        var claims = Create(clientId, nonce, policy, encryptionKey, "dc_api", issuedAt, expiresAt, systemIds);
+        claims["expected_origins"] = new JsonArray(origin);
+        return claims;
+    }
+
+    private static JsonObject Create(string clientId, string nonce, ProofPolicy policy, JsonObject? encryptionKey, string responseMode, DateTimeOffset issuedAt, DateTimeOffset expiresAt, IReadOnlyList<string> systemIds)
+    {
         var metadata = new JsonObject();
         if (encryptionKey is not null)
         {
@@ -28,16 +44,14 @@ internal static class RequestObject
 
         return new JsonObject
         {
-            ["client_id"] = request.ClientId,
+            ["client_id"] = clientId,
             ["response_type"] = "vp_token",
-            ["response_mode"] = encryptionKey is null ? "direct_post" : "direct_post.jwt",
-            ["response_uri"] = request.ResponseUri,
+            ["response_mode"] = encryptionKey is null ? responseMode : $"{responseMode}.jwt",
             ["aud"] = "https://self-issued.me/v2",
-            ["nonce"] = request.Nonce,
-            ["state"] = state,
+            ["nonce"] = nonce,
             ["iat"] = issuedAt.ToUnixTimeSeconds(),
             ["exp"] = expiresAt.ToUnixTimeSeconds(),
-            ["dcql_query"] = CreateQuery(request.Policy, systemIds),
+            ["dcql_query"] = CreateQuery(policy, systemIds),
             ["client_metadata"] = metadata,
         };
     }

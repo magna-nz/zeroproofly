@@ -6,12 +6,13 @@ using ZeroProofly.Core;
 using ZeroProofly.Core.Crypto;
 using ZeroProofly.Core.Jose;
 using ZeroProofly.Core.Keys;
+using ZeroProofly.Core.Mdoc;
 using ZeroProofly.Core.Trust;
 
 namespace ZeroProofly.Verifier.OpenId;
 
 /// <summary>
-/// Asks wallets for proofs over OpenID4VP 1.0 and checks them. Safe to share between requests. It never contacts an issuer.
+/// Asks wallets for proofs over OpenID4VP 1.0, or through the browser's Digital Credentials API, and checks them. Safe to share between requests. It never contacts an issuer.
 /// Send every reply as it is, with <c>Cache-Control: no-store</c>.
 /// </summary>
 public sealed class OpenIdVerifier
@@ -22,6 +23,7 @@ public sealed class OpenIdVerifier
     private const int MaxEntriesPerSession = 30;
     private const int MaxReplaceAttempts = 10;
     private const string ClientIdPrefix = "x509_san_dns:";
+    private const string BrowserProtocol = "openid4vp-v1-signed";
     // A 360 KB proof grows by a third in base64, and again when it is encrypted.
     private const int MaxBytesPerFact = 768 * 1024;
     private const int MaxFacts = ProofPolicy.MaxFacts;
@@ -44,6 +46,7 @@ public sealed class OpenIdVerifier
 
     /// <summary>Only tests change this, because encryption cannot be broken from outside.</summary>
     internal Action CheckEncryption { get; init; } = AnswerEncryption.CheckWorks;
+    internal Action CheckIsoEncryption { get; init; } = IsoEncryption.CheckWorks;
 
     /// <exception cref="ArgumentException">An option is not allowed.</exception>
     public OpenIdVerifier(OpenIdVerifierOptions options, IKeyRing siteKeys, ITrustSource trust, ITransactionStore store, TimeProvider? clock = null)
@@ -70,8 +73,7 @@ public sealed class OpenIdVerifier
         ArgumentNullException.ThrowIfNull(policy);
         if (!Enum.IsDefined(flow)) throw new ArgumentOutOfRangeException(nameof(flow));
 
-        var issuedAt = DateTimeOffset.FromUnixTimeSeconds(_clock.GetUtcNow().ToUnixTimeSeconds());
-        var expiresAt = issuedAt + _options.RequestLifetime;
+        var (issuedAt, expiresAt) = NewLifetime();
         var signer = FindSigner(await _siteKeys.GetAsync(ct).ConfigureAwait(false), expiresAt);
 
         // Separate values, so that knowing one does not give away another.
@@ -80,9 +82,7 @@ public sealed class OpenIdVerifier
         var encryption = _options.EncryptAnswers ? AnswerEncryption.CreateKey() : null;
         var saved = new SavedRequest(id, policy, flow, Convert.ToHexString(Key("state", state)), Convert.ToHexString(requestKey),
             ClientIdPrefix + _options.Host, nonce, $"{_options.ResponseUriBase}/{answerId}", encryption is null ? null : ToSaved(encryption));
-        var header = new JsonObject { ["x5c"] = new JsonArray(Convert.ToBase64String(signer.CertificateDer)) };
-        var claims = RequestObject.Create(saved, state, encryption?.PublicJwk, issuedAt, expiresAt, _proofs.SystemIds);
-        var jwt = await SignedJwt.CreateAsync(signer.Key, RequestObject.Type, header, claims, signer.CertificateDer, ct).ConfigureAwait(false);
+        var jwt = await SignAsync(signer, RequestObject.Create(saved, state, encryption?.PublicJwk, issuedAt, expiresAt, _proofs.SystemIds), ct).ConfigureAwait(false);
 
         var owner = Key("owner", sessionId);
         await ReplaceSessionAsync(owner, sessionId, new SavedSession(id, policy, flow), expiresAt + MaxCheckTime + ResultLifetime, ct).ConfigureAwait(false);
@@ -90,6 +90,52 @@ public sealed class OpenIdVerifier
         await _store.TryAddAsync(owner, requestKey, Encoding.ASCII.GetBytes(jwt), expiresAt, MaxEntriesPerSession, ct).ConfigureAwait(false);
 
         return new ProofRequest($"openid4vp://?client_id={Uri.EscapeDataString(saved.ClientId)}&request_uri={Uri.EscapeDataString($"{_options.RequestUriBase}/{requestId}")}");
+    }
+
+    /// <summary>
+    /// Starts a proof through the browser's Digital Credentials API, for one browser session. It replaces the session's earlier request of any kind.
+    /// Give the answer to <see cref="ReceiveBrowserAnswerAsync"/>. See section 13.
+    /// </summary>
+    /// <param name="sessionId">As for <see cref="CreateRequestAsync"/>.</param>
+    /// <exception cref="InvalidOperationException"><see cref="OpenIdVerifierOptions.Origin"/> is not set, or the site has no usable certificate.</exception>
+    /// <exception cref="SigningKeyException">The site's signing key cannot be used now. The message is for your logs, not for visitors.</exception>
+    public async Task<BrowserProofRequest> CreateBrowserRequestAsync(string sessionId, ProofPolicy policy, CancellationToken ct = default)
+    {
+        RequireSessionId(sessionId);
+        ArgumentNullException.ThrowIfNull(policy);
+        var origin = _options.Origin ?? throw new InvalidOperationException("Set Origin in OpenIdVerifierOptions to use the browser's API.");
+
+        var (issuedAt, expiresAt) = NewLifetime();
+        var signer = FindSigner(await _siteKeys.GetAsync(ct).ConfigureAwait(false), expiresAt);
+        var requests = new JsonArray();
+        var protocols = new Dictionary<string, SavedProtocol>();
+        // First, because the EU's app reads only the first. It has no way to say "one of these", so it is only for policies with one option.
+        if (policy.Groups is [var claims])
+        {
+            var privateKey = P256.GeneratePrivateKey();
+            var info = IsoEncryption.CreateInfo(RandomNumberGenerator.GetBytes(SecretSize), P256.GetPublicKey(privateKey));
+            Offer(IsoEncryption.Protocol, new JsonObject { ["deviceRequest"] = Base64Url.Encode(IsoRequest.Create(claims, _proofs.SystemIds)), ["encryptionInfo"] = info },
+                new SavedProtocol(null, privateKey, SessionTranscript.ForIsoBrowserApi(origin, info)));
+        }
+
+        var (id, nonce) = (NewSecret(), NewSecret());
+        var encryption = _options.EncryptAnswers ? AnswerEncryption.CreateKey() : null;
+        var key = encryption is null ? null : ToSaved(encryption);
+        var request = RequestObject.CreateForBrowser(origin, ClientIdPrefix + _options.Host, nonce, policy, encryption?.PublicJwk, issuedAt, expiresAt, _proofs.SystemIds);
+        Offer(BrowserProtocol, new JsonObject { ["request"] = await SignAsync(signer, request, ct).ConfigureAwait(false) },
+            new SavedProtocol(key?.Id, key?.PrivateKey, SessionTranscript.ForBrowserApi(origin, nonce, key?.Thumbprint)));
+
+        var owner = Key("owner", sessionId);
+        // Finished in the same way as a proof on the same device, with a code.
+        await ReplaceSessionAsync(owner, sessionId, new SavedSession(id, policy, ProofFlow.SameDevice), expiresAt + MaxCheckTime + ResultLifetime, ct).ConfigureAwait(false);
+        await _store.TryAddAsync(owner, Key("browser", id), new SavedBrowserRequest(id, policy, protocols).ToBytes(), expiresAt, MaxEntriesPerSession, ct).ConfigureAwait(false);
+        return new BrowserProofRequest(new JsonObject { ["requests"] = requests }.ToJsonString());
+
+        void Offer(string protocol, JsonObject data, SavedProtocol saved)
+        {
+            requests.Add((JsonNode)new JsonObject { ["protocol"] = protocol, ["data"] = data });
+            protocols.Add(protocol, saved);
+        }
     }
 
     /// <summary>For health checks. Throws if a proof could not be asked for now, or its answer not read. Does not try <see cref="OpenIdVerifierOptions.Proofs"/>, because that takes a real proof.</summary>
@@ -109,6 +155,7 @@ public sealed class OpenIdVerifier
         await _trial.CheckAsync(signer.Key, ct).ConfigureAwait(false);
         // If this machine cannot decrypt, every answer looks like a bad one from the wallet, and nothing else would say why.
         if (_options.EncryptAnswers) CheckEncryption();
+        if (_options.Origin is not null) CheckIsoEncryption();
         if (await _trust.GetAsync(ct).ConfigureAwait(false) is not { Issuers: not null }) throw new TrustUnavailableException("The trust source gave nothing.");
         await _store.GetAsync(Key("ready", NewSecret()), ct).ConfigureAwait(false);
     }
@@ -169,12 +216,12 @@ public sealed class OpenIdVerifier
             if (await _store.TakeAsync(answerKey, ct).ConfigureAwait(false) is null) return Error(400, "invalid_request");
             await _store.TakeAsync(Convert.FromHexString(request.RequestKey), ct).ConfigureAwait(false);
 
+            var isSameDevice = request.Flow == ProofFlow.SameDevice;
             var result = answer.IsError
-                ? new ProofResult(ProofFailure.Declined, [], request.Flow == ProofFlow.SameDevice)
-                : await _checker.CheckAsync(request, answer.VpToken, ct).ConfigureAwait(false);
-            var responseCode = request.Flow == ProofFlow.SameDevice ? NewSecret() : null;
-            await _store.TryAddAsync(Key("result-owner", request.Id), ResultKey(request.Id, responseCode), SavedResult.ToBytes(result),
-                _clock.GetUtcNow() + ResultLifetime, ct: ct).ConfigureAwait(false);
+                ? new ProofResult(ProofFailure.Declined, [], isSameDevice)
+                : await _checker.CheckTokenAsync(request.Policy, request.SessionTranscript(), answer.VpToken, isSameDevice, ct).ConfigureAwait(false);
+            var responseCode = isSameDevice ? NewSecret() : null;
+            await SaveResultAsync(request.Id, responseCode, result, ct).ConfigureAwait(false);
 
             // The same for a good and a bad proof, so that a wallet cannot try out what is accepted.
             var reply = new JsonObject();
@@ -187,12 +234,55 @@ public sealed class OpenIdVerifier
         }
     }
 
+    /// <summary>For use before the body is read, as for <see cref="RefuseUnknownAnswerAsync"/>.</summary>
+    internal async Task<ProtocolReply?> RefuseUnknownBrowserAnswerAsync(string sessionId, CancellationToken ct = default)
+    {
+        try
+        {
+            return await FindBrowserRequestAsync(sessionId, ct).ConfigureAwait(false) is null ? Error(400, "invalid_request") : null;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return Error(503, "temporarily_unavailable");
+        }
+    }
+
+    /// <summary>
+    /// For the answer that the browser gave to your page, posted as <c>{"protocol":"...","data":{...}}</c>. The reply holds <c>response_code</c>, for
+    /// <see cref="CompleteAsync"/>. Accept it only from a page on your own origin. Do not read more than 1.5 MiB of the body, or wait long for it.
+    /// </summary>
+    /// <param name="sessionId">The session that the request was made for.</param>
+    /// <param name="contentType">The header as sent.</param>
+    public async Task<ProtocolReply> ReceiveBrowserAnswerAsync(string sessionId, string? contentType, ReadOnlyMemory<byte> body, CancellationToken ct = default)
+    {
+        RequireSessionId(sessionId);
+        try
+        {
+            if (!HttpText.IsType(contentType, HttpText.Json) || body.Length > MaxBodyBytes) return Error(400, "invalid_request");
+            if (await FindBrowserRequestAsync(sessionId, ct).ConfigureAwait(false) is not { } bytes) return Error(400, "invalid_request");
+            var request = SavedBrowserRequest.Read(bytes);
+            if (ReadBrowserAnswer(request, body.Span) is not { } check) return Error(400, "invalid_request");
+
+            // As for a wallet's answer: only one gets past this line, and it is used up whatever it proves.
+            ct.ThrowIfCancellationRequested();
+            ct = CancellationToken.None;
+            if (await _store.TakeAsync(Key("browser", request.Id), ct).ConfigureAwait(false) is null) return Error(400, "invalid_request");
+            var responseCode = NewSecret();
+            await SaveResultAsync(request.Id, responseCode, await check().ConfigureAwait(false), ct).ConfigureAwait(false);
+            return new ProtocolReply(200, HttpText.Json, new JsonObject { ["response_code"] = responseCode }.ToJsonString());
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return Error(503, "temporarily_unavailable");
+        }
+    }
+
     /// <summary>
     /// The result, once. <see cref="ProofFailure.NotAnswered"/> also covers a wrong session, policy or code, an expired request, and a result
     /// already read. Those leave an unread result in place.
     /// </summary>
     /// <param name="required">What this page needs. It must equal the policy the request was made with.</param>
-    /// <param name="responseCode">Required for a same-device proof. Null for one from another device.</param>
+    /// <param name="responseCode">Required for a proof on the same device or through the browser's API. Null for one from a QR code.</param>
     public async Task<ProofResult> CompleteAsync(string sessionId, ProofPolicy required, string? responseCode, CancellationToken ct = default)
     {
         RequireSessionId(sessionId);
@@ -212,7 +302,7 @@ public sealed class OpenIdVerifier
     /// <summary>Null if the form is malformed, cannot be decrypted or has the wrong state. None of that uses up the request.</summary>
     private Answer? ReadAnswer(SavedRequest request, ReadOnlySpan<byte> body)
     {
-        var maxBytes = MaxAnswerSize(request);
+        var maxBytes = MaxAnswerSize(request.Policy);
         try
         {
             var form = HttpText.ParseForm(body, maxBytes);
@@ -220,10 +310,7 @@ public sealed class OpenIdVerifier
             {
                 if (request.Key is null || form.ContainsKey("vp_token") || form.ContainsKey("error")) return null;
                 var content = StrictJson.ParseObject(AnswerEncryption.Decrypt(request.Key.PrivateKey, request.Key.Id, encrypted, maxBytes), maxBytes);
-                if (!IsState(request, StrictJson.Text(content, "state"))) return null;
-                var hasError = content.TryGetProperty("error", out _);
-                var hasToken = content.TryGetProperty("vp_token", out var token);
-                return hasError == hasToken ? null : new Answer(hasError, hasToken ? token : null);
+                return IsState(request, StrictJson.Text(content, "state")) ? ReadContent(content) : null;
             }
 
             if (!IsState(request, form.GetValueOrDefault("state"))) return null;
@@ -238,7 +325,66 @@ public sealed class OpenIdVerifier
         }
     }
 
-    private static int MaxAnswerSize(SavedRequest request) => request.Policy.Groups.Max(g => g.Count) * MaxBytesPerFact;
+    /// <summary>Null unless it has either a token or an error.</summary>
+    private static Answer? ReadContent(JsonElement content)
+    {
+        var hasError = content.TryGetProperty("error", out _);
+        var hasToken = content.TryGetProperty("vp_token", out var token);
+        return hasError == hasToken ? null : new Answer(hasError, hasToken ? token : null);
+    }
+
+    /// <summary>What checks the answer. Null if it is malformed, cannot be decrypted or is for a protocol that was not offered. None of that uses up the request.</summary>
+    private Func<Task<ProofResult>>? ReadBrowserAnswer(SavedBrowserRequest request, ReadOnlySpan<byte> body)
+    {
+        var maxBytes = MaxAnswerSize(request.Policy);
+        try
+        {
+            var json = StrictJson.ParseObject(body, maxBytes);
+            if (StrictJson.Text(json, "protocol") is not { } protocol || !request.Protocols.TryGetValue(protocol, out var saved)) return null;
+            if (!json.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object) return null;
+            var encrypted = StrictJson.Text(data, "response");
+
+            if (protocol == IsoEncryption.Protocol)
+            {
+                if (encrypted is null) return null;
+                var response = IsoEncryption.Decrypt(saved.PrivateKey!, saved.Transcript, encrypted, maxBytes);
+                return () => _checker.CheckIsoAsync(request.Policy, saved.Transcript, response, relayProtected: true, CancellationToken.None);
+            }
+
+            if (encrypted is not null)
+            {
+                if (saved.PrivateKey is null || data.TryGetProperty("vp_token", out _) || data.TryGetProperty("error", out _)) return null;
+                data = StrictJson.ParseObject(AnswerEncryption.Decrypt(saved.PrivateKey, saved.KeyId!, encrypted, maxBytes), maxBytes);
+            }
+            if (ReadContent(data) is not { } answer) return null;
+            if (answer.IsError) return () => Task.FromResult(new ProofResult(ProofFailure.Declined, [], RelayProtected: true));
+            if (encrypted is null && saved.PrivateKey is not null) return null;
+            return () => _checker.CheckTokenAsync(request.Policy, saved.Transcript, answer.VpToken, relayProtected: true, CancellationToken.None);
+        }
+        catch (Exception e) when (e is MalformedJoseException or MalformedMdocException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The session's current request, if it was made for the browser's API and is not answered yet.</summary>
+    private async Task<byte[]?> FindBrowserRequestAsync(string sessionId, CancellationToken ct) =>
+        await _store.GetAsync(Key("session", sessionId), ct).ConfigureAwait(false) is { } session
+            ? await _store.GetAsync(Key("browser", SavedSession.Read(session).RequestId), ct).ConfigureAwait(false) : null;
+
+    private Task SaveResultAsync(string requestId, string? responseCode, ProofResult result, CancellationToken ct) =>
+        _store.TryAddAsync(Key("result-owner", requestId), ResultKey(requestId, responseCode), SavedResult.ToBytes(result), _clock.GetUtcNow() + ResultLifetime, ct: ct);
+
+    private (DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt) NewLifetime()
+    {
+        var issuedAt = DateTimeOffset.FromUnixTimeSeconds(_clock.GetUtcNow().ToUnixTimeSeconds());
+        return (issuedAt, issuedAt + _options.RequestLifetime);
+    }
+
+    private static Task<string> SignAsync(CertifiedKey signer, JsonObject claims, CancellationToken ct) => SignedJwt.CreateAsync(
+        signer.Key, RequestObject.Type, new JsonObject { ["x5c"] = new JsonArray(Convert.ToBase64String(signer.CertificateDer)) }, claims, signer.CertificateDer, ct);
+
+    private static int MaxAnswerSize(ProofPolicy policy) => policy.Groups.Max(g => g.Count) * MaxBytesPerFact;
 
     /// <summary>Null if it is not a JSON object, which the checks report as malformed.</summary>
     private static JsonElement? ParseToken(string text, int maxBytes)
@@ -304,6 +450,9 @@ public sealed class OpenIdVerifier
             throw new ArgumentException("RequestUriBase must be an HTTPS address with no query, fragment or final slash.", nameof(options));
         if (systemIds.Count == 0) throw new ArgumentException("Proofs has no proof systems.", nameof(options));
         foreach (var systemId in systemIds) RequestObject.Describe(systemId);
+        // Browsers write an origin in one way only, and a wallet compares it as text.
+        if (options.Origin is { } origin && (!TrustList.IsIssuerId(origin) || new Uri(origin).Host != options.Host))
+            throw new ArgumentException("Origin must be like https://shop.example, on Host, in lower case, with no path, final slash or default port.", nameof(options));
         if (!IsHttps(options.ReturnUri, out _)) throw new ArgumentException("ReturnUri must be an HTTPS address with no fragment.", nameof(options));
         if (options.RequestLifetime < TimeSpan.FromSeconds(30) || options.RequestLifetime > TimeSpan.FromMinutes(15))
             throw new ArgumentException("RequestLifetime is 30 seconds to 15 minutes.", nameof(options));

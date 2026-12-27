@@ -97,13 +97,15 @@ mkdir "$work/Real"
 cat > "$work/Real/Real.csproj" <<XML
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
-  <ItemGroup><PackageReference Include="ZeroProofly.Longfellow" Version="$version" /></ItemGroup>
+  <ItemGroup><PackageReference Include="ZeroProofly.Longfellow" Version="$version" /><PackageReference Include="ZeroProofly.EuAge" Version="$version" /></ItemGroup>
 </Project>
 XML
 cat > "$work/Real/Program.cs" <<'CS'
 using System.Runtime.InteropServices;
+using ZeroProofly.EuAge;
 using ZeroProofly.Longfellow;
 
+Console.WriteLine($"Reads the EU list at {EuAgeList.Live.Address}, signed by one of {EuAgeList.Live.Signers.Count} certificates");
 var canCheckProofs = OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64;
 try
 {

@@ -44,7 +44,11 @@ public class WrongSignatureTests
         var isDone = false;
         var others = Task.Run(() =>
         {
-            while (!Volatile.Read(ref isDone)) shared[40] ^= 1;
+            while (!Volatile.Read(ref isDone))
+            {
+                shared[40] ^= 1;
+                Thread.SpinWait(1000); // Without a pause, nearly every signature is already wrong when it is checked.
+            }
         });
         try
         {

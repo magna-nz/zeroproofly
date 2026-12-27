@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Lets a ZeroProofly site accept zero-knowledge proofs of age from issuers on the EU's age verification trusted list. Reads and checks the Commission's signed list, and the issuers' revocation lists, in the background.</Description>
+    <PackageTags>$(PackageTags);aspnetcore;eu;trusted-list</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Also gives System.Security.Cryptography.Xml, which is then updated with .NET itself. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../ZeroProofly.Verifier.AspNetCore/ZeroProofly.Verifier.AspNetCore.csproj" />
+    <!-- The Commission's signing certificates, as published in the Official Journal, C/2026/1944, and the one that signs the test list. -->
+    <EmbeddedResource Include="Signers/*.der" LogicalName="Signers/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

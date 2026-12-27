@@ -1,0 +1,176 @@
+using System.Net;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using ZeroProofly.Core;
+using ZeroProofly.Core.Keys;
+using ZeroProofly.Core.Tests.Support;
+using ZeroProofly.Core.Trust;
+using ZeroProofly.EuAge.Tests.Support;
+using ZeroProofly.Testing;
+using ZeroProofly.Verifier.AspNetCore;
+using ZeroProofly.Verifier.OpenId;
+
+namespace ZeroProofly.EuAge.Tests;
+
+/// <summary><c>TrustEuAgeList</c> in an app, beside the site's own issuers. The list comes from a pretend web.</summary>
+public class HostingTests
+{
+    private static readonly NewKey Bank = NewKey.ForIssuerAsync("Bank", MdocClaim.AgeOver18.DocType).Result, Shop = NewKey.ForSiteAsync("shop.example").Result;
+
+    private sealed class Logs : ILoggerProvider
+    {
+        public List<string> Lines { get; } = [];
+        public ILogger CreateLogger(string categoryName) => new Logger(this);
+        public void Dispose() { }
+
+        private sealed class Logger(Logs logs) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                lock (logs.Lines) logs.Lines.Add($"{logLevel}: {formatter(state, exception)}");
+            }
+        }
+    }
+
+    /// <summary>A store that also keeps the list's history, as RedisTransactionStore does.</summary>
+    private sealed class StoreWithHistory(ITransactionStore store, MemoryHistory history) : ITransactionStore, ITrustListHistory
+    {
+        public Task<bool> TryAddAsync(byte[] owner, byte[] key, byte[] value, DateTimeOffset expiresAt, int ownerLimit = 5, CancellationToken ct = default) =>
+            store.TryAddAsync(owner, key, value, expiresAt, ownerLimit, ct);
+        public Task RemoveOwnerAsync(byte[] owner, CancellationToken ct = default) => store.RemoveOwnerAsync(owner, ct);
+        public Task<byte[]?> GetAsync(byte[] key, CancellationToken ct = default) => store.GetAsync(key, ct);
+        public Task<byte[]?> TakeAsync(byte[] key, CancellationToken ct = default) => store.TakeAsync(key, ct);
+        public Task<bool> TryMarkUsedAsync(byte[] key, DateTimeOffset expiresAt, CancellationToken ct = default) => store.TryMarkUsedAsync(key, expiresAt, ct);
+        public Task<SeenTrustList> KeepNewestAsync(string listId, SeenTrustList seen, CancellationToken ct = default) => history.KeepNewestAsync(listId, seen, ct);
+    }
+
+    private static (WebApplication App, Logs Logs, FakeWeb Web) Build(Action<SiteSetup> site, bool ownIssuer = true, HttpStatusCode status = HttpStatusCode.OK, ITransactionStore? store = null)
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+        var logs = new Logs();
+        builder.Logging.ClearProviders().AddProvider(logs);
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ZeroProofly:Site:Key"] = Shop.Key, ["ZeroProofly:Site:Certificate"] = Shop.Certificate,
+            ["ZeroProofly:Site:Issuers:Bank"] = new IssuerDescription("https://id.example", 2, [Convert.FromBase64String(Bank.Certificate)]).ToText(),
+        });
+        builder.Services.AddSingleton(store ?? new InMemoryTransactionStore());
+        builder.Services.AddSingleton<TimeProvider>(new Clock(Lists.ReadAt));
+        var web = new FakeWeb();
+        web.Serve(EuAgeList.Test.Address.AbsoluteUri, Lists.Test, status);
+        builder.Services.AddHttpClient(EuAgeSetup.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => web);
+        builder.Services.AddZeroProoflyVerifier("https://shop.example", setup =>
+        {
+            if (ownIssuer) setup.Trust("Bank", MdocClaim.AgeOver18);
+            setup.Proofs = _ => new PretendProofs();
+            site(setup);
+        });
+        return (builder.Build(), logs, web);
+    }
+
+    /// <summary>The list is read in the background, so a test waits for it.</summary>
+    private static async Task<TrustSnapshot> LoadedAsync(ITrustSource trust)
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            try
+            {
+                var snapshot = await trust.GetAsync(TestContext.Current.CancellationToken);
+                if (snapshot.AuthorityIssuers.Count > 0) return snapshot;
+            }
+            catch (TrustUnavailableException)
+            {
+                // Not read yet.
+            }
+            await Task.Delay(25, TestContext.Current.CancellationToken);
+        }
+        throw new TimeoutException("The list was not read.");
+    }
+
+    [Fact]
+    public async Task The_eus_issuers_are_trusted_beside_the_sites_own_with_its_store_and_log()
+    {
+        var (app, logs, web) = Build(site => site.TrustEuAgeList(EuAgeList.Test, only: ["IS", "DK"], ages: [18, 21], refuseUnknownRevocation: true, blockAboveLimit: true));
+        await using var _ = app;
+        Assert.NotNull(app.Services.GetRequiredService<OpenIdVerifier>());
+        var snapshot = await LoadedAsync(app.Services.GetRequiredService<CombinedTrust>());
+
+        Assert.Equal("https://id.example", Assert.Single(snapshot.Issuers).Issuer.IssuerId);
+        Assert.Equal(4, snapshot.AuthorityIssuers.Count);
+        Assert.Contains(snapshot.AuthorityIssuers, i => i.IssuerId == "eu-av:IS:edacf96827f6dfc2");
+        Assert.All(snapshot.AuthorityIssuers, i => Assert.Equal(2, i.AllowedClaims.Count));
+        var checks = snapshot.AuthorityChecks!;
+        Assert.Same(app.Services.GetRequiredService<ITransactionStore>(), checks.Store);
+        Assert.IsType<CrlRevocationCheck>(checks.Revocation);
+        Assert.Equal((true, true), (checks.RefuseUnknownRevocation, checks.BlockAboveLimit));
+        checks.Warn("A test warning.");
+        Assert.Contains("Warning: A test warning.", logs.Lines);
+        Assert.Contains(EuAgeList.Test.Address.AbsoluteUri, web.Asked);
+    }
+
+    [Fact]
+    public async Task By_default_it_follows_the_eus_defaults_and_warns_about_a_missing_history()
+    {
+        var (app, logs, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test), ownIssuer: false);
+        await using var _ = app;
+        var snapshot = await LoadedAsync(app.Services.GetRequiredService<CombinedTrust>());
+        Assert.Empty(snapshot.Issuers);
+        Assert.Equal(11, snapshot.AuthorityIssuers.Count);
+        Assert.All(snapshot.AuthorityIssuers, i => Assert.Equal(MdocClaim.AgeOver18, Assert.Single(i.AllowedClaims)));
+        Assert.Equal((false, false), (snapshot.AuthorityChecks!.RefuseUnknownRevocation, snapshot.AuthorityChecks.BlockAboveLimit));
+        Assert.Contains(logs.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains("no history"));
+    }
+
+    [Fact]
+    public async Task A_store_that_keeps_history_keeps_the_lists_sequence()
+    {
+        var history = new MemoryHistory();
+        var (app, logs, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test), store: new StoreWithHistory(new InMemoryTransactionStore(), history));
+        await using var _ = app;
+        await LoadedAsync(app.Services.GetRequiredService<CombinedTrust>());
+        Assert.Equal(19, Assert.Single(history.Saved).Value.Sequence);
+        Assert.DoesNotContain(logs.Lines, l => l.Contains("no history"));
+    }
+
+    [Fact]
+    public async Task Without_the_list_the_sites_own_issuers_still_work_and_without_them_nothing_is_trusted()
+    {
+        var (app, _, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test), status: HttpStatusCode.InternalServerError);
+        await using (app)
+        {
+            var snapshot = await app.Services.GetRequiredService<CombinedTrust>().GetAsync(TestContext.Current.CancellationToken);
+            Assert.Single(snapshot.Issuers);
+            Assert.Empty(snapshot.AuthorityIssuers);
+        }
+
+        var (alone, _, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test), ownIssuer: false, status: HttpStatusCode.InternalServerError);
+        await using (alone)
+            await Assert.ThrowsAsync<TrustUnavailableException>(async () => await alone.Services.GetRequiredService<CombinedTrust>().GetAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public void It_can_be_called_once_with_countries_and_ages_that_are_allowed()
+    {
+        Assert.Throws<InvalidOperationException>(() => Build(site =>
+        {
+            site.TrustEuAgeList(EuAgeList.Test);
+            site.TrustEuAgeList(EuAgeList.Live);
+        }));
+        Assert.Throws<ArgumentException>(() => Build(site => site.TrustEuAgeList(EuAgeList.Test, only: ["dk"])));
+        Assert.Throws<ArgumentException>(() => Build(site => site.TrustEuAgeList(EuAgeList.Test, ages: [])));
+    }
+
+    [Fact]
+    public async Task A_site_without_it_is_unchanged()
+    {
+        var (app, _, web) = Build(_ => { });
+        await using var _ = app;
+        Assert.Null(app.Services.GetService<CombinedTrust>());
+        Assert.NotNull(app.Services.GetRequiredService<OpenIdVerifier>());
+        Assert.Empty(web.Asked);
+    }
+}

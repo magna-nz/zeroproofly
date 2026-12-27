@@ -1,0 +1,278 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using ZeroProofly.Core;
+using ZeroProofly.Core.Tests.Support;
+using ZeroProofly.Core.Trust;
+using ZeroProofly.EuAge.Tests.Support;
+
+namespace ZeroProofly.EuAge.Tests;
+
+public class SourceTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static (FakeWeb Web, Clock Clock) Serving(EuAgeList list, byte[] xml)
+    {
+        var web = new FakeWeb();
+        web.Serve(list.Address.AbsoluteUri, xml);
+        return (web, new Clock(Lists.ReadAt));
+    }
+
+    [Fact]
+    public async Task The_live_list_gives_one_issuer_for_denmarks_altid()
+    {
+        var (web, clock) = Serving(EuAgeList.Live, Lists.Live);
+        var checks = Lists.Checks();
+        using var source = Lists.Source(web, EuAgeList.Live, clock, checks);
+        Assert.True(await source.RefreshAsync(Ct));
+        var snapshot = await source.GetAsync(Ct);
+        var issuer = Assert.Single(snapshot.AuthorityIssuers);
+        Assert.Equal(("eu-av:DK:1dc89e870cddac99", MdocClaim.AgeOver18), (issuer.IssuerId, Assert.Single(issuer.AllowedClaims)));
+        Assert.Empty(snapshot.Issuers);
+        Assert.Same(checks, snapshot.AuthorityChecks);
+    }
+
+    [Fact]
+    public async Task The_test_list_gives_its_issuers_and_leaves_out_none_that_could_sign()
+    {
+        var (web, clock) = Serving(EuAgeList.Test, Lists.Test);
+        var warnings = new List<string>();
+        using var source = Lists.Source(web, EuAgeList.Test, clock, Lists.Checks(warnings));
+        Assert.True(await source.RefreshAsync(Ct));
+        var ids = (await source.GetAsync(Ct)).AuthorityIssuers.Select(i => i.IssuerId).ToArray();
+        // Ireland's two services hold a certificate and its renewal, with one key, so they are one issuer.
+        Assert.Equal(11, ids.Length);
+        Assert.Contains("eu-av:IE:072fc42e3480effb", ids);
+        Assert.Contains("eu-av:IS:edacf96827f6dfc2", ids);
+        Assert.Contains("eu-av:DK:1dc89e870cddac99", ids);
+        Assert.All(ids, id => Assert.Matches("^eu-av:[A-Z]{2}:[0-9a-f]{16}$", id));
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
+    public async Task Countries_and_ages_are_the_sites_choice()
+    {
+        var (web, clock) = Serving(EuAgeList.Test, Lists.Test);
+        using var source = Lists.Source(web, EuAgeList.Test, clock, options: new EuAgeTrustOptions { Countries = ["DK", "FR"], Ages = [18, 21] });
+        await source.RefreshAsync(Ct);
+        var issuers = (await source.GetAsync(Ct)).AuthorityIssuers;
+        Assert.Equal(5, issuers.Count);
+        Assert.All(issuers, i => Assert.Matches("^eu-av:(DK|FR):", i.IssuerId));
+        Assert.All(issuers, i => Assert.Equal(["age_over_18", "age_over_21"], i.AllowedClaims.Select(c => c.Element).Order()));
+    }
+
+    [Theory]
+    [InlineData("dk")]
+    [InlineData("DNK")]
+    public void A_country_must_be_two_capital_letters(string country) =>
+        Assert.Throws<ArgumentException>(() => new EuAgeTrustOptions { Countries = [country] });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100)]
+    public void An_age_must_be_1_to_99(int age) => Assert.Throws<ArgumentException>(() => new EuAgeTrustOptions { Ages = [age] });
+
+    [Fact]
+    public void A_list_needs_an_https_address_and_signers()
+    {
+        var web = new FakeWeb();
+        var clock = new Clock(Lists.ReadAt);
+        Assert.Throws<ArgumentException>(() => Lists.Source(web, EuAgeList.Live with { Address = new Uri("http://trust.tech.ec.europa.eu/av-tl.xml") }, clock));
+        Assert.Throws<ArgumentException>(() => Lists.Source(web, EuAgeList.Live with { Signers = [] }, clock));
+        Assert.Throws<ArgumentException>(() => Lists.Source(web, EuAgeList.Live with { Signers = [[1, 2, 3]] }, clock));
+    }
+
+    [Fact]
+    public async Task Nothing_is_trusted_before_the_list_is_read()
+    {
+        var web = new FakeWeb();
+        using var source = Lists.Source(web, EuAgeList.Live, new Clock(Lists.ReadAt));
+        await Assert.ThrowsAsync<TrustUnavailableException>(async () => await source.GetAsync(Ct));
+        Assert.Empty(web.Asked); // Asking never fetches.
+    }
+
+    [Fact]
+    public async Task The_last_good_list_is_kept_until_its_next_update_and_then_nothing_is_trusted()
+    {
+        var (web, clock) = Serving(EuAgeList.Live, Lists.Live);
+        var warnings = new List<string>();
+        using var source = Lists.Source(web, EuAgeList.Live, clock, Lists.Checks(warnings));
+        Assert.True(await source.RefreshAsync(Ct));
+        web.Serve(EuAgeList.Live.Address.AbsoluteUri, [], HttpStatusCode.ServiceUnavailable);
+        Assert.False(await source.RefreshAsync(Ct));
+        Assert.Contains(warnings, w => w.Contains("503") && w.Contains("kept"));
+        Assert.Single((await source.GetAsync(Ct)).AuthorityIssuers);
+
+        clock.Now = Lists.Time("2027-04-28T13:00:00Z");
+        var e = await Assert.ThrowsAsync<TrustUnavailableException>(async () => await source.GetAsync(Ct));
+        Assert.Contains("2027-04-28", e.Message);
+    }
+
+    [Fact]
+    public async Task A_redirect_is_refused()
+    {
+        var web = new FakeWeb();
+        web.Serve(EuAgeList.Live.Address.AbsoluteUri, _ => new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new Uri("https://attacker.example/av-tl.xml") } });
+        using var source = Lists.Source(web, EuAgeList.Live, new Clock(Lists.ReadAt));
+        Assert.False(await source.RefreshAsync(Ct));
+
+        // A client that follows it reports the other address.
+        web.Serve(EuAgeList.Live.Address.AbsoluteUri, request => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(Lists.Live),
+            RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://attacker.example/av-tl.xml"),
+        });
+        Assert.False(await source.RefreshAsync(Ct));
+        await Assert.ThrowsAsync<TrustUnavailableException>(async () => await source.GetAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_list_that_is_too_large_is_refused_while_it_is_read()
+    {
+        var web = new FakeWeb();
+        web.Serve(EuAgeList.Live.Address.AbsoluteUri, _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new MemoryStream(new byte[EuAgeListReader.MaxSize + 1])) });
+        var warnings = new List<string>();
+        using var source = Lists.Source(web, EuAgeList.Live, new Clock(Lists.ReadAt), Lists.Checks(warnings));
+        Assert.False(await source.RefreshAsync(Ct));
+        Assert.Contains(warnings, w => w.Contains("larger"));
+    }
+
+    [Fact]
+    public async Task An_older_list_or_another_with_the_same_sequence_is_refused()
+    {
+        var anchor = Certs.Authority().RawData;
+        var list = new TestList { Sequence = 8, Providers = [TestList.One("DK", "Kept", anchor)] };
+        var (web, clock) = Serving(TestList.Ours, list.Signed());
+        var warnings = new List<string>();
+        using var source = Lists.Source(web, TestList.Ours, clock, Lists.Checks(warnings));
+        Assert.True(await source.RefreshAsync(Ct));
+
+        web.Serve(TestList.Ours.Address.AbsoluteUri, (list with { Sequence = 7, Providers = [TestList.One("DK", "Older", Certs.Authority().RawData)] }).Signed());
+        Assert.False(await source.RefreshAsync(Ct));
+        web.Serve(TestList.Ours.Address.AbsoluteUri, (list with { Providers = [] }).Signed());
+        Assert.False(await source.RefreshAsync(Ct));
+        Assert.Contains(warnings, w => w.Contains("older"));
+        Assert.Contains(warnings, w => w.Contains("same sequence"));
+        Assert.Equal(anchor, Assert.Single(Assert.Single((await source.GetAsync(Ct)).AuthorityIssuers).Anchors));
+
+        // (control) The same one signed again, and a newer one.
+        web.Serve(TestList.Ours.Address.AbsoluteUri, list.Signed());
+        Assert.True(await source.RefreshAsync(Ct));
+        web.Serve(TestList.Ours.Address.AbsoluteUri, (list with { Sequence = 9, Providers = [] }).Signed());
+        Assert.True(await source.RefreshAsync(Ct));
+        Assert.Empty((await source.GetAsync(Ct)).AuthorityIssuers);
+    }
+
+    [Fact]
+    public async Task The_history_keeps_the_sequence_through_a_restart()
+    {
+        var history = new MemoryHistory();
+        var options = new EuAgeTrustOptions { History = history };
+        var list = new TestList { Sequence = 8 };
+        var (web, clock) = Serving(TestList.Ours, list.Signed());
+        using (var first = Lists.Source(web, TestList.Ours, clock, options: options)) Assert.True(await first.RefreshAsync(Ct));
+        Assert.Equal(8, Assert.Single(history.Saved).Value.Sequence);
+
+        web.Serve(TestList.Ours.Address.AbsoluteUri, (list with { Sequence = 7 }).Signed());
+        using var restarted = Lists.Source(web, TestList.Ours, clock, options: options);
+        Assert.False(await restarted.RefreshAsync(Ct));
+
+        // A history that fails keeps a new list out.
+        history.Failure = new IOException("down");
+        web.Serve(TestList.Ours.Address.AbsoluteUri, (list with { Sequence = 9 }).Signed());
+        Assert.False(await restarted.RefreshAsync(Ct));
+        await Assert.ThrowsAsync<TrustUnavailableException>(async () => await restarted.GetAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Entries_that_cannot_sign_proofs_are_left_out_with_a_warning()
+    {
+        var good = Certs.Authority("Good").RawData;
+        var rsa = Certs.SelfSigned("RSA", RSA.Create(2048)).RawData;
+        var shared = Certs.Authority("Shared");
+        var sameKey = Certs.SelfSigned("Same key", shared.GetECDsaPrivateKey()).RawData;
+        var list = new TestList
+        {
+            Providers =
+            [
+                TestList.One("DK", "Good", good),
+                TestList.One("IT", "RSA only", rsa),
+                TestList.One("FR", "Good and RSA", Certs.Authority("Also good").RawData, rsa),
+                TestList.One("ES", "Not a certificate", [1, 2, 3]),
+                TestList.One("AT", "Shares a key", shared.RawData),
+                TestList.One("IE", "With the same key", sameKey),
+            ],
+        };
+        var (web, clock) = Serving(TestList.Ours, list.Signed());
+        var warnings = new List<string>();
+        using var source = Lists.Source(web, TestList.Ours, clock, Lists.Checks(warnings));
+        Assert.True(await source.RefreshAsync(Ct));
+        var issuers = (await source.GetAsync(Ct)).AuthorityIssuers;
+        Assert.Equal(["DK", "FR"], issuers.Select(i => i.IssuerId.Split(':')[1]).Order());
+        Assert.Single(issuers.Single(i => i.IssuerId.StartsWith("eu-av:FR:", StringComparison.Ordinal)).Anchors);
+        Assert.Contains(warnings, w => w.Contains("\"RSA only\"") && w.Contains("none of its certificates"));
+        Assert.Contains(warnings, w => w.Contains("\"Good and RSA\"") && w.Contains("P-256"));
+        Assert.Contains(warnings, w => w.Contains("\"Not a certificate\""));
+        Assert.Equal(2, warnings.Count(w => w.Contains("another provider on it has the same key")));
+
+        // The same list again gives no new warnings.
+        var count = warnings.Count;
+        Assert.True(await source.RefreshAsync(Ct));
+        Assert.Equal(count, warnings.Count);
+    }
+
+    [Fact]
+    public async Task Services_of_one_provider_with_the_same_certificate_or_key_are_one_issuer()
+    {
+        var (first, second, third) = (Certs.Authority("First"), Certs.Authority("Second"), Certs.Authority("Third"));
+        var renewed = Certs.SelfSigned("Third renewed", third.GetECDsaPrivateKey()).RawData;
+        var list = new TestList
+        {
+            Providers =
+            [
+                new("DK", "DK", new TestList.Service("One", [first.RawData]), new TestList.Service("Two", [first.RawData, second.RawData])),
+                new("FR", "FR", new TestList.Service("Three", [third.RawData]), new TestList.Service("Three, renewed", [renewed])),
+            ],
+        };
+        var (web, clock) = Serving(TestList.Ours, list.Signed());
+        using var source = Lists.Source(web, TestList.Ours, clock);
+        Assert.True(await source.RefreshAsync(Ct));
+        var issuers = (await source.GetAsync(Ct)).AuthorityIssuers;
+        Assert.Equal([2, 2], issuers.Select(i => i.Anchors.Count));
+    }
+
+    [Fact]
+    public async Task A_list_with_a_withdrawn_issuer_stops_trusting_it_at_the_next_read()
+    {
+        var anchor = Certs.Authority().RawData;
+        var list = new TestList { Sequence = 8, Providers = [TestList.One("DK", "AltID", anchor)] };
+        var (web, clock) = Serving(TestList.Ours, list.Signed());
+        using var source = Lists.Source(web, TestList.Ours, clock);
+        Assert.True(await source.RefreshAsync(Ct));
+        Assert.Single((await source.GetAsync(Ct)).AuthorityIssuers);
+        web.Serve(TestList.Ours.Address.AbsoluteUri, (list with
+        {
+            Sequence = 9,
+            Providers = [new("DK", "DK", new TestList.Service("AltID", [anchor], Status: "http://trust.tech.ec.europa.eu/lists/age-verification/service-status/withdrawn"))],
+        }).Signed());
+        Assert.True(await source.RefreshAsync(Ct));
+        Assert.Empty((await source.GetAsync(Ct)).AuthorityIssuers);
+    }
+
+    [Fact]
+    public async Task The_anchors_revocation_lists_are_fetched_after_the_list_is_read()
+    {
+        var authority = Certs.Authority(crl: "http://crl.example/ca.crl");
+        var (web, clock) = Serving(TestList.Ours, new TestList { Providers = [TestList.One("DK", "AltID", authority.RawData)] }.Signed());
+        web.Serve("http://crl.example/ca.crl", Certs.Crl(authority, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7)));
+        using var revocation = new CrlRevocationCheck(web.Client(), clock, null, null, background: false);
+        using var source = Lists.Source(web, TestList.Ours, clock, Lists.Checks(revocation: revocation));
+        Assert.True(await source.RefreshAsync(Ct));
+        Assert.DoesNotContain("http://crl.example/ca.crl", web.Asked);
+        await revocation.RefreshAsync(Ct);
+        Assert.Contains("http://crl.example/ca.crl", web.Asked);
+        var signer = Certs.Signer(authority, crl: "http://crl.example/ca.crl");
+        Assert.Equal(RevocationStatus.NotRevoked, await revocation.CheckAsync(signer.RawData, authority.RawData, Ct));
+    }
+}

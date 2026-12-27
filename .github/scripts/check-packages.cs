@@ -17,9 +17,7 @@ var embeddedSourceKind = new Guid("0E8A571B-6926-466E-B4AD-8AB04611F5FE");
 var folder = args[0];
 var failures = 0;
 var version = XDocument.Load("Directory.Build.props").Descendants("Version").Single().Value;
-var commit = Git("rev-parse HEAD").Trim();
-var committed = Git("ls-tree -r --name-only HEAD src").Split('\n').ToHashSet();
-var changed = Git("diff --name-only HEAD -- src").Split('\n').ToHashSet();
+var commit = Encoding.UTF8.GetString(Git("rev-parse", "HEAD") ?? throw new InvalidOperationException("Not in a Git repo.")).Trim();
 var projects = Directory.GetFiles("src", "*.csproj", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToDictionary(p => Path.GetFileNameWithoutExtension(p), XDocument.Load);
 var names = projects.Keys.ToArray();
 
@@ -106,9 +104,8 @@ void CheckCode(string name, byte[] dll, byte[] pdb)
             if (source is null) Fail($"{name}: the symbols do not hold {path}");
             else NoPrivatePath($"{name}: {path}", Unpack(source));
         }
-        else if (!committed.Contains(local) || changed.Contains(local)) Fail($"{name}: {path} is not in the last commit. Commit it first");
-        else if (SHA256.HashData(File.ReadAllBytes(local)).AsSpan().SequenceEqual(symbols.GetBlobBytes(document.Hash))) found++;
-        else Fail($"{name}: {path} has changed since it was built");
+        else if (Git("show", $"HEAD:{local}") is { } committed && SHA256.HashData(committed).AsSpan().SequenceEqual(symbols.GetBlobBytes(document.Hash))) found++;
+        else Fail($"{name}: {path} is not the same in the last commit. Commit it, and pack again");
     }
     Check(found > 0, $"{name}: the symbols name no source files");
 }
@@ -151,12 +148,14 @@ static byte[] Read(ZipArchive zip, string file)
     return copy.ToArray();
 }
 
-static string Git(string arguments)
+// Null if Git refuses, such as for a file that is not there.
+static byte[]? Git(params string[] arguments)
 {
     using var git = Process.Start(new ProcessStartInfo("git", arguments) { RedirectStandardOutput = true })!;
-    var output = git.StandardOutput.ReadToEnd();
+    var output = new MemoryStream();
+    git.StandardOutput.BaseStream.CopyTo(output);
     git.WaitForExit();
-    return git.ExitCode == 0 ? output : throw new InvalidOperationException($"git {arguments} failed.");
+    return git.ExitCode == 0 ? output.ToArray() : null;
 }
 
 void Same(string what, IEnumerable<string> expected, IEnumerable<string> actual) =>

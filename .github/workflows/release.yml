@@ -80,7 +80,7 @@ jobs:
             status=$(curl --silent --show-error --retry 3 --max-time 30 --output published.xml --write-out '%{http_code}' "https://api.nuget.org/v3-flatcontainer/$id/$version/$id.nuspec")
             case $status in
               404) ;; # Not published yet.
-              200) grep -q "commit=\"$GITHUB_SHA\"" published.xml || { echo "::error::$id $version is on nuget.org already, from another commit. Raise the version."; exit 1; } ;;
+              200) grep -q "<repository [^>]*commit=\"$GITHUB_SHA\"" published.xml || { echo "::error::$id $version is on nuget.org already, from another commit. Raise the version."; exit 1; } ;;
               *) echo "::error::nuget.org answered $status for $id."; exit 1 ;;
             esac
           done

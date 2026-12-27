@@ -20,7 +20,7 @@ for project in src/*/*.csproj; do
   case $status in
     404) ;; # No version yet.
     200)
-      jq -e '.versions | length > 0' "$reply" > /dev/null || fail "nuget.org's answer for $name has no versions."
+      jq -e '.versions | type == "array" and length > 0 and all(type == "string")' "$reply" > /dev/null || fail "nuget.org's answer for $name is not a list of versions."
       ! jq -e --arg version "$version" '.versions | index($version | ascii_downcase)' "$reply" > /dev/null || fail "$name $version is on nuget.org already. If a release stopped halfway, choose \"Re-run failed jobs\" on its run. If not, raise the version."
       ;;
     *) fail "nuget.org answered $status for $name." ;;

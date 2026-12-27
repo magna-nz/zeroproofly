@@ -444,3 +444,33 @@ figcaption { font-size: 13.5px; color: var(--muted); margin-top: 10px; }
   .topbar { padding: 0 14px; }
   .topbar .toplink.extra { display: none; }
 }
+
+/* ---------- the proof animation, on science.html ---------- */
+
+.zk-anim svg { display: block; width: 100%; height: auto; border: 1px solid var(--rule-strong); border-radius: 6px; background: var(--bg-soft); }
+.zk-anim text { fill: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 17px; }
+.zk-anim .zk-head { font-weight: 650; fill: var(--ink-strong); font-size: 18px; }
+.zk-anim .zk-small { fill: var(--muted); font-size: 14px; }
+.zk-anim .zk-fact { fill: var(--accent); font-weight: 650; }
+.zk-anim .zk-secret text { fill: var(--faint); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14.5px; }
+.zk-anim .zk-box { fill: var(--bg); stroke: var(--rule-strong); stroke-width: 2; }
+.zk-anim .zk-circuit { stroke: var(--accent); stroke-dasharray: 6 5; }
+.zk-anim .zk-card { fill: var(--panel); stroke: var(--rule-strong); }
+.zk-anim .zk-line { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+.zk-anim .zk-arrowhead { fill: var(--accent); }
+.zk-anim .zk-checks text { fill: var(--ink); }
+.zk-text { margin-top: 12px; }
+.zk-controls { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.zk-controls .play { margin-top: 0; }
+/* With the script, the steps not reached yet are faint, and the text of the current one stands out. */
+.zk-anim.zk-on .zk-step { opacity: 0.12; transition: opacity 0.6s ease; }
+.zk-anim.zk-on .zk-step.zk-shown { opacity: 1; }
+.zk-anim.zk-on .zk-text li { color: var(--muted); }
+.zk-anim.zk-on .zk-text li.zk-current { color: var(--ink); }
+@media (prefers-reduced-motion: reduce) {
+  .zk-anim.zk-on .zk-step { transition: none; }
+}
+@media print {
+  .zk-anim.zk-on .zk-step { opacity: 1; }
+  .zk-controls { display: none; }
+}

@@ -1,4 +1,4 @@
-/* ZeroProofly docs: menu on phones, pausing the diagram, syntax highlighting, copy buttons, active-section nav.
+/* ZeroProofly docs: menu on phones, pausing the diagram, the proof animation, syntax highlighting, copy buttons, active-section nav.
    Everything here is progressive enhancement. With JavaScript off the page is
    still complete: code is plain text, the nav still links to every anchor. */
 (function () {
@@ -38,6 +38,68 @@
       play.textContent = moves ? 'Pause' : 'Play the animation';
     });
     still.parentNode.insertAdjacentElement('afterend', play);
+  }
+
+  /* ---------------- the proof animation, step by step ---------------- */
+
+  var anim = document.querySelector('.zk-anim');
+  if (anim) {
+    var parts = anim.querySelectorAll('svg .zk-step');
+    var texts = anim.querySelectorAll('.zk-text li');
+    var count = texts.length;
+    var at = count;
+    var timer = null;
+    var still = window.matchMedia('(prefers-reduced-motion: reduce)');
+    var bar = document.createElement('div');
+    bar.className = 'zk-controls';
+    var makeButton = function (label) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'play';
+      button.textContent = label;
+      bar.appendChild(button);
+      return button;
+    };
+    var back = makeButton('Back');
+    var playing = makeButton('Play');
+    var next = makeButton('Next');
+    var status = document.createElement('span');
+    status.className = 'zk-small';
+    status.setAttribute('aria-live', 'polite');
+    bar.appendChild(status);
+
+    var show = function (step, said) {
+      at = step;
+      for (var p = 0; p < parts.length; p++) {
+        parts[p].classList.toggle('zk-shown', Number(parts[p].getAttribute('data-step')) <= at);
+      }
+      for (var s = 0; s < texts.length; s++) {
+        texts[s].classList.toggle('zk-current', s + 1 === at);
+      }
+      // Say the step only when the reader moved it, not on every tick of the timer.
+      status.textContent = said ? 'Step ' + at + ' of ' + count + ': ' + texts[at - 1].textContent : 'Step ' + at + ' of ' + count;
+    };
+    var stop = function () {
+      if (timer) { window.clearInterval(timer); timer = null; }
+      playing.textContent = 'Play';
+    };
+    var start = function () {
+      stop();
+      if (at >= count) { show(1, false); }
+      playing.textContent = 'Pause';
+      timer = window.setInterval(function () {
+        show(at + 1, false);
+        if (at >= count) { stop(); }
+      }, 3000);
+    };
+    back.addEventListener('click', function () { stop(); show(Math.max(1, at - 1), true); });
+    next.addEventListener('click', function () { stop(); show(Math.min(count, at + 1), true); });
+    playing.addEventListener('click', function () { if (timer) { stop(); } else { start(); } });
+
+    anim.querySelector('svg').insertAdjacentElement('afterend', bar);
+    anim.classList.add('zk-on');
+    // It plays once by itself, unless the reader asked for less motion. Then it shows the whole picture, and waits.
+    if (still.matches) { show(count, false); } else { show(1, false); start(); }
   }
 
   /* ---------------- syntax highlighting ---------------- */

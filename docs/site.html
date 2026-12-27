@@ -25,6 +25,7 @@
 <div class="nav-group"><ul>
 <li><a href="index.html">Introduction</a></li>
 <li><a href="how-it-works.html">How it works</a></li>
+<li><a href="science.html">The science</a></li>
 </ul></div>
 <div class="nav-group"><p class="nav-label">Getting started</p><ul>
 <li><a href="install.html">Your first proof</a></li>
@@ -52,7 +53,7 @@
 <h1>Asking for a proof <a class="anchor" href="#set-up" aria-label="Link to this section">#</a></h1>
 <p class="lede">Name the issuers you trust, say what checks the proofs, and put a button on your page.</p>
 <p><code>Trust</code> names an issuer and the facts that you accept from it. The name is your own. The issuer's details come from the setting <code>ZeroProofly:Site:Issuers:ExampleBank</code>. Its value is the <a href="issuer.html#for-sites">text that the issuer publishes</a>. Get it over HTTPS from the issuer's own domain, because this is what your trust rests on.</p>
-<p><code>Proofs</code> is what checks the proofs themselves. In development it can be <code>PretendProofs</code>, which works only with the <a href="testing.html">pretend wallet</a>. For real ones you <a href="checking.html">write a small class</a>.</p>
+<p><code>Proofs</code> is what checks the proofs themselves. In development it can be <code>PretendProofs</code>, which works only with the <a href="testing.html">pretend wallet</a>. For real ones, call <code>UseLongfellow</code>, from the package <code>ZeroProofly.Longfellow</code>. It runs on Linux x64 only, and the mathematics is checked by other people's code, which we have not reviewed. <a href="checking.html">Checking the proofs</a> says what the server needs.</p>
 <p><code>MapZeroProoflyVerifier</code> adds the addresses that wallets call, under <code>/zeroproofly</code>. Give them a <a href="going-live.html#limits">rate limit</a>: here one called "visitors", which you set up with <code>AddRateLimiter</code>. In production you also need <a href="going-live.html#keys">keys and storage</a>.</p>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">A site</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">builder.Services.AddZeroProoflyVerifier("https://shop.example", site =&gt;

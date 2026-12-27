@@ -79,8 +79,8 @@ internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls, bool por
         return app.Services.GetRequiredService<OpenIdIssuer>();
     }
 
-    /// <param name="wantsWholeCredential">Asks for the credential itself, not a zero-knowledge proof. Our library never does.</param>
-    public async Task<OpenIdVerifier> StartSiteAsync(string host, TrustSnapshot trust, bool encrypt = true, Clock? clock = null, string? onlySystem = null, bool wantsWholeCredential = false)
+    /// <param name="change">Changes the claims of each request before the site signs it, for what our library never asks. Also gets the site's certificate.</param>
+    public async Task<OpenIdVerifier> StartSiteAsync(string host, TrustSnapshot trust, bool encrypt = true, Clock? clock = null, string? onlySystem = null, Action<JsonObject, byte[]>? change = null)
     {
         var key = new SoftwareSigningKey(RandomNumberGenerator.GetBytes(32));
         var certified = new CertifiedKey(key, await Certificates.CreateSiteAsync(key, host, Monday.AddDays(-7), Monday.AddYears(1))); // From last week, because a clock can be behind.
@@ -99,7 +99,7 @@ internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls, bool por
         {
             a.Use(CountAsync);
             a.Use(RecordAsync);
-            if (wantsWholeCredential) a.Use((context, next) => AskForAllAsync(certified, context, next));
+            if (change is not null) a.Use((context, next) => ChangeAsync(change, certified, context, next));
             a.MapZeroProoflyVerifier();
         }, port);
         Add(host, app);
@@ -112,7 +112,7 @@ internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls, bool por
         return next(context);
     }
 
-    private static async Task AskForAllAsync(CertifiedKey key, HttpContext context, RequestDelegate next)
+    private static async Task ChangeAsync(Action<JsonObject, byte[]> change, CertifiedKey key, HttpContext context, RequestDelegate next)
     {
         if (!HttpMethods.IsGet(context.Request.Method))
         {
@@ -124,12 +124,7 @@ internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls, bool por
         await next(context);
         var parts = Encoding.ASCII.GetString(ours.ToArray()).Split('.');
         var (header, claims) = (JsonNode.Parse(Base64Url.Decode(parts[0]))!.AsObject(), JsonNode.Parse(Base64Url.Decode(parts[1]))!.AsObject());
-        foreach (var entry in claims["dcql_query"]!["credentials"]!.AsArray())
-        {
-            entry!["format"] = "mso_mdoc";
-            entry["meta"]!.AsObject().Remove("zk_system_type");
-        }
-        claims["client_metadata"]!["vp_formats_supported"] = new JsonObject { ["mso_mdoc"] = new JsonObject() };
+        change(claims, key.CertificateDer);
         var changed = Encoding.ASCII.GetBytes(await SignedJwt.CreateAsync(key.Key, (string)header["typ"]!, header, claims, key.CertificateDer));
         context.Response.Body = body;
         context.Response.ContentLength = changed.Length;

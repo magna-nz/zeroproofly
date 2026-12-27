@@ -51,12 +51,12 @@ HTTPS is checked as usual. In the test build, names under `.example` lead to the
 
 ## What it shows
 
-On 28 December 2026, with Multipaz 0.103.0 on Android 15 in an emulator, all 31 checks passed:
+On 28 December 2026, with Multipaz 0.103.0 on Android 15 in an emulator, all 32 checks passed:
 
 - **Collecting:** over 18 with a transaction code, and a fact of our own without one. The issuer hears nothing before the owner agrees. A wrong code gives nothing. After three wrong codes, the right one does not work either. An offer works once.
 - **Proving:** over 18, a fact of our own, and two facts from two issuers in one answer. Also after the app was closed and opened again, and for a site that is open on another device. The app shows who asks, for what, and which issuer says so.
 - **Not being recognised:** two sites get answers that differ only in the proof, its size and the time. The two proofs share no run of 16 bytes, and none of the credential's six identifying values is in them. This does not test the cryptography, which we rely on Longfellow for.
-- **Refusing:** if the owner refuses, no proof is made, and the site learns only that. The app refuses a site that asks for the credential itself instead of a proof. The site refuses a proof from an issuer that it does not trust, an answer that is sent a second time, and a proof that was made for another request. Requests that have expired fail in the app and at the site.
+- **Refusing:** if the owner refuses, no proof is made, and the site learns only that. The app refuses a site that asks for the credential itself instead of a proof, or that does not name itself. The site refuses a proof from an issuer that it does not trust, an answer that is sent a second time, and a proof that was made for another request. Requests that have expired fail in the app and at the site.
 - **HTTPS:** the app does not connect to a site whose certificate is from another authority or for another name.
 
 ## Numbers
@@ -80,7 +80,7 @@ The test build of the app is 16 MB. It holds the proof code for two kinds of pro
 
 ## Limits of the app
 
-- To show who asks, it must first fetch the site's request, so the site knows that the link was opened. If the app cannot do what is asked, it tells the site so without asking its owner.
+- To show who asks, it must first fetch the site's request, so the site knows that the link was opened. A site can also ask which kinds of proof the app can make at that moment. If the app cannot do what is asked, it tells the site so without asking its owner.
 - It names an issuer or site without its port. For an issuer, that is where the credential was collected.
 
 ## Not tested

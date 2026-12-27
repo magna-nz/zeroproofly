@@ -7,6 +7,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Web;
 using ZeroProofly.Core;
 using ZeroProofly.Core.Crypto;
@@ -31,14 +32,14 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
     private static readonly ProofPolicy Age = ProofPolicy.Require(Over18.Claim);
     private static readonly ProofPolicy Club = ProofPolicy.Require(Member.Claim);
     /// <summary>Change it when you add or remove a check, so that none can go missing unnoticed.</summary>
-    private const int Checks = 31;
+    private const int Checks = 32;
 
     private readonly List<(string Name, bool Passed)> _results = [];
 
     public static async Task<int> RunAsync(string adb, string serial, string apk, string authorityFolder, string checker, string? pictures)
     {
         using var authority = X509Certificate2.CreateFromPemFile(Path.Combine(authorityFolder, "ca.pem"), Path.Combine(authorityFolder, "key.pem"));
-        using var tls = Issue(authority, AgeHost, ClubHost, "shop.example", "plain.example", "games.example", "wary.example", "greedy.example", "late.example");
+        using var tls = Issue(authority, AgeHost, ClubHost, "shop.example", "plain.example", "games.example", "wary.example", "greedy.example", "nameless.example", "late.example");
         using var wrongName = Issue(authority, "other.example");
         using var stranger = WebServers.MakeTls("fake.example");
         await using var proofs = await LinuxProofs.StartAsync(checker);
@@ -58,7 +59,8 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         using var ended = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
         try
         {
-            return await trial.RunAsync(apk, misnamed, strangers);
+            var code = await trial.RunAsync(apk, misnamed, strangers);
+            return await phone.RemoveAsync() ? code : 1;
         }
         catch (OperationCanceledException) when (phone.IsRemoving)
         {
@@ -98,7 +100,8 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         var plain = await servers.StartSiteAsync("plain.example", trust, encrypt: false);
         var games = await servers.StartSiteAsync("games.example", trust, encrypt: false);
         var wary = await servers.StartSiteAsync("wary.example", new([Trusted(new IssuerDescription(ageId, 2, [strangerKey.CertificateDer]).ToText(), Over18.Claim)], []));
-        var greedy = await servers.StartSiteAsync("greedy.example", trust, encrypt: false, wantsWholeCredential: true);
+        var greedy = await servers.StartSiteAsync("greedy.example", trust, encrypt: false, change: (claims, _) => AskForAll(claims));
+        var nameless = await servers.StartSiteAsync("nameless.example", trust, encrypt: false, change: (claims, certificate) => claims["client_id"] = HashName(certificate));
         var late = await servers.StartSiteAsync("late.example", trust, clock: clock);
         var wrongName = await misnamed.StartSiteAsync("wrong.example", trust);
         var fake = await strangers.StartSiteAsync("fake.example", trust);
@@ -145,7 +148,8 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
 
         Console.WriteLine("Refusing");
         await StepAsync("the owner refuses", () => DeclineAsync(plain));
-        await StepAsync("the whole credential", () => WholeCredentialAsync(greedy));
+        await StepAsync("the whole credential", () => RefusedAsync(greedy, "the app refuses a site that wants the credential itself, and sends only an error", "does not ask for a zero-knowledge proof"));
+        await StepAsync("no name", () => RefusedAsync(nameless, "the app refuses a request that does not name its site, and sends only an error", "does not name its site"));
         await StepAsync("an untrusted issuer", async () => Check("the site refuses a proof from an issuer that it does not trust", (await PresentAsync(wary, Age)).Result.Failure == ProofFailure.UntrustedIssuer));
         await StepAsync("a second use", () => SecondUseAsync(second, plain));
         await StepAsync("expired requests", () => ExpiredAsync(late, clock));
@@ -171,8 +175,9 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         var wrong = Wrong(offer.TransactionCode!);
         var requests = servers.Requests.Count;
         await phone.OpenAsync(offer.Link);
-        Check("the app asks before it sends the issuer anything", (await phone.SeeAsync($"Collect from {AgeHost}?", "offer")).Contains("Cancel") && servers.Requests.Count == requests, phone.Text, string.Join(' ', servers.Requests));
+        var asked = await phone.SeeAsync($"Collect from {AgeHost}?", "offer");
         await phone.TypeAsync(wrong);
+        Check("the app sends the issuer nothing before its owner agrees", asked.Contains("Cancel") && servers.Requests.Count == requests, asked, string.Join(' ', servers.Requests));
         await phone.TapAsync("Collect");
         Check("a wrong transaction code gives nothing, and the app says so", (await phone.SeeAsync($"Collect from {AgeHost}?", "wrong-code")).Contains(RefusedCode) && !(await phone.LogAsync()).Any(IsCollected), phone.Text);
         await phone.TypeAsync(offer.TransactionCode!);
@@ -190,8 +195,10 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
 
     private async Task CollectWithoutCodeAsync(OpenIdIssuer issuer)
     {
+        var requests = servers.Requests.Count;
         await phone.OpenAsync((await issuer.CreateOfferAsync("ann", Member.Id, requireTransactionCode: false))!.Link);
         await phone.SeeAsync($"Collect from {ClubHost}?");
+        if (servers.Requests.Count != requests) throw new InvalidOperationException("The app asked the issuer something before its owner agreed.");
         await phone.TapAsync("Collect");
         var got = await phone.NextAsync("collected");
         Check("a fact of our own, from another issuer and without a code", got.GetProperty("docType").GetString() == Member.Claim.DocType && (await phone.SeeAsync("Collected")).Contains($"{Member.Name}, from {ClubHost}"), got, phone.Text);
@@ -233,11 +240,11 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
 
     private async Task DeclineAsync(OpenIdVerifier site)
     {
+        var answers = servers.Answers.Count;
         var (asked, made) = (proofs.Asked.Count, (await phone.LogAsync()).Count(IsProof));
         var session = Guid.NewGuid().ToString();
         await phone.OpenAsync((await site.CreateRequestAsync(session, Age, ProofFlow.SameDevice)).Link);
         await phone.SeeAsync("plain.example asks you");
-        var answers = servers.Answers.Count;
         await phone.TapAsync("Refuse");
         var next = (await phone.NextAsync("declined")).GetProperty("next").GetString();
         var said = await phone.SeeAsync("You said no", "refused");
@@ -246,14 +253,29 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         Check("the owner refuses: no proof is made, and the site learns only that", said.Contains("plain.example learns only that you refused.") && sent.Length == 1 && IsOnlyError(sent[0], "access_denied") && result.Failure == ProofFailure.Declined && proofs.Asked.Count == asked && (await phone.LogAsync()).Count(IsProof) == made, result, said, string.Join('\n', sent));
     }
 
-    private async Task WholeCredentialAsync(OpenIdVerifier greedy)
+    private static void AskForAll(JsonObject claims)
+    {
+        foreach (var entry in claims["dcql_query"]!["credentials"]!.AsArray())
+        {
+            entry!["format"] = "mso_mdoc";
+            entry["meta"]!.AsObject().Remove("zk_system_type");
+        }
+        claims["client_metadata"]!["vp_formats_supported"] = new JsonObject { ["mso_mdoc"] = new JsonObject() };
+    }
+
+    /// <summary>Another way to say who asks, that Multipaz also takes. It has no name to show.</summary>
+    private static string HashName(byte[] certificate) => $"x509_hash:{Base64Url.Encode(SHA256.HashData(certificate))}";
+
+    /// <summary>For a request that the app must refuse by itself.</summary>
+    private async Task RefusedAsync(OpenIdVerifier site, string name, string reason)
     {
         var answers = servers.Answers.Count;
-        await phone.OpenAsync((await greedy.CreateRequestAsync(Guid.NewGuid().ToString(), Age, ProofFlow.OtherDevice)).Link);
+        var link = (await site.CreateRequestAsync(Guid.NewGuid().ToString(), Age, ProofFlow.OtherDevice)).Link;
+        await phone.OpenAsync(Regex.Replace(link, "client_id=[^&]*&?", "")); // Only the signed request says who asks.
         await phone.NextAsync("failed");
         var said = await phone.SeeAsync(Failed);
         var sent = servers.Answers.Skip(answers).Select(a => Encoding.ASCII.GetString(a.Body)).ToArray();
-        Check("the app refuses a site that wants the credential itself, and sends only an error", said.Contains("does not ask for a zero-knowledge proof") && sent.All(s => IsOnlyError(s, "invalid_request")), said, string.Join('\n', sent));
+        Check(name, said.Contains(reason) && sent.Length == 1 && IsOnlyError(sent[0], "invalid_request"), said, string.Join('\n', sent));
     }
 
     private static bool IsOnlyError(string form, string error)
@@ -302,7 +324,7 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         await phone.TapAsync("Share");
         await phone.NextAsync("failed");
         var sent = servers.Answers.Skip(answers).ToArray();
-        Check("the site refuses an answer to a request that expired while the owner decided", sent is [{ Body.Length: > 100_000 }] && sent[0].Address.StartsWith("https://late.example:") && (await phone.SeeAsync(Failed)).Contains("Unexpected HTTP response") && (await late.CompleteAsync(session, Age, null)).Failure == ProofFailure.NotAnswered, sent.Length, phone.Text);
+        Check("the site refuses an answer to a request that expired while the owner decided", sent is [{ Body.Length: > 100_000 }] && sent[0].Address.StartsWith("https://late.example:") && sent[0].Address.Contains("/zeroproofly/response/") && (await phone.SeeAsync(Failed)).Contains("Unexpected HTTP response") && (await late.CompleteAsync(session, Age, null)).Failure == ProofFailure.NotAnswered, sent.Length, phone.Text);
     }
 
     private async Task<(ProofResult Result, string Said)> PresentAsync(OpenIdVerifier site, ProofPolicy policy, ProofFlow flow = ProofFlow.SameDevice, string? picture = null)

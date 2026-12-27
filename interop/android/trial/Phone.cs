@@ -18,9 +18,9 @@ internal sealed class Phone(string adb, string serial, string? pictures)
     private int _seen;
     private int _picture;
     private readonly SemaphoreSlim _one = new(1);
-    private int[] _ports = [];
+    private readonly List<int> _ports = [];
     private bool _installed;
-    private Task? _removing;
+    private Task<bool>? _removing;
 
     public string Text => string.Join('\n', _screen.Select(n => n.Text));
 
@@ -32,38 +32,38 @@ internal sealed class Phone(string adb, string serial, string? pictures)
         if (!installed.Contains("Success")) throw new InvalidOperationException($"The app was not installed: {installed}");
         foreach (var port in ports)
         {
-            var before = _ports;
-            _ports = [.. before, port]; // First, so that stopping meanwhile also takes this one away.
-            var answer = await RunAsync("reverse", "--no-rebind", $"tcp:{port}", $"tcp:{port}");
-            if (!answer.Contains("error")) continue;
-            _ports = before; // It belongs to something else.
-            throw new InvalidOperationException($"Port {port} was not connected: {answer}");
+            await RunAsync(["reverse", "--no-rebind", $"tcp:{port}", $"tcp:{port}"], answer =>
+            {
+                if (answer.Contains("error")) throw new InvalidOperationException($"Port {port} was not connected: {answer}"); // Something else may use it.
+                _ports.Add(port);
+            });
         }
     }
 
-    /// <summary>Takes away what <see cref="InstallAsync"/> added. Nothing else can start after this, except this.</summary>
-    public Task RemoveAsync()
+    /// <summary>Takes away what <see cref="InstallAsync"/> added. Nothing else can start after this. Returns whether everything is gone.</summary>
+    public Task<bool> RemoveAsync()
     {
         lock (_one) return _removing ??= Task.Run(RemoveOnceAsync);
     }
 
     public bool IsRemoving => _removing is not null;
 
-    private async Task RemoveOnceAsync()
+    private async Task<bool> RemoveOnceAsync()
     {
         await _one.WaitAsync(); // What runs now can still add something. Kept, so that nothing starts after it.
-        var ports = _ports;
         if (_installed) await RunNowAsync("uninstall", App);
-        foreach (var port in ports) await RunNowAsync("reverse", "--remove", $"tcp:{port}");
+        foreach (var port in _ports) await RunNowAsync("reverse", "--remove", $"tcp:{port}");
         try
         {
             var left = await RunNowAsync("shell", $"pm list packages {App}") + await RunNowAsync("reverse", "--list");
-            if (_installed && left.Contains(App) || ports.Any(port => left.Contains($"tcp:{port} "))) Console.Error.WriteLine($"Something was left on the phone: {left}");
+            if (!(_installed && left.Contains(App)) && !_ports.Any(port => left.Contains($"tcp:{port} "))) return true;
+            Console.Error.WriteLine($"Something was left on the phone: {left}");
         }
         catch (InvalidOperationException e)
         {
             Console.Error.WriteLine($"Nobody could check that nothing was left on the phone: {e.Message}");
         }
+        return false;
     }
 
     /// <summary>What a tap on a link in a browser does.</summary>
@@ -165,12 +165,18 @@ internal sealed class Phone(string adb, string serial, string? pictures)
     public Task<string> ShellAsync(string command) => RunAsync("shell", command);
 
     /// <exception cref="OperationCanceledException">The test is being stopped.</exception>
-    private async Task<string> RunAsync(params string[] arguments)
+    private Task<string> RunAsync(params string[] arguments) => RunAsync(arguments, _ => { });
+
+    /// <param name="then">Runs before a stop can begin to clean up.</param>
+    private async Task<string> RunAsync(string[] arguments, Action<string> then)
     {
         while (!await _one.WaitAsync(100)) if (IsRemoving) throw new OperationCanceledException("The test is being stopped.");
         try
         {
-            return IsRemoving ? throw new OperationCanceledException("The test is being stopped.") : await RunNowAsync(arguments);
+            if (IsRemoving) throw new OperationCanceledException("The test is being stopped.");
+            var answer = await RunNowAsync(arguments);
+            then(answer);
+            return answer;
         }
         finally
         {

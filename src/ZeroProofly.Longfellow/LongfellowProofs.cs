@@ -19,9 +19,13 @@ public sealed class LongfellowProofs : IZeroKnowledgeProofs
     /// <summary>As much as a site reads in one answer. A real proof has about 360 KB.</summary>
     private const int MaxProofSize = 512 * 1024;
 
+    /// <summary>For each one that is checked. A check takes about 0.3 seconds and a visitor's is given up after 10, so any more would hardly ever have their turn.</summary>
+    internal const int MostWaiting = 100;
+
     private static readonly byte[] True = [0xf5]; // In CBOR.
 
     private readonly LongfellowProofVerifier _library;
+    private int _inside;
 
     /// <summary>Also checks a stored proof, so that a server that cannot check any fails now. That took 5 seconds when we measured it, on a slow system.</summary>
     /// <param name="maxAtOnce">
@@ -44,9 +48,9 @@ public sealed class LongfellowProofs : IZeroKnowledgeProofs
             throw new PlatformNotSupportedException(CannotLoad, e);
         }
         SystemIds = Array.AsReadOnly(_library.SystemIds.Reverse().ToArray()); // Newest first.
-        Working = new WorkingCheck(() => VerifyAsync(StoredProof), TimeProvider.System);
-
-        CheckAnswers(proof => VerifyAsync(proof));
+        // Not through the queue: a full one is not a broken library.
+        Working = new WorkingCheck(() => CheckAnswersAsync(proof => AskAsync(proof, default)), TimeProvider.System);
+        Working.CheckNowAsync().GetAwaiter().GetResult();
     }
 
     public IReadOnlyList<string> SystemIds { get; }
@@ -57,10 +61,24 @@ public sealed class LongfellowProofs : IZeroKnowledgeProofs
     /// <summary>Real, from the Multipaz wallet library and the newest circuit. Its keys were made for one run of our interop test, and nobody uses them.</summary>
     internal static ZeroKnowledgeProof StoredProof { get; } = ReadStoredProof();
 
+    /// <exception cref="InvalidOperationException">Too many proofs are waiting. Each one holds memory.</exception>
     public async Task<bool> VerifyAsync(ZeroKnowledgeProof proof, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(proof);
         if (!SystemIds.Contains(proof.SystemId, StringComparer.Ordinal) || !IsReadable(proof)) return false;
+        try
+        {
+            if (Interlocked.Increment(ref _inside) > MaxAtOnce * (1L + MostWaiting)) throw new InvalidOperationException("Too many proofs are waiting to be checked.");
+            return await AskAsync(proof, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _inside);
+        }
+    }
+
+    private async Task<bool> AskAsync(ZeroKnowledgeProof proof, CancellationToken ct)
+    {
         var holds = await _library.VerifyAsync(new ZkProofRequest
         {
             ZkSystemId = proof.SystemId,
@@ -73,15 +91,15 @@ public sealed class LongfellowProofs : IZeroKnowledgeProofs
             Disclosures = [new ZkDisclosure(proof.Claim.Namespace, proof.Claim.Element, True)],
             Proof = proof.Proof,
         }, ct).ConfigureAwait(false);
-        Working.Answered(holds);
+        Working.Answered();
         return holds;
     }
 
     /// <summary>Asks about a proof that holds, and about the same one for another time, which does not.</summary>
-    internal static void CheckAnswers(Func<ZeroKnowledgeProof, Task<bool>> verify)
+    internal static async Task CheckAnswersAsync(Func<ZeroKnowledgeProof, Task<bool>> verify)
     {
         var another = StoredProof with { Timestamp = "2000-01-01T00:00:00Z" };
-        if (!verify(StoredProof).GetAwaiter().GetResult() || verify(another).GetAwaiter().GetResult())
+        if (!await verify(StoredProof).ConfigureAwait(false) || await verify(another).ConfigureAwait(false))
             throw new InvalidOperationException("The proof library gave a wrong answer about a stored proof, so it cannot be trusted on this server.");
     }
 

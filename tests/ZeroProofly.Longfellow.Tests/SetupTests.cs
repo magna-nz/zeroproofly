@@ -96,20 +96,18 @@ public class SetupTests
     [Theory]
     [InlineData("works", HealthStatus.Healthy, null)]
     [InlineData("busy", HealthStatus.Degraded, "Busy.")]
-    [InlineData("refuses", HealthStatus.Unhealthy, "Not ready: InvalidOperationException.")]
     [InlineData("fails", HealthStatus.Unhealthy, "Not ready: OutOfMemoryException.")]
     public async Task The_health_check_says_what_is_wrong_but_no_details(string library, HealthStatus status, string? description)
     {
         WorkingCheck? working = null;
         working = new WorkingCheck(library switch
         {
-            "works" => () => Task.FromResult(true),
-            "refuses" => () => Task.FromResult(false),
+            "works" => () => Task.CompletedTask,
             "fails" => () => throw new OutOfMemoryException("a detail"),
             _ => () =>
             {
-                working!.Answered(holds: false);
-                return new TaskCompletionSource<bool>().Task;
+                working!.Answered();
+                return new TaskCompletionSource().Task;
             }
         }, new FastClock());
         var health = new LongfellowHealth(working, isDevelopment: false, LoggerFactory.Create(_ => { }).CreateLogger("test"));

@@ -50,11 +50,11 @@ public class InputTests
     public void A_document_type_with_a_zero_is_refused(string docType) => Assert.False(LongfellowProofs.IsReadable(Real.Newest with { Claim = MdocClaim.AgeOver18 with { DocType = docType } }));
 
     [Fact]
-    public void A_library_that_gives_a_wrong_answer_at_the_start_is_not_used()
+    public async Task A_library_that_accepts_or_refuses_everything_is_found()
     {
-        LongfellowProofs.CheckAnswers(proof => Task.FromResult(proof == Real.Newest));
-        Assert.Throws<InvalidOperationException>(() => LongfellowProofs.CheckAnswers(_ => Task.FromResult(true)));
-        Assert.Throws<InvalidOperationException>(() => LongfellowProofs.CheckAnswers(_ => Task.FromResult(false)));
+        await LongfellowProofs.CheckAnswersAsync(proof => Task.FromResult(proof == Real.Newest));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => LongfellowProofs.CheckAnswersAsync(_ => Task.FromResult(true)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => LongfellowProofs.CheckAnswersAsync(_ => Task.FromResult(false)));
     }
 
     [Theory]

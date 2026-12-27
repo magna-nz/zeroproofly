@@ -5,23 +5,16 @@ public class WorkingCheckTests
     private readonly Clock _clock = new();
     private int _checks;
 
-    private WorkingCheck Create(Func<Task<bool>> check)
+    private WorkingCheck Create(Func<Task> check) => new(() =>
     {
-        WorkingCheck? working = null;
-        // Like LongfellowProofs, which reports every answer.
-        return working = new WorkingCheck(async () =>
-        {
-            Interlocked.Increment(ref _checks);
-            var holds = await check();
-            working!.Answered(holds);
-            return holds;
-        }, _clock);
-    }
+        Interlocked.Increment(ref _checks);
+        return check();
+    }, _clock);
 
     [Fact]
-    public async Task One_good_check_counts_for_a_minute()
+    public async Task Right_answers_count_for_a_minute()
     {
-        var working = Create(() => Task.FromResult(true));
+        var working = Create(() => Task.CompletedTask);
         for (var i = 0; i < 100; i++) Assert.True(await working.IsReadyAsync(default));
         Assert.Equal(1, _checks);
         _clock.Pass(WorkingCheck.GoodFor - TimeSpan.FromSeconds(1));
@@ -33,28 +26,35 @@ public class WorkingCheckTests
     }
 
     [Fact]
-    public async Task A_visitors_good_proof_counts_and_a_bad_one_does_not()
+    public async Task Answers_to_visitors_do_not_show_that_the_library_is_right()
     {
-        var working = Create(() => Task.FromResult(true));
-        working.Answered(holds: false);
-        await working.IsReadyAsync(default);
-        Assert.Equal(1, _checks);
-        _clock.Pass(WorkingCheck.GoodFor);
-        working.Answered(holds: true);
-        await working.IsReadyAsync(default);
-        Assert.Equal(1, _checks);
+        var working = Create(() => throw new InvalidOperationException());
+        working.Answered();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => working.IsReadyAsync(default));
     }
 
     [Fact]
-    public async Task A_library_that_refuses_a_good_proof_or_fails_is_found_each_time()
+    public async Task A_wrong_answer_counts_for_ten_seconds()
     {
-        var refuses = Create(() => Task.FromResult(false));
-        var fails = Create(() => throw new OutOfMemoryException());
-        for (var i = 0; i < 2; i++)
-        {
-            await Assert.ThrowsAsync<InvalidOperationException>(() => refuses.IsReadyAsync(default));
-            await Assert.ThrowsAsync<OutOfMemoryException>(() => fails.IsReadyAsync(default));
-        }
+        var isBroken = true;
+        var working = Create(() => isBroken ? throw new OutOfMemoryException() : Task.CompletedTask);
+        for (var i = 0; i < 100; i++) await Assert.ThrowsAsync<OutOfMemoryException>(() => working.IsReadyAsync(default));
+        Assert.Equal(1, _checks);
+        isBroken = false;
+        _clock.Pass(WorkingCheck.BadFor - TimeSpan.FromSeconds(1));
+        await Assert.ThrowsAsync<OutOfMemoryException>(() => working.IsReadyAsync(default));
+        _clock.Pass(TimeSpan.FromSeconds(1));
+        Assert.True(await working.IsReadyAsync(default));
+        Assert.Equal(2, _checks);
+    }
+
+    /// <summary>Not the same as one that this gave up.</summary>
+    [Fact]
+    public async Task A_check_that_ends_with_a_timeout_of_its_own_is_an_error()
+    {
+        var working = Create(() => throw new TimeoutException());
+        working.Answered();
+        await Assert.ThrowsAsync<TimeoutException>(() => working.IsReadyAsync(default));
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public class WorkingCheckTests
         var hangs = Create(() =>
         {
             started.TrySetResult();
-            return new TaskCompletionSource<bool>().Task;
+            return new TaskCompletionSource().Task;
         });
         for (var i = 0; i < 3; i++)
         {
@@ -84,7 +84,7 @@ public class WorkingCheckTests
         var blocks = Create(() =>
         {
             release.Wait();
-            return Task.FromResult(true);
+            return Task.CompletedTask;
         });
         var ready = blocks.IsReadyAsync(default);
         _clock.Pass(WorkingCheck.Patience);
@@ -95,10 +95,10 @@ public class WorkingCheckTests
     [Fact]
     public async Task Busy_is_not_the_same_as_broken()
     {
-        var busy = Create(() => new TaskCompletionSource<bool>().Task);
+        var busy = Create(() => new TaskCompletionSource().Task);
         var ready = busy.IsReadyAsync(default);
         _clock.Pass(TimeSpan.FromSeconds(5));
-        busy.Answered(holds: false); // Someone else's bad proof.
+        busy.Answered(); // Someone else's proof.
         _clock.Pass(TimeSpan.FromSeconds(5));
         Assert.False(await ready);
 
@@ -112,7 +112,7 @@ public class WorkingCheckTests
     public async Task Whoever_asks_can_stop_waiting()
     {
         using var stop = new CancellationTokenSource();
-        var ready = Create(() => new TaskCompletionSource<bool>().Task).IsReadyAsync(stop.Token);
+        var ready = Create(() => new TaskCompletionSource().Task).IsReadyAsync(stop.Token);
         await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ready);
     }

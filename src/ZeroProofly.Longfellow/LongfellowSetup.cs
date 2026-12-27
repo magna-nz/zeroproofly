@@ -25,8 +25,8 @@ public static class LongfellowSetup
     }
 
     /// <summary>
-    /// Healthy if the site's <see cref="LongfellowProofs"/> found a proof that holds in the last minute. If it did not, this checks a stored one. Degraded if there
-    /// are too many proofs to check in time. In development, also healthy if the site uses something else.
+    /// Asks the site's <see cref="LongfellowProofs"/> about a stored proof that holds and one that does not, at most once a minute while the answers are right.
+    /// Degraded if there are too many proofs to check in time. In development, also healthy if the site uses something else.
     /// </summary>
     public static IHealthChecksBuilder AddZeroProoflyLongfellow(this IHealthChecksBuilder builder, string name = "zeroproofly-longfellow")
     {

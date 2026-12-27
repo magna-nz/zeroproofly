@@ -19,13 +19,17 @@ internal sealed class LinuxProofs : IZeroKnowledgeProofs, IAsyncDisposable
     private readonly Task _reading;
     private int _lastId;
 
-    /// <summary>As the package lists them: the newest circuit, and the one before.</summary>
-    public IReadOnlyList<string> SystemIds { get; }
+    /// <summary>As the package must list them: the newest circuit, and the one before.</summary>
+    public IReadOnlyList<string> SystemIds { get; } =
+    [
+        "longfellow-libzk-v1_7_1_4151_4096_8d079211715200ff06c5109639245502bfe94aa869908d31176aae4016182121",
+        "longfellow-libzk-v1_6_1_4096_2945_137e5a75ce72735a37c8a72da1a8a0a5df8d13365c2ae3d2c2bd6a0e7197c7c6",
+    ];
 
     public ConcurrentQueue<ZeroKnowledgeProof> Asked { get; } = [];
     public ConcurrentQueue<TimeSpan> Times { get; } = [];
 
-    private LinuxProofs(Process process, string[] systemIds) => (_process, SystemIds, _reading) = (process, systemIds, ReadAsync(process.StandardOutput));
+    private LinuxProofs(Process process) => (_process, _reading) = (process, ReadAsync(process.StandardOutput));
 
     public static async Task<LinuxProofs> StartAsync(string app)
     {
@@ -34,7 +38,8 @@ internal sealed class LinuxProofs : IZeroKnowledgeProofs, IAsyncDisposable
             start.ArgumentList.Add(argument);
         var process = Process.Start(start)!;
         var ready = await process.StandardOutput.ReadLineAsync() ?? throw new InvalidOperationException("The proof checker did not start.");
-        return new LinuxProofs(process, JsonSerializer.Deserialize<string[]>(ready)!);
+        var proofs = new LinuxProofs(process);
+        return JsonSerializer.Deserialize<string[]>(ready)!.SequenceEqual(proofs.SystemIds) ? proofs : throw new InvalidOperationException($"The proof checker supports other circuits: {ready}");
     }
 
     public async Task<bool> VerifyAsync(ZeroKnowledgeProof proof, CancellationToken ct = default)

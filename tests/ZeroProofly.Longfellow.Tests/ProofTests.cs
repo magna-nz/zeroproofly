@@ -175,12 +175,31 @@ public class ProofTests
         Assert.Equal(asked.Select(a => a.Holds), answers);
     }
 
-    /// <summary>Otherwise the health check would do work that visitors' proofs have done already.</summary>
     [Fact]
-    public void A_proof_that_held_a_moment_ago_shows_that_the_library_works()
+    public async Task Only_so_many_may_wait()
     {
         Real.Require();
-        Assert.True(new LongfellowProofs(1).Working.IsReadyAsync(default).IsCompletedSuccessfully); // It checked one when it was made.
+        var one = new LongfellowProofs(maxAtOnce: 1);
+        using var stop = new CancellationTokenSource();
+        var asked = Enumerable.Range(0, LongfellowProofs.MostWaiting + 51).Select(_ => one.VerifyAsync(Real.Newest, stop.Token)).ToArray();
+        var refused = asked.Where(a => a.IsFaulted).ToArray();
+        Assert.InRange(refused.Length, 40, 50); // A few could be done already.
+        Assert.All(refused, r => Assert.IsType<InvalidOperationException>(r.Exception!.InnerException));
+
+        // They do not count as a broken library, and their places are free again.
+        var ready = one.Working.CheckNowAsync();
+        await stop.CancelAsync();
+        await Task.WhenAll(asked).ContinueWith(_ => { }, TestContext.Current.CancellationToken);
+        await ready;
+        Assert.All(await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => one.VerifyAsync(Real.Newest))), Assert.True);
+    }
+
+    /// <summary>The constructor asked, so the health check need not.</summary>
+    [Fact]
+    public void The_library_is_asked_at_the_start()
+    {
+        Real.Require();
+        Assert.True(new LongfellowProofs(1).Working.IsReadyAsync(default).IsCompletedSuccessfully); // Without any wait.
     }
 
     [Fact]

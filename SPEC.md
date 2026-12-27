@@ -134,9 +134,10 @@ A check starts on its own thread, and is given up after 10 seconds with `CheckUn
 
 `ZeroProofly.Longfellow` gives step 7 to Google's Longfellow 0.9, through `Tessio.Verifier.Core.Mdoc.Zk` 0.49.0. We have reviewed neither. It accepts the circuits `longfellow-libzk-v1_7_1_4151_4096_8d07...` and `longfellow-libzk-v1_6_1_4096_2945_137e...`, and asks for the first.
 
-- Every value in step 7 **must** reach the library, and so **must** the whole system ID, not only its hash.
+- Every value in step 7 **must** reach the library, and the whole system ID **must** be one of these two. The library itself looks only at the hash in it.
 - The library passes the time and the document type to C code without their length. So a time in any other form than `2026-12-21T00:00:00Z`, and a document type with a zero byte in it, **must** be refused first.
 - A proof over 512 KiB is refused without a check.
+- For each proof that may be checked at once, 100 may wait. Any more are not checked, and end as `CheckUnavailable`.
 - The app does not start on a system where the library cannot check proofs. That includes one where it refuses a stored proof that holds, or accepts one that does not.
 
 ### Finishing in the browser

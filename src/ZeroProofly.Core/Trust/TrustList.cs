@@ -37,7 +37,7 @@ public static class TrustList
             ["wallet_attesters"] = new JsonArray([.. content.WalletAttesters.Select(a =>
                 new JsonObject { ["name"] = a.Name, ["jwk"] = Jwk.FromPublicKey(a.PublicKey) })]),
         };
-        var jwt = await SignedJwt.CreateAsync(signer, Type, [], claims, ct).ConfigureAwait(false);
+        var jwt = await SignedJwt.CreateAsync(signer, Type, [], claims, ct: ct).ConfigureAwait(false);
         try
         {
             Read(jwt, signer.PublicKey, listIssuer, issuedAt); // One set of rules for writing and reading.

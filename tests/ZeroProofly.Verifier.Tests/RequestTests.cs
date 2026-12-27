@@ -235,6 +235,33 @@ public class RequestTests
         }
     }
 
+    /// <summary>A key service may move to its next key at any moment. The certificate was chosen a little earlier.</summary>
+    [Fact]
+    public async Task A_request_is_never_signed_by_another_key_than_its_certificates()
+    {
+        _site.Keys = new KeySet([new CertifiedKey(new MovingKey(), _site.Keys.Keys[0].CertificateDer)], []);
+        await Assert.ThrowsAsync<SigningKeyException>(() => _site.Verifier.CreateRequestAsync(Site.Session, Site.Over18, ProofFlow.SameDevice));
+    }
+
+    /// <summary>Moves to its next key once the site has compared it with the certificate.</summary>
+    private sealed class MovingKey : ISigningKey
+    {
+        private bool _hasMoved;
+        private ISigningKey Now => _hasMoved ? TestKeys.Issuer : TestKeys.Site;
+
+        public byte[] PublicKey
+        {
+            get
+            {
+                var publicKey = Now.PublicKey;
+                _hasMoved = true;
+                return publicKey;
+            }
+        }
+
+        public Task<byte[]> SignAsync(byte[] message, CancellationToken ct = default) => Now.SignAsync(message, ct);
+    }
+
     private sealed class RefusingKey : ISigningKey
     {
         public byte[] PublicKey => TestKeys.Site.PublicKey;

@@ -109,12 +109,12 @@ internal sealed class IssuerSession(WalletHttp http, Core.TrustedIssuer trusted,
             ["htm"] = "POST", ["htu"] = url, ["iat"] = clock.GetUtcNow().ToUnixTimeSeconds(), ["jti"] = Base64Url.Encode(RandomNumberGenerator.GetBytes(16)),
         };
         if (accessToken is not null) claims["ath"] = Base64Url.Encode(SHA256.HashData(Encoding.UTF8.GetBytes(accessToken)));
-        return SignedJwt.CreateAsync(dpopKey, "dpop+jwt", new JsonObject { ["jwk"] = Jwk.FromPublicKey(dpopKey.PublicKey) }, claims, ct);
+        return SignedJwt.CreateAsync(dpopKey, "dpop+jwt", new JsonObject { ["jwk"] = Jwk.FromPublicKey(dpopKey.PublicKey) }, claims, ct: ct);
     }
 
     private Task<string> SignProofAsync(ISigningKey key, string nonce, CancellationToken ct) => SignedJwt.CreateAsync(key, "openid4vci-proof+jwt",
         new JsonObject { ["jwk"] = Jwk.FromPublicKey(key.PublicKey) },
-        new JsonObject { ["aud"] = IssuerId, ["iat"] = clock.GetUtcNow().ToUnixTimeSeconds(), ["nonce"] = nonce }, ct);
+        new JsonObject { ["aud"] = IssuerId, ["iat"] = clock.GetUtcNow().ToUnixTimeSeconds(), ["nonce"] = nonce }, ct: ct);
 
     /// <summary>One bad credential refuses them all.</summary>
     private List<WalletCredential> Check(JsonElement reply, IReadOnlyList<ISigningKey> keys, MdocClaim claim)

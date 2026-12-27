@@ -42,14 +42,16 @@ public sealed class SignedJwt
     public bool Verify(byte[] publicKey) => P256.Verify(publicKey, _signedBytes, _signature);
 
     /// <summary>Adds typ and alg to the header.</summary>
-    public static async Task<string> CreateAsync(ISigningKey key, string type, JsonObject extraHeader, JsonObject claims, CancellationToken ct = default)
+    /// <param name="certificateDer">The key's certificate, if the receiver checks the signature against one.</param>
+    /// <exception cref="Keys.SigningKeyException">The signature does not match the certificate, or without one the key.</exception>
+    public static async Task<string> CreateAsync(ISigningKey key, string type, JsonObject extraHeader, JsonObject claims, byte[]? certificateDer = null, CancellationToken ct = default)
     {
         var header = extraHeader.DeepClone().AsObject();
         header["typ"] = type;
         header["alg"] = P256.JoseName;
 
         var signedText = $"{EncodeJson(header)}.{EncodeJson(claims)}";
-        var signature = await key.SignCheckedAsync(Encoding.ASCII.GetBytes(signedText), null, ct).ConfigureAwait(false);
+        var signature = await key.SignCheckedAsync(Encoding.ASCII.GetBytes(signedText), certificateDer, ct).ConfigureAwait(false);
         return $"{signedText}.{Base64Url.Encode(signature)}";
     }
 

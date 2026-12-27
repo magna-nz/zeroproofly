@@ -168,7 +168,7 @@ An issuer writes rules over what it knows about a user. Only a yes is put in a c
 ## 10. Keys, secrets and shared storage
 
 - A private key is 32 bytes, in base64 in the settings. A key service can hold it instead, through `IKeyRing` and `ISigningKey`.
-- Every signature is checked before it is used, so a key service that is set up wrongly cannot hand out bad credentials.
+- Every signature is checked before it is used, against the certificate that goes with it, so a key service that is set up wrongly cannot hand out bad credentials or requests.
 - Keys rotate without a restart. The old certificate stays published until its credentials have expired.
 - Storage (`ITransactionStore`) **must** be atomic across servers. `ZeroProofly.Redis` works with Redis 6.2 or later and with Valkey. It **must** have the `noeviction` policy, which the store checks.
 - **An issuer's storage must survive a restart.** It remembers which document type each key has signed. If it is lost, or an old backup is restored, make new keys before you change the issuer's facts to another type.

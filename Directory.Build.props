@@ -5,14 +5,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>0.1.0</Version>
+    <Version>0.1.0-preview.1</Version>
   </PropertyGroup>
 
   <PropertyGroup>
     <Authors>ZeroProofly contributors</Authors>
     <RepositoryUrl>https://github.com/magna-nz/zeroproofly</RepositoryUrl>
     <PackageProjectUrl>https://magna-nz.github.io/zeroproofly/</PackageProjectUrl>
-    <PackageTags>age-verification;privacy;credentials;openid4vp;openid4vci;mdoc;zero-knowledge;longfellow</PackageTags>
+    <PackageTags>age-verification;zero-knowledge;zero-knowledge-proofs;zkp;privacy;identity;verifiable-credentials;openid4vci;openid4vp;mdoc;iso-18013-5;longfellow</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageReleaseNotes>https://github.com/magna-nz/zeroproofly/releases/tag/v$(Version)</PackageReleaseNotes>

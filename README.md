@@ -1,33 +1,95 @@
-# ZeroProofly
+<div align="center">
+  <img src="docs/mark.svg" alt="ZeroProofly logo: a zero with a tick inside" width="96" />
+  <h1>ZeroProofly</h1>
+  <p><strong>.NET libraries that let a person prove one fact, such as being over 18, without showing who they are.</strong></p>
+  <p>
+    <a href="https://github.com/magna-nz/zeroproofly/actions/workflows/ci.yml"><img src="https://github.com/magna-nz/zeroproofly/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+    <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-14264a" alt="MIT licence" /></a>
+  </p>
+  <p><a href="https://magna-nz.github.io/zeroproofly/">Documentation</a> · <a href="STATUS.md">Status</a> · <a href="SPEC.md">Specification</a></p>
+  <img src="docs/how-it-works.gif" alt="Animation in five steps. A bank checks its own records and gives Alice's wallet a signed credential that says over 18. A wine shop asks if she is over 18. She agrees, and her wallet makes a new proof. The shop learns only that the answer is yes and that her bank signed it. Another site gets a different proof, and nothing in the two proofs shows that both came from Alice." width="820" />
+</div>
 
-.NET libraries that let a person prove one fact, such as being over 18, with a zero-knowledge proof. The site learns that the answer is yes and who vouches for it. It does not receive a name, a date of birth, or anything it could recognise the person by.
-
-> **Preview.** Nobody outside the project has reviewed its security, and it has not been tried on a phone. Do not rely on it for anything important yet. See [where it is at](STATUS.md) and its [limits](SPEC.md#12-known-limits).
+> **This is a preview.** Nobody outside the project has reviewed its security. It has not been tried on a phone, and nothing is on NuGet yet. Do not rely on it for anything important. See [what works](STATUS.md) and the [limits](SPEC.md#12-known-limits).
 
 ## How it works
 
-1. An **issuer** that already knows the person, such as a bank, puts a signed credential in their **wallet** app.
+Many sites must know one thing about a visitor, such as "over 18". Asking for a photo of an ID gives them far more than that, and they then have to keep it safe.
+
+With ZeroProofly, the visitor proves only the one fact:
+
+1. An **issuer** that already knows the person, such as a bank, puts a signed **credential** in their **wallet** app.
 2. A **site** asks a yes/no question, such as "over 18?".
-3. The wallet asks its owner, then makes a new proof for that request. The proof shows that it holds a valid credential from the issuer that says yes, without showing the credential.
-4. The site checks the proof.
+3. The wallet asks its owner, then makes a **zero-knowledge proof** for that request. It shows that the wallet holds a valid credential from that issuer, without showing the credential.
+4. The site checks the proof. It learns that the answer is yes, and which issuer vouches for it. It gets no name, no date of birth, and nothing in the proof that it could recognise the person by.
 
-Two proofs from one credential look unrelated. So two sites cannot tell that they met the same person, and neither can one site on two visits. The [interop test](interop/README.md) looks for anything that repeats, with a real wallet library.
+Two proofs from one credential look unrelated. So two sites cannot compare proofs to find out that they met the same person. The [interop test](interop/README.md) looks for anything that repeats, with a real wallet library.
 
-## Built on existing standards
+You write ordinary ASP.NET Core code, and need no knowledge of the mathematics. ZeroProofly is the code for the issuer and the site. The wallet is someone else's app.
 
-ZeroProofly does not invent a protocol or any cryptography.
+## Try it
 
-| Part | Standard |
-|---|---|
-| Credentials | ISO/IEC 18013-5 (mdoc), also used for mobile driving licences |
-| Collecting them | [OpenID4VCI 1.0](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html) |
-| Asking for proofs | [OpenID4VP 1.0](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html) |
-| Signatures | ES256 (P-256) |
-| Zero-knowledge proofs | [Longfellow](https://github.com/google/longfellow-zk), made by Google |
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download), and no phone.
 
-How a site asks for these proofs has no final standard yet. ZeroProofly uses the names that the [Multipaz](https://github.com/openwallet-foundation/multipaz) wallet library reads. [SPEC.md](SPEC.md) lists the choices we made and the few rules we added.
+```bash
+git clone https://github.com/magna-nz/zeroproofly
+cd zeroproofly
+dotnet run --project samples/Over18
+```
+
+It runs an issuer, a shop and a pretend wallet on your computer. The proofs in it are pretend ones, which hide nothing. [samples/Issuer](samples/Issuer) and [samples/Website](samples/Website) are two apps to copy, and [samples/Website.Tests](samples/Website.Tests) shows how to test them.
+
+Nothing is on NuGet yet, so [refer to the projects in your copy](https://magna-nz.github.io/zeroproofly/install.html#your-app) for now.
+
+## Site
+
+Name the issuer that you trust, and what checks the proofs:
+
+```csharp
+builder.Services.AddZeroProoflyVerifier("https://shop.example", site =>
+{
+    site.Trust("ExampleBank", MdocClaim.AgeOver18);
+    // ...
+    if (builder.Environment.IsDevelopment())
+    {
+        site.Proofs = _ => new PretendProofs(); // Works only with the test wallet.
+        site.UseDevelopmentDefaults();
+    }
+    else
+    {
+        site.Proofs = _ => new LongfellowProofs(); // Your class: see "Checking the proofs".
+    }
+});
+```
+
+Then ask, and decide what happens:
+
+```csharp
+app.MapZeroProoflyVerifier().RequireRateLimiting("visitors");
+
+app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =>
+{
+    if (!result.IsValid)
+    {
+        return Results.Redirect("/sorry");
+    }
+    // The visitor is over 18. Remember it in your own session, then:
+    return Results.Redirect("/wine");
+}).RequireRateLimiting("visitors");
+```
+
+```html
+<form method="post" action="/age-check"><button>Prove I'm over 18</button></form>
+```
+
+**You bring the library that checks the proof itself.** ZeroProofly checks everything around it: the request, the issuer, the time, and that an answer is used once. We know of one .NET library for the rest, and it runs on Linux x64 only. [Checking the proofs](https://magna-nz.github.io/zeroproofly/checking.html) has the class to copy.
+
+**Behind nginx, set `client_max_body_size 2m;`.** An answer is about 630 KB for one fact and 1.25 MB for two, and nginx refuses more than 1 MB by default.
 
 ## Issuer
+
+`UserRecords` is your class that looks up a user:
 
 ```csharp
 builder.Services.AddZeroProoflyIssuer<UserRecords>("https://id.example", issuer =>
@@ -40,58 +102,51 @@ builder.Services.AddZeroProoflyIssuer<UserRecords>("https://id.example", issuer 
 });
 
 var app = builder.Build();
+app.UseRateLimiter();
 app.MapZeroProoflyIssuer().RequireRateLimiting("wallets");
 ```
 
-`UserRecords` is your class that looks up a user. Then offer the credential to someone who is signed in:
+Then offer the credential to someone who is signed in:
 
 ```csharp
-var offer = await issuer.CreateOfferAsync(userId, "age_over_18"); // Null if the answer is not yes.
-```
-
-`offer.Link` opens their wallet, which collects the credential. Also show them `offer.TransactionCode`, because the wallet asks for it. It stops someone else who gets hold of the link.
-
-**All facts of one issuer must have the same document type.** Ages, such as over 18 and over 65, go together. A fact of your own, such as "club member", needs a second issuer with its own key. A proof does not show which type a credential has, so with one key a person could pass one fact off as the other. The library enforces this.
-
-## Site
-
-```csharp
-builder.Services.AddZeroProoflyVerifier("https://shop.example", site =>
+var offer = await issuer.CreateOfferAsync(userId, "age_over_18");
+if (offer is null)
 {
-    site.Trust("ExampleBank", MdocClaim.AgeOver18);
-    site.Proofs = services => new MyProofChecker(); // See below.
-    if (builder.Environment.IsDevelopment())
-    {
-        site.UseDevelopmentDefaults();
-    }
-});
-
-var app = builder.Build();
-app.MapZeroProoflyVerifier().RequireRateLimiting("visitors");
-app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =>
-    Results.Redirect(result.IsValid ? "/wine" : "/sorry")).RequireRateLimiting("visitors");
+    return Results.Text("We can't confirm this for you."); // Not over 18, or not known.
+}
 ```
 
-```html
-<form method="post" action="/age-check"><button>Prove I'm over 18</button></form>
-```
+`offer.Link` opens their wallet. Also show them `offer.TransactionCode`, because the wallet asks for it. It stops someone else who gets hold of the link.
 
-**You choose what checks the proof itself**, by implementing `IZeroKnowledgeProofs`. ZeroProofly checks everything around it: the request, the issuer, the dates and that it is used once. The [interop test](interop/checker/Program.cs) shows how with `Tessio.Verifier.Core.Mdoc.Zk`, which runs on Linux x64 only. In development, use `PretendProofs` from `ZeroProofly.Testing`.
+**All facts of one issuer must have the same document type.** Ages go together, such as over 18 and over 65. A [fact of your own](https://magna-nz.github.io/zeroproofly/facts.html), such as "club member", needs a second issuer with its own key. With one key, a person could pass one fact off as the other. The library enforces this.
 
-An answer is about 630 KB for one fact and 1.25 MB for two. nginx refuses more than 1 MB unless you raise `client_max_body_size`.
+## Limits
 
-## Try it
+The most important ones. [All of them](SPEC.md#12-known-limits) are in the specification.
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+- **There is no wallet app that we know works with it.** We have tested only the [Multipaz](https://github.com/openwallet-foundation/multipaz) wallet library, on desktop Java.
+- **People can lend their credentials**, and nobody can tell.
+- **A QR code can be passed on** to someone else. A button on the same device cannot.
+- **A credential cannot be recalled.** It works until it expires, after 2 to 3 weeks by default.
+- **A large quantum computer could forge credentials.** The proofs work only with P-256 signatures.
+- **Cookies, accounts and IP addresses** still identify people.
 
-```bash
-dotnet run --project samples/Over18
-```
+## Built on existing standards
 
-It runs an issuer, a shop and a pretend wallet on your computer, with pretend proofs. [samples/Issuer](samples/Issuer) and [samples/Website](samples/Website) are apps to copy.
+ZeroProofly does not invent a protocol or any cryptography.
+
+| Part | Standard |
+|---|---|
+| Credentials | [ISO/IEC 18013-5](https://www.iso.org/standard/69084.html) (mdoc), also used for mobile driving licences |
+| Collecting them | [OpenID4VCI 1.0](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html) |
+| Asking for proofs | [OpenID4VP 1.0](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html) |
+| Signatures | ES256 (P-256) |
+| Zero-knowledge proofs | [Longfellow](https://github.com/google/longfellow-zk), made by Google |
+
+How a site asks for these proofs has no final standard yet. We use the names that Multipaz reads. [SPEC.md](SPEC.md) lists our choices and the few rules we added.
 
 ## Where it came from
 
-The code started as a copy of [Bareproof](https://github.com/magna-nz/bareproof), by the same author. Bareproof signs with ML-DSA-65, which is designed to resist quantum computers, but its proofs show the whole credential. ZeroProofly hides the credential, and uses P-256, which a large quantum computer could break.
+The code started as a copy of [Bareproof](https://github.com/magna-nz/bareproof), by the same author. Bareproof signs with ML-DSA-65, which is designed to resist quantum computers, but its proofs show the whole credential. ZeroProofly hides the credential, and uses P-256.
 
 [Report a security problem](SECURITY.md) · [MIT licence](LICENSE)

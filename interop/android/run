@@ -58,7 +58,7 @@ fi
 mkdir -p "$here/src/debug/res/raw"
 cp "$authority/ca.pem" "$here/src/debug/res/raw/test_ca.pem"
 
-(cd "$here" && exec "$gradle" --no-daemon -q assembleDebug) &
+(cd "$here" && exec "$gradle" --no-daemon -q assembleDebug testDebugUnitTest) &
 wallet=$!
 (cd "$here/../checker" && exec dotnet publish -c Release -r linux-x64 --self-contained false -o "$checker/app" -v quiet --nologo) & # The proof library is only built for Linux x64.
 proofs=$!
@@ -75,6 +75,8 @@ if [ -n "$emulator" ]; then
         sleep 1
         waited=$((waited + 1))
     done
+    # It is ours, and not one that somebody else started meanwhile.
+    if ! kill -0 "$emulator" 2>/dev/null; then echo "The emulator stopped:" >&2; tail -20 "$checker/emulator.log" >&2; exit 1; fi
     for name in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb" -s "$phone" shell settings put global "$name" 0; done
 fi
 dotnet run --project "$here/trial" -c Release --no-build -- "$adb" "$phone" "$here/build/outputs/apk/debug/wallet-debug.apk" "$authority" "$checker/app" ${pictures:+"$pictures"}

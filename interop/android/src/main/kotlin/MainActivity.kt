@@ -19,7 +19,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -46,7 +45,7 @@ sealed interface Screen {
 class WalletApp : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val wallet = scope.async(start = CoroutineStart.LAZY) { Wallet.open(this@WalletApp) }
-    private var job: Job? = null
+    private val jobs = OneAtATime(scope)
     val screen = MutableStateFlow<Screen>(Screen.Busy("Opening"))
 
     override fun onCreate() {
@@ -66,20 +65,15 @@ class WalletApp : Application() {
     }
 
     /** One thing at a time. A new link takes the place of what was open. */
-    private fun start(block: suspend () -> Unit) {
-        val last = job
-        job = scope.launch {
-            last?.cancel()
-            last?.join()
-            try {
-                block()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val reason = generateSequence<Throwable>(e) { it.cause }.take(8).joinToString(" < ") { "${it.javaClass.simpleName}: ${it.message}" }
-                TestLog.write("failed") { put("error", reason) }
-                screen.value = Screen.Done("That did not work", reason)
-            }
+    private fun start(block: suspend () -> Unit) = jobs.start {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val reason = generateSequence<Throwable>(e) { it.cause }.take(8).joinToString(" < ") { "${it.javaClass.simpleName}: ${it.message}" }
+            TestLog.write("failed") { put("error", reason) }
+            screen.value = Screen.Done("That did not work", reason)
         }
     }
 

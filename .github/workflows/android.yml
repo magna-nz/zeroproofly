@@ -58,7 +58,7 @@ jobs:
           # Maven sometimes refuses a download too.
           mkdir -p interop/android/src/debug/res/raw
           touch interop/android/src/debug/res/raw/test_ca.pem
-          for wait in 5 15 30; do (cd interop/android && gradle --no-daemon -q compileDebugKotlin) && break; sleep $wait; done
+          for wait in 5 15 30; do (cd interop/android && gradle --no-daemon -q compileDebugUnitTestKotlin) && break; sleep $wait; done
       - name: An app on Android makes real proofs for our sites
         run: interop/android/run --pictures pictures
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

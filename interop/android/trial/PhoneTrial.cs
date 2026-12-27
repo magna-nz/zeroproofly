@@ -31,14 +31,14 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
     private static readonly ProofPolicy Age = ProofPolicy.Require(Over18.Claim);
     private static readonly ProofPolicy Club = ProofPolicy.Require(Member.Claim);
     /// <summary>Change it when you add or remove a check, so that none can go missing unnoticed.</summary>
-    private const int Checks = 30;
+    private const int Checks = 31;
 
-    private readonly List<bool> _results = [];
+    private readonly List<(string Name, bool Passed)> _results = [];
 
     public static async Task<int> RunAsync(string adb, string serial, string apk, string authorityFolder, string checker, string? pictures)
     {
         using var authority = X509Certificate2.CreateFromPemFile(Path.Combine(authorityFolder, "ca.pem"), Path.Combine(authorityFolder, "key.pem"));
-        using var tls = Issue(authority, AgeHost, ClubHost, "shop.example", "plain.example", "games.example", "wary.example", "late.example");
+        using var tls = Issue(authority, AgeHost, ClubHost, "shop.example", "plain.example", "games.example", "wary.example", "greedy.example", "late.example");
         using var wrongName = Issue(authority, "other.example");
         using var stranger = WebServers.MakeTls("fake.example");
         await using var proofs = await LinuxProofs.StartAsync(checker);
@@ -48,11 +48,10 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         if (pictures is not null) Directory.CreateDirectory(pictures);
         var phone = new Phone(adb, serial, pictures);
         var trial = new PhoneTrial(phone, proofs, servers, authority);
-        Task RemoveAsync() => phone.RemoveAsync([.. servers.Ports.Values, .. misnamed.Ports.Values, .. strangers.Ports.Values]);
         void Stop(PosixSignalContext signal)
         {
             signal.Cancel = true;
-            RemoveAsync().Wait(TimeSpan.FromSeconds(20));
+            if (!phone.RemoveAsync().Wait(TimeSpan.FromSeconds(30))) Console.Error.WriteLine("The app may still be on the phone.");
             Environment.Exit(1);
         }
         using var interrupted = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
@@ -61,9 +60,13 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         {
             return await trial.RunAsync(apk, misnamed, strangers);
         }
+        catch (OperationCanceledException) when (phone.IsRemoving)
+        {
+            return 1;
+        }
         finally
         {
-            await RemoveAsync();
+            await phone.RemoveAsync();
         }
     }
 
@@ -95,6 +98,7 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         var plain = await servers.StartSiteAsync("plain.example", trust, encrypt: false);
         var games = await servers.StartSiteAsync("games.example", trust, encrypt: false);
         var wary = await servers.StartSiteAsync("wary.example", new([Trusted(new IssuerDescription(ageId, 2, [strangerKey.CertificateDer]).ToText(), Over18.Claim)], []));
+        var greedy = await servers.StartSiteAsync("greedy.example", trust, encrypt: false, wantsWholeCredential: true);
         var late = await servers.StartSiteAsync("late.example", trust, clock: clock);
         var wrongName = await misnamed.StartSiteAsync("wrong.example", trust);
         var fake = await strangers.StartSiteAsync("fake.example", trust);
@@ -140,7 +144,8 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         await StepAsync("two sites", () => UnlinkableAsync(plain, games));
 
         Console.WriteLine("Refusing");
-        await StepAsync("the owner refuses", () => DeclineAsync(shop));
+        await StepAsync("the owner refuses", () => DeclineAsync(plain));
+        await StepAsync("the whole credential", () => WholeCredentialAsync(greedy));
         await StepAsync("an untrusted issuer", async () => Check("the site refuses a proof from an issuer that it does not trust", (await PresentAsync(wary, Age)).Result.Failure == ProofFailure.UntrustedIssuer));
         await StepAsync("a second use", () => SecondUseAsync(second, plain));
         await StepAsync("expired requests", () => ExpiredAsync(late, clock));
@@ -148,23 +153,25 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         {
             Check("the app does not connect to a site whose certificate another authority signed", (await FailAsync(fake, "other-authority")).Contains("CertPathValidatorException"));
             Check("... or whose certificate is for another name", (await FailAsync(wrongName)).Contains("SSLPeerUnverifiedException"));
-            Check("... and sends them nothing", strangers.Answers.IsEmpty && misnamed.Answers.IsEmpty);
+            Check("... and sends them nothing", strangers.Requests.IsEmpty && misnamed.Requests.IsEmpty);
         });
         await StepAsync("(control) a last proof", async () => Check("(control) over 18 still works", Proved((await PresentAsync(shop, Age)).Result, Over18, ageId)));
 
         await MeasureAsync(apk);
-        var failed = _results.Count(r => !r);
+        var failed = _results.Count(r => !r.Passed);
+        var names = _results.DistinctBy(r => r.Name).Count();
         Console.WriteLine($"{_results.Count - failed} passed, {failed} failed");
-        if (_results.Count != Checks) Console.WriteLine($"There should be {Checks} checks.");
-        return failed == 0 && _results.Count == Checks ? 0 : 1;
+        if (_results.Count != Checks || names != Checks) Console.WriteLine($"There should be {Checks} checks, each with its own name.");
+        return failed == 0 && _results.Count == Checks && names == Checks ? 0 : 1;
     }
 
     private async Task CollectWithCodeAsync(OpenIdIssuer issuer)
     {
         var offer = (await issuer.CreateOfferAsync("ann", Over18.Id))!;
         var wrong = Wrong(offer.TransactionCode!);
+        var requests = servers.Requests.Count;
         await phone.OpenAsync(offer.Link);
-        Check("the app asks before it collects", (await phone.SeeAsync($"Collect from {AgeHost}?", "offer")).Contains("Cancel"), phone.Text);
+        Check("the app asks before it sends the issuer anything", (await phone.SeeAsync($"Collect from {AgeHost}?", "offer")).Contains("Cancel") && servers.Requests.Count == requests, phone.Text, string.Join(' ', servers.Requests));
         await phone.TypeAsync(wrong);
         await phone.TapAsync("Collect");
         Check("a wrong transaction code gives nothing, and the app says so", (await phone.SeeAsync($"Collect from {AgeHost}?", "wrong-code")).Contains(RefusedCode) && !(await phone.LogAsync()).Any(IsCollected), phone.Text);
@@ -216,7 +223,7 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         var issuerSigned = (await phone.LogAsync()).First(e => IsCollected(e) && e.GetProperty("docType").GetString() == Over18.Claim.DocType).GetProperty("issuerSigned").GetBytesFromBase64();
         // Device key, signature, random value and digest: whatever is the same each time a credential is shown, except the issuer's certificate.
         var secrets = Trial.ByteStrings(issuerSigned).Where(b => b.AsSpan().IndexOf(first.Asked.IssuerKey.AsSpan(0, 32)) < 0).ToArray();
-        Check($"none of the credential's {secrets.Length} identifying values is in either site's answer", secrets.Length >= 5 && secrets.All(s => new[] { first, second }.All(a => a.Response.AsSpan().IndexOf(s) < 0)), secrets.Length);
+        Check($"none of the credential's {secrets.Length} identifying values is in either site's answer", secrets.Length == 6 && secrets.All(s => new[] { first, second }.All(a => a.Response.AsSpan().IndexOf(s) < 0)), secrets.Length);
         Check("the two sites' proofs share no 16 bytes in a row", !Trial.ShareRun(first.Asked.Proof, second.Asked.Proof));
         Check("(control) the comparison finds a shared run", Trial.ShareRun(first.Asked.Proof, [1, .. first.Asked.Proof.AsSpan(1000, 16), 2]));
         Check("outside the proof, its size and its time, the answers are the same bytes", Trial.Rest(first) == Trial.Rest(second), Trial.Rest(first), Trial.Rest(second));
@@ -229,12 +236,30 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         var (asked, made) = (proofs.Asked.Count, (await phone.LogAsync()).Count(IsProof));
         var session = Guid.NewGuid().ToString();
         await phone.OpenAsync((await site.CreateRequestAsync(session, Age, ProofFlow.SameDevice)).Link);
-        await phone.SeeAsync("shop.example asks you");
+        await phone.SeeAsync("plain.example asks you");
+        var answers = servers.Answers.Count;
         await phone.TapAsync("Refuse");
         var next = (await phone.NextAsync("declined")).GetProperty("next").GetString();
         var said = await phone.SeeAsync("You said no", "refused");
         var result = await site.CompleteAsync(session, Age, Code(next));
-        Check("the owner refuses: no proof is made, and the site learns only that", said.Contains("shop.example learns only that you refused.") && result.Failure == ProofFailure.Declined && proofs.Asked.Count == asked && (await phone.LogAsync()).Count(IsProof) == made, result, said);
+        var sent = servers.Answers.Skip(answers).Select(a => Encoding.ASCII.GetString(a.Body)).ToArray();
+        Check("the owner refuses: no proof is made, and the site learns only that", said.Contains("plain.example learns only that you refused.") && sent.Length == 1 && IsOnlyError(sent[0], "access_denied") && result.Failure == ProofFailure.Declined && proofs.Asked.Count == asked && (await phone.LogAsync()).Count(IsProof) == made, result, said, string.Join('\n', sent));
+    }
+
+    private async Task WholeCredentialAsync(OpenIdVerifier greedy)
+    {
+        var answers = servers.Answers.Count;
+        await phone.OpenAsync((await greedy.CreateRequestAsync(Guid.NewGuid().ToString(), Age, ProofFlow.OtherDevice)).Link);
+        await phone.NextAsync("failed");
+        var said = await phone.SeeAsync(Failed);
+        var sent = servers.Answers.Skip(answers).Select(a => Encoding.ASCII.GetString(a.Body)).ToArray();
+        Check("the app refuses a site that wants the credential itself, and sends only an error", said.Contains("does not ask for a zero-knowledge proof") && sent.All(s => IsOnlyError(s, "invalid_request")), said, string.Join('\n', sent));
+    }
+
+    private static bool IsOnlyError(string form, string error)
+    {
+        var fields = HttpUtility.ParseQueryString(form);
+        return fields.AllKeys.ToHashSet().SetEquals(["error", "state"]) && fields["error"] == error;
     }
 
     /// <param name="used">An answer that a site has already accepted.</param>
@@ -273,21 +298,25 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         await phone.OpenAsync((await late.CreateRequestAsync(session, Age, ProofFlow.OtherDevice)).Link);
         await phone.SeeAsync("late.example asks you");
         clock.Ahead = TimeSpan.FromMinutes(16);
+        var answers = servers.Answers.Count;
         await phone.TapAsync("Share");
         await phone.NextAsync("failed");
-        Check("the site refuses an answer to a request that expired while the owner decided", (await late.CompleteAsync(session, Age, null)).Failure == ProofFailure.NotAnswered);
+        var sent = servers.Answers.Skip(answers).ToArray();
+        Check("the site refuses an answer to a request that expired while the owner decided", sent is [{ Body.Length: > 100_000 }] && sent[0].Address.StartsWith("https://late.example:") && (await phone.SeeAsync(Failed)).Contains("Unexpected HTTP response") && (await late.CompleteAsync(session, Age, null)).Failure == ProofFailure.NotAnswered, sent.Length, phone.Text);
     }
 
     private async Task<(ProofResult Result, string Said)> PresentAsync(OpenIdVerifier site, ProofPolicy policy, ProofFlow flow = ProofFlow.SameDevice, string? picture = null)
     {
-        var session = Guid.NewGuid().ToString();
+        var (session, checks) = (Guid.NewGuid().ToString(), proofs.Asked.Count);
         var link = (await site.CreateRequestAsync(session, policy, flow)).Link;
         await phone.OpenAsync(link);
         var said = await phone.SeeAsync($"{Host(link)} asks you", picture);
         await phone.TapAsync("Share");
         var next = (await phone.NextAsync("sent")).GetProperty("next").GetString();
         if (picture is not null) await phone.SeeAsync("Proof sent", $"{picture}-sent");
-        return (await site.CompleteAsync(session, policy, Code(next)), said);
+        var result = await site.CompleteAsync(session, policy, Code(next));
+        if (result.IsValid && proofs.Asked.Count - checks != result.Facts.Count) throw new InvalidOperationException("Longfellow did not check every fact.");
+        return (result, said);
     }
 
     /// <summary>To a site that does not encrypt, so that the answer can be read.</summary>
@@ -324,16 +353,18 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         static string Mb(long bytes) => $"{bytes / 1e6:0.0} MB";
         var where = isEmulator ? "an emulator, not a phone. A phone will differ" : $"{await phone.PropertyAsync("ro.product.manufacturer")} {await phone.PropertyAsync("ro.product.model")}";
         Console.WriteLine($"Measured on {where}. Android {await phone.PropertyAsync("ro.build.version.release")}, {await phone.PropertyAsync("ro.product.cpu.abi")}");
-        Console.WriteLine($"  note  making a proof: {times[times.Length / 2]} ms in the middle, {times[0]} to {times[^1]} ms, of {times.Length}");
+        Console.WriteLine($"  note  making a proof: {Middle(times):0} ms in the middle, {times[0]} to {times[^1]} ms, of {times.Length}");
         // Only one proof between the owner's answer and the site's, so not the one with two facts.
         var waits = log.Index().Where(e => Phone.Kind(e.Item) == "sent").Select(e => (Sent: e.Item, Before: log.Take(e.Index).Reverse().TakeWhile(b => Phone.Kind(b) != "sent").ToArray()))
             .Where(e => e.Before.TakeWhile(b => Phone.Kind(b) != "answered").Count(IsProof) == 1)
             .Select(e => e.Sent.GetProperty("at").GetInt64() - e.Before.First(b => Phone.Kind(b) == "answered").GetProperty("at").GetInt64()).Order().ToArray();
-        Console.WriteLine($"  note  from the owner's yes to the site's reply, for one fact: {waits[waits.Length / 2]} ms in the middle, {waits[0]} to {waits[^1]} ms, of {waits.Length}. The site's check takes part of it: {proofs.Times.Select(t => t.TotalMilliseconds).Order().ElementAt(proofs.Times.Count / 2):0} ms in the middle, through the container");
+        Console.WriteLine($"  note  from the owner's yes to the site's reply, for one fact: {Middle(waits):0} ms in the middle, {waits[0]} to {waits[^1]} ms, of {waits.Length}. The site's check takes part of it: {Middle([.. proofs.Times.Select(t => (long)t.TotalMilliseconds).Order()]):0} ms in the middle, through the container");
         Console.WriteLine($"  note  reading the circuits, once each time the app starts: {string.Join(" and ", log.Where(e => Phone.Kind(e) == "circuits").Select(e => e.GetProperty("ms").GetInt64()))} ms");
         Console.WriteLine($"  note  memory while making a proof: up to {extra} MB more than before, and {Most("memoryMostKb")} MB for the whole app");
         Console.WriteLine($"  note  the app: {Mb(new FileInfo(apk).Length)}, of which {Mb(Libraries("arm64-v8a"))} is only for arm64 and {Mb(Libraries("x86_64"))} only for x86_64");
     }
+
+    private static double Middle(long[] ordered) => (ordered[(ordered.Length - 1) / 2] + ordered[ordered.Length / 2]) / 2.0;
 
     /// <summary>Goes on with the next step if one fails.</summary>
     private async Task StepAsync(string name, Func<Task> step)
@@ -378,7 +409,7 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
 
     private void Check(string name, bool passed, params object[] details)
     {
-        _results.Add(passed);
+        _results.Add((name, passed));
         Console.WriteLine($"  {(passed ? "pass" : "FAIL")}  {name}");
         if (!passed) foreach (var detail in details) Console.WriteLine($"        {(detail.ToString() is { Length: > 2000 } text ? text[..2000] : detail)}");
     }

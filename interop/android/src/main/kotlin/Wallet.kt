@@ -29,6 +29,7 @@ import org.multipaz.documenttype.DocumentTypeRepository
 import org.multipaz.mdoc.credential.KeyBoundMdocCredential
 import org.multipaz.mdoc.zkp.ZkSystemRepository
 import org.multipaz.mdoc.zkp.longfellow.LongfellowZkSystem
+import org.multipaz.presentment.PresentmentCredentialMatchSourceOpenID4VP
 import org.multipaz.presentment.PresentmentData
 import org.multipaz.presentment.SimplePresentmentSource
 import org.multipaz.presentment.uriSchemePresentment
@@ -144,6 +145,8 @@ class Wallet private constructor(private val store: DocumentStore, private val k
             zkSystemRepository = proofs,
             showConsentPromptFn = { requester, _, data, _, _ ->
                 val selection = data.select(emptyList())
+                // Multipaz would also send the credential itself, which tells who the owner is.
+                check(selection.matches.all { (it.source as PresentmentCredentialMatchSourceOpenID4VP).credentialQuery.format == "mso_mdoc_zk" }) { "The site does not ask for a zero-knowledge proof" }
                 // The issuer chose the name, so also show the element that the site really gets.
                 val facts = selection.matches.map { match ->
                     val elements = match.claims.keys.joinToString { (it as MdocRequestedClaim).dataElementName }
@@ -159,8 +162,11 @@ class Wallet private constructor(private val store: DocumentStore, private val k
     }
 
     /** Multipaz has checked that the request and the address for the answer belong to this name. */
-    private fun host(requester: Requester): String =
-        (requester.requesterIdentities.single() as OpenID4VPRequesterIdentity).clientId.removePrefix("x509_san_dns:")
+    private fun host(requester: Requester): String {
+        val id = (requester.requesterIdentities.single() as OpenID4VPRequesterIdentity).clientId
+        check(id.startsWith("x509_san_dns:")) { "The request does not name its site" }
+        return id.removePrefix("x509_san_dns:")
+    }
 
     /** What the test looks for in the answers. */
     private suspend fun record(document: Document) {

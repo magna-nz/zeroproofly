@@ -17,21 +17,53 @@ internal sealed class Phone(string adb, string serial, string? pictures)
     private IReadOnlyList<Node> _screen = [];
     private int _seen;
     private int _picture;
+    private readonly SemaphoreSlim _one = new(1);
+    private int[] _ports = [];
+    private bool _installed;
+    private Task? _removing;
 
     public string Text => string.Join('\n', _screen.Select(n => n.Text));
 
     public async Task InstallAsync(string apk, IEnumerable<int> ports)
     {
-        await RunAsync("uninstall", App); // Fails if it is not there, which is fine.
+        await RunAsync("uninstall", App); // One that an earlier test left. Fails if there is none, which is fine.
+        _installed = true;
         var installed = await RunAsync("install", apk);
         if (!installed.Contains("Success")) throw new InvalidOperationException($"The app was not installed: {installed}");
-        foreach (var port in ports) await RunAsync("reverse", $"tcp:{port}", $"tcp:{port}");
+        foreach (var port in ports)
+        {
+            var before = _ports;
+            _ports = [.. before, port]; // First, so that stopping meanwhile also takes this one away.
+            var answer = await RunAsync("reverse", "--no-rebind", $"tcp:{port}", $"tcp:{port}");
+            if (!answer.Contains("error")) continue;
+            _ports = before; // It belongs to something else.
+            throw new InvalidOperationException($"Port {port} was not connected: {answer}");
+        }
     }
 
-    public async Task RemoveAsync(IEnumerable<int> ports)
+    /// <summary>Takes away what <see cref="InstallAsync"/> added. Nothing else can start after this, except this.</summary>
+    public Task RemoveAsync()
     {
-        await RunAsync("uninstall", App);
-        foreach (var port in ports) await RunAsync("reverse", "--remove", $"tcp:{port}");
+        lock (_one) return _removing ??= Task.Run(RemoveOnceAsync);
+    }
+
+    public bool IsRemoving => _removing is not null;
+
+    private async Task RemoveOnceAsync()
+    {
+        await _one.WaitAsync(); // What runs now can still add something. Kept, so that nothing starts after it.
+        var ports = _ports;
+        if (_installed) await RunNowAsync("uninstall", App);
+        foreach (var port in ports) await RunNowAsync("reverse", "--remove", $"tcp:{port}");
+        try
+        {
+            var left = await RunNowAsync("shell", $"pm list packages {App}") + await RunNowAsync("reverse", "--list");
+            if (_installed && left.Contains(App) || ports.Any(port => left.Contains($"tcp:{port} "))) Console.Error.WriteLine($"Something was left on the phone: {left}");
+        }
+        catch (InvalidOperationException e)
+        {
+            Console.Error.WriteLine($"Nobody could check that nothing was left on the phone: {e.Message}");
+        }
     }
 
     /// <summary>What a tap on a link in a browser does.</summary>
@@ -132,7 +164,21 @@ internal sealed class Phone(string adb, string serial, string? pictures)
 
     public Task<string> ShellAsync(string command) => RunAsync("shell", command);
 
+    /// <exception cref="OperationCanceledException">The test is being stopped.</exception>
     private async Task<string> RunAsync(params string[] arguments)
+    {
+        while (!await _one.WaitAsync(100)) if (IsRemoving) throw new OperationCanceledException("The test is being stopped.");
+        try
+        {
+            return IsRemoving ? throw new OperationCanceledException("The test is being stopped.") : await RunNowAsync(arguments);
+        }
+        finally
+        {
+            _one.Release();
+        }
+    }
+
+    private async Task<string> RunNowAsync(params string[] arguments)
     {
         using var process = Start(arguments);
         var (output, errors) = (process.StandardOutput.ReadToEndAsync(), process.StandardError.ReadToEndAsync());

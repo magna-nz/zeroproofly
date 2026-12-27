@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security and limits · ZeroProofly</title>
+<meta name="description" content="What ZeroProofly protects, what it cannot, what has been tested, and how to report a problem.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#protects">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html" aria-current="page">Security and limits</a><ul class="sub-nav"><li><a href="#protects">What it protects</a></li><li><a href="#limits">Known limits</a></li><li><a href="#tested">What is tested</a></li><li><a href="#report">Report a problem</a></li></ul></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="protects">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Reference</div>
+<h1>Security and limits <a class="anchor" href="#protects" aria-label="Link to this section">#</a></h1>
+<p class="lede">What you can rely on, what you cannot, and what nobody has checked yet.</p>
+<div class="note"><p><strong>No outside security expert has reviewed ZeroProofly.</strong> Treat it as something to try, not something to depend on.</p></div>
+<h3>For the person</h3>
+<ul>
+<li>A site does not see the credential, its key, its dates or its signature.</li>
+<li>Two proofs from one credential share nothing that shows it. We look for this in our tests, with a real wallet library.</li>
+<li>The issuer is not told where a proof is used.</li>
+<li>An answer is encrypted to the site that asked.</li>
+</ul>
+<h3>For the site</h3>
+<ul>
+<li>A proof works for one request, once. A copy is useless elsewhere, or later.</li>
+<li>Only issuers that you name are trusted, and each only for the facts that you name.</li>
+<li>An answer with an extra field is refused, so that a wallet or issuer cannot slip in something that identifies the person.</li>
+</ul>
+<h3>For the issuer</h3>
+<ul>
+<li>An offer works once, for a few minutes, with a code that only the user sees.</li>
+<li>A stolen refill token is useless without the wallet's own key.</li>
+<li>Its records stay with it. A credential holds only a yes.</li>
+</ul>
+<p>We rely on others for the cryptography: Google's Longfellow for the proofs, and .NET and Bouncy Castle for the rest. We did not invent any, and we have not reviewed theirs.</p>
+</div>
+<div class="rail"><p class="rail-note">Every security rule is in <a href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">SPEC.md</a>, marked <strong>must</strong>.</p></div>
+</div>
+</section>
+<section class="section" id="limits">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Read this</div>
+<h2>Known limits <a class="anchor" href="#limits" aria-label="Link to this section">#</a></h2>
+<p>These are not bugs that we plan to fix soon. Most come from the design, or from the standards. Decide if you can live with them.</p>
+<div class="table-wrap"><table><thead><tr><th>Limit</th><th>What helps</th></tr></thead><tbody>
+<tr><td><strong>Not reviewed, and not tried on a phone</strong></td><td>Wait, or help us</td></tr>
+<tr><td><strong>Not safe against quantum computers.</strong> Someone with a large one could forge credentials</td><td>Nothing here. The proofs work only with P-256, an older kind of signature</td></tr>
+<tr><td><strong>People can lend their credentials.</strong> Nobody can tell, because proofs cannot be matched</td><td>Wallets that keep keys in the phone's secure hardware and ask for a fingerprint or face. If the risk is high, check the person in another way too</td></tr>
+<tr><td><strong>Two facts can come from two people</strong> who share a wallet</td><td>One rule at one issuer, instead of two facts</td></tr>
+<tr><td><strong>A QR code can be passed on.</strong> A scammer can show theirs to someone else</td><td>The button, on the same device. <code>RelayProtected</code> says which it was</td></tr>
+<tr><td><strong>Anyone who sees a QR code can cancel that proof</strong></td><td>Let the visitor start again</td></tr>
+<tr><td><strong>A credential cannot be recalled</strong> before it expires</td><td>Refills stop at once. Use a short lifetime</td></tr>
+<tr><td><strong>A stolen issuer key</strong> works until sites stop trusting its certificate, and some time after a replacement</td><td>Take its certificate off every list and setting at once</td></tr>
+<tr><td><strong>A dishonest issuer could mark people</strong> with a different certificate for each group, if it works with a site</td><td>Get the issuer's text from a public place, so that everyone has the same one</td></tr>
+<tr><td><strong>You cannot check how another issuer uses its keys.</strong> One key for two document types would let people pass one fact off as another</td><td>Trust only issuers that use each key for one type, or that use this library</td></tr>
+<tr><td><strong>Any wallet can collect credentials</strong>, even a badly made one</td><td>Not solved</td></tr>
+<tr><td><strong>The wallet sees which sites ask</strong></td><td>People must choose a wallet that they trust</td></tr>
+<tr><td><strong>Cookies, accounts and IP addresses</strong> still identify people</td><td>Outside these libraries</td></tr>
+</tbody></table></div>
+<p>The <a href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md#12-known-limits">specification</a> has the same list in more exact words.</p>
+</div>
+</div>
+</section>
+<section class="section" id="tested">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Evidence</div>
+<h2>What is tested <a class="anchor" href="#tested" aria-label="Link to this section">#</a></h2>
+<ul>
+<li>Unit tests and tests in real web servers, for the issuer and the site.</li>
+<li>Storage, with a real Redis.</li>
+<li>Real proofs from the Multipaz wallet library, checked with Longfellow. This includes proofs that must be refused: changed, late, repeated, or from the wrong issuer.</li>
+</ul>
+<p>Not tested: phones, wallet apps that people use, and checking proofs on anything but Linux x64.</p>
+</div>
+<div class="rail"><p class="rail-note"><a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">The interop test</a> lists what it shows and what it does not.</p></div>
+</div>
+</section>
+<section class="section" id="report">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Contact</div>
+<h2>Report a problem <a class="anchor" href="#report" aria-label="Link to this section">#</a></h2>
+<p><strong>Please report security problems privately:</strong> <a href="https://github.com/magna-nz/zeroproofly/security/advisories/new">open a private report on GitHub</a>. Only the maintainers can see it. Please do not use a public issue.</p>
+<p>Say what an attacker could do, and how to reproduce it if you can. Only the newest version gets fixes.</p>
+<p>Anything else can go in <a href="https://github.com/magna-nz/zeroproofly/issues">an issue</a>.</p>
+</div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="trust.html"><span>Previous</span>Trust lists</a><a class="next" href="standards.html"><span>Next</span>Standards</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Issuing · ZeroProofly</title>
+<meta name="description" content="Let your users prove facts that you already know about them.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#set-up">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html" aria-current="page">Issuing</a><ul class="sub-nav"><li><a href="#set-up">Set up</a></li><li><a href="#users">Look up a user</a></li><li><a href="#offer">Offer a credential</a></li><li><a href="#for-sites">What sites need</a></li><li><a href="#refills">Refills and stopping</a></li><li><a href="#options">More options</a></li></ul></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="set-up">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Issuer guide</div>
+<h1>Issuing <a class="anchor" href="#set-up" aria-label="Link to this section">#</a></h1>
+<p class="lede">If you already know facts about your users, you can let them prove those facts to other sites.</p>
+<p>Three things are yours: the <strong>facts</strong> you can state, a class that <strong>looks up a user</strong>, and a page where a signed-in user can <strong>ask for a credential</strong>. The library does the rest.</p>
+<p><code>MapZeroProoflyIssuer</code> adds the five addresses that wallets call. Give them a <a href="going-live.html#limits">rate limit</a>. The address you pass must be the public HTTPS address of the app, with no path.</p>
+<p><code>UseDevelopmentDefaults</code> gives you throwaway keys and storage in memory. In production you need <a href="going-live.html#keys">keys and storage</a> of your own.</p>
+<div class="note"><p><strong>All facts of one issuer must have the same document type.</strong> Ages, such as over 18 and over 65, go together. A fact of your own, such as "club member", needs <a href="facts.html#second-issuer">a second issuer with its own key</a>.</p></div>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">An issuer</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Bank.cs">builder.Services.AddZeroProoflyIssuer&lt;UserRecords&gt;("https://id.example", issuer =&gt;
+{
+    issuer.Facts.Add(Fact.AgeAtLeast(18));
+    if (builder.Environment.IsDevelopment())
+    {
+        issuer.UseDevelopmentDefaults();
+    }
+});
+
+var app = builder.Build();
+app.UseRateLimiter();
+app.MapZeroProoflyIssuer().RequireRateLimiting("wallets");</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="users">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Your data</div>
+<h2>Look up a user <a class="anchor" href="#users" aria-label="Link to this section">#</a></h2>
+<p>Your class answers one question: what do you know about this user? It is made fresh for each question, so it can take your database context in its constructor.</p>
+<ul>
+<li>Return <code>null</code> for someone who may not have credentials, such as a closed account.</li>
+<li>Leave out what you do not know. A missing value is never a yes.</li>
+<li><code>Fact.AgeAtLeast</code> reads <code>birth_date</code>.</li>
+</ul>
+<p>What it returns stays on your server. Only the answer to a rule goes into a credential, and only when the answer is yes. The library asks again before each batch, so changes take effect at the next one.</p>
+<p>How sure you are of a fact is up to you. Sites rely on your word, so do not state an age that the user typed in themselves.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Your user records</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Issuer/UserRecords.cs">public Task&lt;UserAttributes?&gt; GetAsync(string userId, CancellationToken ct = default)
+{
+    // Null means no credentials, and no more refills.
+    if (!Customers.TryGetValue(userId, out var customer) || customer.IsClosed)
+    {
+        return Task.FromResult&lt;UserAttributes?&gt;(null);
+    }
+
+    // Leave out what you don't know.
+    // A missing value is never a yes.
+    return Task.FromResult&lt;UserAttributes?&gt;(new UserAttributes()
+        .Set("birth_date", customer.BirthDate));</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="offer">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Your page</div>
+<h2>Offer a credential <a class="anchor" href="#offer" aria-label="Link to this section">#</a></h2>
+<p>Do this only for the user who is signed in. <code>CreateOfferAsync</code> gives <code>null</code> if the answer is not a clear yes.</p>
+<p>Show two things:</p>
+<ul>
+<li><code>offer.Link</code>, as a button on a phone or a QR code on a computer. It opens the wallet.</li>
+<li><code>offer.TransactionCode</code>, 8 digits that the wallet asks for. It stops someone else who gets hold of the link.</li>
+</ul>
+<p>The link works once, for 5 minutes, and allows 3 tries at the code. The library does not draw QR codes.</p>
+<p>When there is no offer, say something that does not explain why. "Under 18" and "we do not know" should look the same to someone looking over a shoulder.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Offer it</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Bank.cs">var offer = await issuer.CreateOfferAsync(userId, "age_over_18");
+if (offer is null)
+{
+    return Results.Text("We can't confirm this for you."); // Not over 18, or not known.
+}
+return Results.Json(new { offer.Link, offer.TransactionCode });</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="for-sites">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Trust</div>
+<h2>What sites need from you <a class="anchor" href="#for-sites" aria-label="Link to this section">#</a></h2>
+<p>A site trusts you by your exact certificate. Give it the text from <code>ToText()</code>, which holds your address, your certificates and how long your credentials last. Nothing in it is secret.</p>
+<p>Publish it at one public address, so that everyone gets the same. A site must be sure that it came from you, so use HTTPS on your own domain.</p>
+<p>The text changes when you <a href="going-live.html#replace-keys">replace a key</a>. Tell the sites before the new key starts. If there are many, a <a href="trust.html">trust list</a> does this for you.</p>
+<p>Also say publicly what each fact means and how you check it. The rule itself is in your metadata, at <code>/.well-known/openid-credential-issuer</code>, in the field <code>zeroproofly_rule</code>.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">The text for sites</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Bank.cs">var description = await issuer.GetDescriptionAsync();
+return description.ToText();</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="refills">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Over time</div>
+<h2>Refills, and stopping them <a class="anchor" href="#refills" aria-label="Link to this section">#</a></h2>
+<p>A credential lasts between 2 and 3 weeks by default. The wallet can fetch more for 90 days without bothering the user. Each time, the library asks for your user records and checks the rule again.</p>
+<p>When a user leaves, or a fact stops being true:</p>
+<ol>
+<li>Change your records first, so that <code>GetAsync</code> gives <code>null</code> or the new values.</li>
+<li>Call <code>issuer.StopUserAsync(userId)</code>. It ends all of that user's refills and open offers at once.</li>
+</ol>
+<p><strong>You cannot recall a credential that is already in a wallet.</strong> It works until it expires. If that matters, use a shorter lifetime.</p>
+</div>
+</div>
+</section>
+<section class="section" id="options">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Settings</div>
+<h2>More options <a class="anchor" href="#options" aria-label="Link to this section">#</a></h2>
+<p>To change these, use the other form of <code>AddZeroProoflyIssuer</code>, which takes an <a href="https://github.com/magna-nz/zeroproofly/blob/main/src/ZeroProofly.Issuer/OpenId/IssuerTypes.cs"><code>OpenIdIssuerOptions</code></a> and your key ring. You then also register an <code>ISecretSource</code> for the nonce key.</p>
+<div class="table-wrap"><table><thead><tr><th>Option</th><th>Default</th><th>Allowed</th></tr></thead><tbody>
+<tr><td><code>LifetimeWeeks</code></td><td>2</td><td>1 to 12</td></tr>
+<tr><td><code>MaxBatchSize</code></td><td>20 credentials</td><td>1 to 100</td></tr>
+<tr><td><code>MaxBatchesPerDay</code></td><td>10 for each user and fact</td><td>1 to 1000</td></tr>
+<tr><td><code>AllowRefills</code></td><td>Yes</td><td></td></tr>
+<tr><td><code>RefillLifetime</code></td><td>90 days</td><td></td></tr>
+</tbody></table></div>
+<p>Each app can have one issuer and one site.</p>
+</div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="going-live.html"><span>Previous</span>Going live</a><a class="next" href="site.html"><span>Next</span>Asking for a proof</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

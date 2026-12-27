@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asking for a proof · ZeroProofly</title>
+<meta name="description" content="Ask a visitor for one fact, with a button or a QR code, and act on the answer.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#set-up">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html" aria-current="page">Asking for a proof</a><ul class="sub-nav"><li><a href="#set-up">Set up</a></li><li><a href="#button">A button</a></li><li><a href="#qr">A QR code</a></li><li><a href="#several">Several facts</a></li><li><a href="#failures">When it fails</a></li></ul></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="set-up">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Site guide</div>
+<h1>Asking for a proof <a class="anchor" href="#set-up" aria-label="Link to this section">#</a></h1>
+<p class="lede">Name the issuers you trust, say what checks the proofs, and put a button on your page.</p>
+<p><code>Trust</code> names an issuer and the facts that you accept from it. The name is your own. The issuer's details come from the setting <code>ZeroProofly:Site:Issuers:ExampleBank</code>. Its value is the <a href="issuer.html#for-sites">text that the issuer publishes</a>. Get it over HTTPS from the issuer's own domain, because this is what your trust rests on.</p>
+<p><code>Proofs</code> is what checks the proofs themselves. In development it can be <code>PretendProofs</code>, which works only with the <a href="testing.html">pretend wallet</a>. For real ones you <a href="checking.html">write a small class</a>.</p>
+<p><code>MapZeroProoflyVerifier</code> adds the addresses that wallets call, under <code>/zeroproofly</code>. Give them a <a href="going-live.html#limits">rate limit</a>. In production you also need <a href="going-live.html#keys">keys and storage</a>.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">A site</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">builder.Services.AddZeroProoflyVerifier("https://shop.example", site =&gt;
+{
+    site.Trust("ExampleBank", MdocClaim.AgeOver18);
+    site.Trust("ExampleClub", Member);
+    if (builder.Environment.IsDevelopment())
+    {
+        site.Proofs = _ =&gt; new PretendProofs(); // Works only with the test wallet.
+        site.UseDevelopmentDefaults();
+    }
+    else
+    {
+        site.Proofs = _ =&gt; new LongfellowProofs(); // Your class: see "Checking the proofs".
+    }
+});
+
+var app = builder.Build();
+app.UseRateLimiter();
+app.MapZeroProoflyVerifier().RequireRateLimiting("visitors");</code></pre></div><p class="rail-note">Leave out the club if you trust only one issuer.</p></div>
+</div>
+</section>
+<section class="section" id="button">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Same device</div>
+<h2>A button <a class="anchor" href="#button" aria-label="Link to this section">#</a></h2>
+<p>This is for a visitor whose wallet is on the device they are using. <code>MapZeroProoflyCheck</code> does the whole trip: it opens the wallet, takes the answer, and brings the visitor back to your code.</p>
+<p>Your page needs one form. It must be a POST.</p>
+<p>Your code gets a <code>result</code>. If <code>result.IsValid</code> is true, the fact is proved. <strong>Remember that in your own session</strong>, because each result can be read only once.</p>
+<p>The path that you choose, plus <code>/finish</code>, is used too: here <code>/age-check</code> and <code>/age-check/finish</code>.</p>
+<p>If your page sends a Content-Security-Policy with <code>form-action</code>, it must allow <code>'self' openid4vp:</code>. Otherwise the browser does not open the wallet.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Your page</span><span class="cb-lang">html</span></div><pre><code class="language-html">&lt;form method="post" action="/age-check"&gt;
+  &lt;button&gt;Prove I'm over 18&lt;/button&gt;
+&lt;/form&gt;</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Your code</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =&gt;
+{
+    if (!result.IsValid)
+    {
+        return Results.Redirect("/sorry");
+    }
+    // The visitor is over 18. Remember it in your own session, then:
+    return Results.Redirect("/wine");
+}).RequireRateLimiting("visitors");</code></pre></div><p class="rail-note"><a href="https://github.com/magna-nz/zeroproofly/blob/main/samples/Website/Program.cs">The sample shop</a> remembers the answer in a sign-in cookie for a day.</p></div>
+</div>
+</section>
+<section class="section" id="qr">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Another device</div>
+<h2>A QR code <a class="anchor" href="#qr" aria-label="Link to this section">#</a></h2>
+<p>This is for a visitor on a computer, with a wallet on their phone. Start the proof yourself, show the link as a QR code, and ask every few seconds whether there is an answer. The library does not draw the QR code.</p>
+<div class="note"><p><strong>A QR code can be passed on.</strong> Someone could show your code to another person, and use that person's proof. Nothing in the protocol stops it. <code>result.RelayProtected</code> is false for these proofs. Use the button for anything important.</p></div>
+<p>Each browser has one open proof at a time. Starting another replaces it. A request lasts 2 minutes, so offer a new code after that.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Start, then ask for the answer</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">var over18 = ProofPolicy.Require(MdocClaim.AgeOver18);
+// ...
+app.MapPost("/scan/start", async (HttpContext http, BrowserProofs proofs, CancellationToken ct) =&gt;
+{
+    var request = await proofs.StartAsync(http, over18, ProofFlow.OtherDevice, ct);
+    return Results.Json(new { request.Link }); // Your page shows it as a QR code.
+}).RequireRateLimiting("visitors");
+
+// Your page asks every few seconds, until there is an answer.
+app.MapPost("/scan/finish", async (HttpContext http, BrowserProofs proofs, CancellationToken ct) =&gt;
+{
+    var result = await proofs.FinishAsync(http, over18, responseCode: null, ct);
+    if (result.Failure == ProofFailure.NotAnswered)
+    {
+        return Results.Accepted();
+    }
+    // Remember the answer in your own session. It can be read only once.
+    return Results.Json(new { result.IsValid });</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="several">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Policies</div>
+<h2>Several facts <a class="anchor" href="#several" aria-label="Link to this section">#</a></h2>
+<p>A <code>ProofPolicy</code> says what a page needs.</p>
+<ul>
+<li><code>Require</code> asks for one fact.</li>
+<li><code>AllOf</code> asks for both of two facts. Two is the most, because each proof is large.</li>
+<li><code>AnyOf</code> takes up to 4 options, and any one is enough. You learn which one it was, in <code>result.Facts</code>.</li>
+</ul>
+<p>The facts can come from different issuers.</p>
+<p><strong>Two facts do not prove one person.</strong> Two people who share a wallet could each bring one. If that matters, ask one issuer to put both conditions in <a href="facts.html#rules">one rule</a>.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Two policies</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">private static readonly MdocClaim Member = new(
+    "example.club.facts.1", // Document type
+    "example.club.facts.1", // Namespace: the same
+    "member_v1");           // Name and version
+// ...
+// Both facts.
+private static readonly ProofPolicy AdultMember =
+    ProofPolicy.AllOf(MdocClaim.AgeOver18, Member);
+
+// Either fact. result.Facts says which one it was.
+private static readonly ProofPolicy AdultOrMember =
+    ProofPolicy.AnyOf(
+        ProofPolicy.Require(MdocClaim.AgeOver18),
+        ProofPolicy.Require(Member));</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Use one on a page</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">app.MapZeroProoflyCheck("/club-wine", AdultMember, (http, result) =&gt;
+    Results.Redirect(result.IsValid ? "/wine" : "/sorry")).RequireRateLimiting("visitors");</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="failures">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Results</div>
+<h2>When it fails <a class="anchor" href="#failures" aria-label="Link to this section">#</a></h2>
+<p>Show visitors one general message with a way to try again. <code>result.Failure</code> is for your log.</p>
+<p>You cannot tell "under 18" from "has no wallet". A visitor who cannot prove the fact simply does not, so always offer another way.</p>
+<div class="table-wrap"><table><thead><tr><th>Failure</th><th>What it means</th></tr></thead><tbody>
+<tr><td><code>NotAnswered</code></td><td>No answer yet, or it came too late, or it was already read, or it belongs to another page or browser</td></tr>
+<tr><td><code>Declined</code></td><td>The wallet said no. For a QR code, anyone who saw it can cause this</td></tr>
+<tr><td><code>Malformed</code>, <code>ProfileViolation</code></td><td>The answer is not in the form that we accept</td></tr>
+<tr><td><code>WrongClaim</code></td><td>It proves something other than what you asked for</td></tr>
+<tr><td><code>UntrustedIssuer</code></td><td>You do not trust this issuer for this fact, or its certificate is not in use now. Your copy of its text may be old</td></tr>
+<tr><td><code>TrustUnavailable</code></td><td>Your list of issuers could not be read, or is broken</td></tr>
+<tr><td><code>NotValidNow</code></td><td>The time in the proof is more than 5 minutes from yours. Check your clock</td></tr>
+<tr><td><code>InvalidProof</code></td><td>The proof does not hold</td></tr>
+<tr><td><code>CheckUnavailable</code></td><td>Your proof checker failed or took over 10 seconds. The visitor did nothing wrong</td></tr>
+</tbody></table></div>
+</div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="issuer.html"><span>Previous</span>Issuing</a><a class="next" href="checking.html"><span>Next</span>Checking the proofs</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

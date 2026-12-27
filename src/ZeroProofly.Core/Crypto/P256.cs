@@ -53,6 +53,17 @@ internal static class P256
         return key.SignData(message, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
     }
 
+    /// <summary>The x coordinate that both key pairs arrive at. Clear it after use.</summary>
+    /// <exception cref="ArgumentException">Not a point on the curve.</exception>
+    public static byte[] Agree(byte[] privateKey, byte[] otherPublicKey)
+    {
+        RequirePublicKey(otherPublicKey);
+        using var mine = ECDiffieHellman.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, D = privateKey, Q = Point(GetPublicKey(privateKey)) });
+        using var other = ECDiffieHellman.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = Point(otherPublicKey) });
+        using var otherPublic = other.PublicKey;
+        return mine.DeriveRawSecretAgreement(otherPublic);
+    }
+
     /// <exception cref="ArgumentException">Not a point on the curve.</exception>
     public static void RequirePublicKey(byte[] publicKey)
     {

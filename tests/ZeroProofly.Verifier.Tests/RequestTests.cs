@@ -346,6 +346,6 @@ public class RequestTests
 
     [Fact]
     public void Only_the_contracts_types_are_public() =>
-        Assert.Equal(["IZeroKnowledgeProofs", "OpenIdVerifier", "OpenIdVerifierOptions", "ProofFailure", "ProofFlow", "ProofPolicy", "ProofRequest", "ProofResult", "ProvedFact", "ZeroKnowledgeProof"],
+        Assert.Equal(["BrowserProofRequest", "IZeroKnowledgeProofs", "OpenIdVerifier", "OpenIdVerifierOptions", "ProofFailure", "ProofFlow", "ProofPolicy", "ProofRequest", "ProofResult", "ProvedFact", "ZeroKnowledgeProof"],
             typeof(OpenIdVerifier).Assembly.GetExportedTypes().Where(t => t.Namespace == "ZeroProofly.Verifier.OpenId").Select(t => t.Name).Order());
 }

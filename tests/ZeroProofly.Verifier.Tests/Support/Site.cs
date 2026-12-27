@@ -143,9 +143,12 @@ internal sealed class Asked(Site site, string link, string requestId, SignedJwt 
 internal sealed class SpyStore(ITransactionStore inner) : ITransactionStore
 {
     private int _calls;
+    private int _added;
 
     public ConcurrentQueue<byte[]> Written { get; } = [];
     public int Calls => _calls;
+    /// <summary>How many entries really went in.</summary>
+    public int Added => _added;
     /// <summary>Gets the number of the call, from 1.</summary>
     public Func<int, Task>? Before { get; set; }
 
@@ -170,7 +173,9 @@ internal sealed class SpyStore(ITransactionStore inner) : ITransactionStore
     public async Task<bool> TryAddAsync(byte[] owner, byte[] key, byte[] value, DateTimeOffset expiresAt, int ownerLimit = 5, CancellationToken ct = default)
     {
         await Enter(owner, key, value);
-        return Leave(await inner.TryAddAsync(owner, key, value, expiresAt, ownerLimit), ct);
+        var isNew = await inner.TryAddAsync(owner, key, value, expiresAt, ownerLimit);
+        if (isNew) Interlocked.Increment(ref _added);
+        return Leave(isNew, ct);
     }
 
     public async Task RemoveOwnerAsync(byte[] owner, CancellationToken ct = default)

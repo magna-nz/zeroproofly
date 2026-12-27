@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using ZeroProofly.AspNetCore;
 using ZeroProofly.Core.Jose;
 using ZeroProofly.Verifier.OpenId;
 using Microsoft.AspNetCore.Http;
@@ -24,12 +25,50 @@ public sealed class BrowserProofs(OpenIdVerifier verifier, ILogger<BrowserProofs
     public Task<ProofRequest> StartAsync(HttpContext context, ProofPolicy policy, ProofFlow flow, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (ReadSession(context) is not { } session)
-        {
-            session = Base64Url.Encode(RandomNumberGenerator.GetBytes(SecretSize));
-            context.Response.Cookies.Append(CookieName, session, Cookie);
-        }
-        return verifier.CreateRequestAsync(session, policy, flow, ct);
+        return verifier.CreateRequestAsync(OpenSession(context), policy, flow, ct);
+    }
+
+    /// <summary>
+    /// The same through the browser's Digital Credentials API, for a page with a script of your own. Needs <see cref="OpenIdVerifierOptions.Origin"/>.
+    /// Your script gives the request to <c>navigator.credentials.get</c>, and posts the answer to an address that calls <see cref="ReceiveBrowserAnswerAsync"/>.
+    /// <c>MapZeroProoflyCheck</c> does all of this with <c>browserApi: true</c>.
+    /// </summary>
+    public Task<BrowserProofRequest> StartBrowserAsync(HttpContext context, ProofPolicy policy, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return verifier.CreateBrowserRequestAsync(OpenSession(context), policy, ct);
+    }
+
+    /// <summary>
+    /// Reads the answer that your script posts, as JSON: <c>{"protocol":"...","data":{...}}</c>. Writes the reply too, which holds the <c>response_code</c> for
+    /// <see cref="FinishAsync"/>. Refuses a page of any other origin, subdomains included.
+    /// </summary>
+    public async Task ReceiveBrowserAnswerAsync(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        context.Response.Headers.CacheControl = "no-store";
+        if (!IsFromOwnPage(context)) return;
+        // Before the body is read, so that strangers cannot fill the memory with large ones.
+        var session = ReadSession(context);
+        var refusal = session is null ? OpenIdVerifier.UnknownAnswer : await verifier.RefuseUnknownBrowserAnswerAsync(session, context.RequestAborted);
+        await (refusal is not null ? HttpReplies.SendAsync(context.Response, refusal) : HttpReplies.HandleAsync(context, OpenIdVerifier.MaxBodyBytes, (request, body, ct) =>
+            verifier.ReceiveBrowserAnswerAsync(session!, HttpReplies.ContentType(request), body, ct)));
+    }
+
+    /// <summary>Every browser with the Digital Credentials API sends this header, and no page can change it. Otherwise refuses the request.</summary>
+    internal static bool IsFromOwnPage(HttpContext context)
+    {
+        if (context.Request.Headers["Sec-Fetch-Site"].ToString() == "same-origin") return true;
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return false;
+    }
+
+    private static string OpenSession(HttpContext context)
+    {
+        if (ReadSession(context) is { } known) return known;
+        var session = Base64Url.Encode(RandomNumberGenerator.GetBytes(SecretSize));
+        context.Response.Cookies.Append(CookieName, session, Cookie);
+        return session;
     }
 
     /// <summary>
@@ -37,7 +76,7 @@ public sealed class BrowserProofs(OpenIdVerifier verifier, ILogger<BrowserProofs
     /// Keep what you decide in your own session.
     /// </summary>
     /// <param name="policy">What this page needs. It must equal the one the proof was started with.</param>
-    /// <param name="responseCode">For a same-device proof, the <c>response_code</c> after the # of the return address. Null for a QR code.</param>
+    /// <param name="responseCode">For a same-device proof, the <c>response_code</c> after the # of the return address. For the browser's API, the one in the reply. Null for a QR code.</param>
     public async Task<ProofResult> FinishAsync(HttpContext context, ProofPolicy policy, string? responseCode, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(context);

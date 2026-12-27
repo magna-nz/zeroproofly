@@ -87,7 +87,7 @@ internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls, bool por
         var (origin, port) = Address(host);
         var options = new OpenIdVerifierOptions
         {
-            Host = host, RequestUriBase = $"{origin}/zeroproofly/request", ResponseUriBase = $"{origin}/zeroproofly/response", ReturnUri = $"{origin}/back",
+            Host = host, RequestUriBase = $"{origin}/zeroproofly/request", ResponseUriBase = $"{origin}/zeroproofly/response", ReturnUri = $"{origin}/back", Origin = origin,
             EncryptAnswers = encrypt, Proofs = onlySystem is null ? proofs : new OneSystem(proofs, onlySystem), RequestLifetime = TimeSpan.FromMinutes(15),
         };
         var app = await WebServers.StartAsync(tls, b =>

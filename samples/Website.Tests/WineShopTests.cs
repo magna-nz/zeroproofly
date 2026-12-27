@@ -1,4 +1,7 @@
 using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace Website.Tests;
 
@@ -26,6 +29,26 @@ public class WineShopTests
         using var finish = await browser.PostAsync("/age-check/finish", World.Code(next));
         Assert.Equal("/wine", finish.Headers.Location?.OriginalString);
         Assert.Contains("Welcome", await browser.GetStringAsync("/wine"));
+    }
+
+    [Fact]
+    public async Task An_adult_gets_in_through_the_browser()
+    {
+        await using var world = await World.StartAsync();
+        var (link, code) = await world.OfferAsync("alice");
+        await world.Wallet.CollectAsync(link!, code, count: 1);
+        using var browser = world.Browser("https://shop.example");
+        browser.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin"); // As a real browser does.
+
+        // The page's script gets the request, and gives it to the browser, which asks the wallet.
+        using var start = await browser.PostAsync("/age-check/browser", null);
+        var answer = await world.Wallet.AnswerBrowserAsync(await start.Content.ReadAsStringAsync(), "https://shop.example", _ => true);
+
+        // Then it posts the answer, and finishes.
+        using var reply = await browser.PostAsync("/age-check/browser/answer", new StringContent(answer!, new MediaTypeHeaderValue("application/json")));
+        var next = await reply.Content.ReadFromJsonAsync<JsonElement>();
+        using var finish = await browser.PostAsync("/age-check/finish", new FormUrlEncodedContent([new("code", next.GetProperty("response_code").GetString())]));
+        Assert.Equal("/wine", finish.Headers.Location?.OriginalString);
     }
 
     [Fact]

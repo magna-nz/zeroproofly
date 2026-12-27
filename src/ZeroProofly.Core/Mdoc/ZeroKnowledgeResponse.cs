@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace ZeroProofly.Core.Mdoc;
 
-/// <summary>A device response with one zero-knowledge proof of one fact. Nothing in it is true until the proof is checked.</summary>
+/// <summary>One zero-knowledge proof of one fact, from a device response. Nothing in it is true until the proof is checked.</summary>
 internal sealed class ZeroKnowledgeResponse
 {
     /// <summary>More than the largest proof that the one-fact circuits make, about 360 KB.</summary>
@@ -11,14 +11,10 @@ internal sealed class ZeroKnowledgeResponse
     private const string Path = "zkDocument";
     private const string DateFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
 
-    private ZeroKnowledgeResponse(ReadOnlyMemory<byte> cbor)
+    private ZeroKnowledgeResponse(CborFields document, bool allowRequestId)
     {
-        var unknown = new List<string>();
-        var response = new CborFields(cbor, "deviceResponse");
-        Require(response.Take("version").ReadTextString() == "1.0", "version");
-        Require(response.Take("status").ReadInt64() == 0, "status");
-        var document = new CborFields(One(response.Take("zkDocuments")), Path);
         Proof = document.Take("proof").ReadByteString();
+        if (allowRequestId && document.Has("docRequestIds")) RequestId = One(document.Take("docRequestIds")).ReadInt32();
 
         var data = new CborFields(StrictCbor.ReadEmbedded(document.Take("documentData")), $"{Path}.documentData");
         SystemId = data.Take("zkSystemId").ReadTextString();
@@ -37,12 +33,14 @@ internal sealed class ZeroKnowledgeResponse
         Claim = new MdocClaim(docType, name, item.Take("elementIdentifier").ReadTextString());
         var value = item.Take("elementValue");
         IsTrue = value.PeekState() == CborReaderState.Boolean && value.ReadBoolean();
+        // Older Multipaz versions, such as the one in the EU's app, always write it.
+        if (data.Has("deviceSigned")) Require(data.Take("deviceSigned").ReadStartMap() == 0, "deviceSigned");
 
-        // Refused, because anything extra could tell the site who this is.
-        foreach (var map in new[] { response, document, data, item }) map.ReportRest(unknown);
-        Require(unknown.Count == 0, unknown.FirstOrDefault() ?? "");
+        RequireNothingElse(document, data, item);
     }
 
+    /// <summary>The number of the request that it answers, if it says so.</summary>
+    public int? RequestId { get; }
     public string SystemId { get; }
     public MdocClaim Claim { get; }
     public bool IsTrue { get; }
@@ -53,7 +51,34 @@ internal sealed class ZeroKnowledgeResponse
     public byte[] Proof { get; }
 
     /// <exception cref="MalformedMdocException"></exception>
-    public static ZeroKnowledgeResponse Parse(ReadOnlyMemory<byte> cbor) => StrictCbor.Parse(cbor, bytes => new ZeroKnowledgeResponse(bytes), MaxSize);
+    public static ZeroKnowledgeResponse Parse(ReadOnlyMemory<byte> cbor) => StrictCbor.Parse(cbor, bytes => Read(bytes, 1, allowRequestIds: false)[0], MaxSize);
+
+    /// <summary>A response with a proof for each of several requests, as <c>org-iso-mdoc</c> has it.</summary>
+    /// <exception cref="MalformedMdocException"></exception>
+    public static IReadOnlyList<ZeroKnowledgeResponse> ParseAll(ReadOnlyMemory<byte> cbor, int maxCount) =>
+        StrictCbor.Parse(cbor, bytes => Read(bytes, maxCount, allowRequestIds: true), maxCount * MaxSize);
+
+    private static List<ZeroKnowledgeResponse> Read(ReadOnlyMemory<byte> cbor, int maxCount, bool allowRequestIds)
+    {
+        var response = new CborFields(cbor, "deviceResponse");
+        Require(response.Take("version").ReadTextString() == "1.0", "version");
+        Require(response.Take("status").ReadInt64() == 0, "status");
+        var documents = response.Take("zkDocuments");
+        RequireNothingElse(response);
+        var count = documents.ReadStartArray();
+        Require(count >= 1 && count <= maxCount, "zkDocuments");
+        var read = new List<ZeroKnowledgeResponse>();
+        for (var i = 0; i < count; i++) read.Add(new(new CborFields(new CborReader(documents.ReadEncodedValue(), CborConformanceMode.Strict), Path), allowRequestIds));
+        return read;
+    }
+
+    /// <summary>Anything extra could tell the site who this is.</summary>
+    private static void RequireNothingElse(params CborFields[] maps)
+    {
+        var unknown = new List<string>();
+        foreach (var map in maps) map.ReportRest(unknown);
+        Require(unknown.Count == 0, unknown.FirstOrDefault() ?? "");
+    }
 
     private static CborReader One(CborReader array)
     {

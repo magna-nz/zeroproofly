@@ -106,10 +106,10 @@ public class NginxTests
         var token = new JsonObject();
         foreach (var fact in request.Groups.Single())
             token[fact.Id] = new JsonArray(System.Buffers.Text.Base64Url.EncodeToString(PretendProofs.Write(BigProofs.Prove(fact.Claim, request.SessionTranscript()), fact.Claim, shared.Issuer.CertificateDer, DateTimeOffset.UtcNow)));
-        var content = new JsonObject { ["vp_token"] = token, ["state"] = request.State };
+        var content = new JsonObject { ["vp_token"] = token, ["state"] = request.Reply!.State };
         var answer = AnswerEncryption.Encrypt(request.EncryptionKey!.Value, Encoding.UTF8.GetBytes(content.ToJsonString()));
         HttpContent Body() => new FormUrlEncodedContent([new("response", answer)]);
-        return (new Uri(request.ResponseUri).AbsolutePath, Body, Body().Headers.ContentLength!.Value);
+        return (new Uri(request.Reply!.Uri).AbsolutePath, Body, Body().Headers.ContentLength!.Value);
     }
 
     private static async Task<string> FinishAsync(HttpClient browser, string facts, HttpResponseMessage reply)

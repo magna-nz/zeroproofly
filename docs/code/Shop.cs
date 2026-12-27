@@ -63,6 +63,10 @@ public static class Shop
         app.MapZeroProoflyCheck("/tasting", AdultOrMember, (http, result) =>
             Results.Redirect(result.IsValid ? "/wine" : "/sorry")).RequireRateLimiting("visitors");
 
+        // Also through the browser, for wallets that need it.
+        app.MapZeroProoflyCheck("/cellar", MdocClaim.AgeOver18, (http, result) =>
+            Results.Redirect(result.IsValid ? "/wine" : "/sorry"), browserApi: true).RequireRateLimiting("visitors");
+
         var over18 = ProofPolicy.Require(MdocClaim.AgeOver18);
 
         app.MapPost("/scan/start", async (HttpContext http, BrowserProofs proofs, CancellationToken ct) =>

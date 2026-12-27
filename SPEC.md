@@ -14,7 +14,7 @@ ZeroProofly uses ISO mdoc credentials, OpenID4VCI, OpenID4VP and Longfellow proo
 | Age facts | Document type and namespace `eu.europa.ec.av.1`, element `age_over_NN` |
 | Facts in a credential | Exactly one, always `true`. A "no" is never issued |
 | Issuing | Pre-authorized code only |
-| Presenting | Signed request by `request_uri`, answered by `direct_post` |
+| Presenting | Signed request by `request_uri`, answered by `direct_post`. Optionally also through the browser (section 13) |
 | Proofs | Longfellow, `longfellow-libzk-v1`, for one fact each |
 | Base64 | base64url without padding |
 | Random values | 32 bytes, or 16 in the issuer's nonce, our DPoP `jti` and certificate serial numbers. Encryption uses the sizes in its own standard |
@@ -122,7 +122,7 @@ At most 512 KiB for each response, 768 KiB of body for each fact, and two facts.
 
 1. The answer's address is one that it made. This is checked before the body is read.
 2. `state` matches a request that is not answered yet. The request is used up here, whatever follows.
-3. Parse the answer. Any field not shown above is refused, because it could tell the site who this is.
+3. Parse the answer. Any field not shown above is refused, because it could tell the site who this is. An empty `deviceSigned` map is allowed, because older Multipaz versions always write one.
 4. The fact is the one that was asked for.
 5. The issuer is trusted for this fact, and its certificate is in use (section 4).
 6. The time in the answer is within 5 minutes of now.
@@ -197,7 +197,7 @@ Whoever runs a scheme can publish which issuers may state which facts. It is a J
 
 | Limit | What helps |
 |---|---|
-| **No outside review, and not tried on a phone** | Wait, or help us |
+| **No outside review, and tried only on an Android emulator**, not yet on a real phone | Wait, or help us |
 | **P-256 is not safe against quantum computers.** Someone with a large one could forge credentials | Nothing here. The circuits accept only P-256 |
 | **A person can lend a credential to many others.** Nobody can tell, because its proofs cannot be matched | Wallets that keep keys in the phone's secure hardware and ask for a fingerprint or face. For a high risk, check the person in another way too |
 | **An issuer and a site that work together can mark people** by using a different certificate for each group. Honest sites refuse certificates that are not on the published schedule | Get the issuer's text from a public place, so that everyone has the same |
@@ -206,6 +206,79 @@ Whoever runs a scheme can publish which issuers may state which facts. It is a J
 | **An issued credential cannot be recalled** before it expires | Refills stop at once. Use a short lifetime |
 | **A proof from another device can be passed on.** A scammer can show their QR code to someone else | Use the same device for anything important. `RelayProtected` says which it was |
 | **Anyone who sees a QR code can cancel that proof.** The site then gets `Declined` | Let the visitor start again |
+| **A wallet may show the credential itself** through the browser, although the request asks only for a proof. The site refuses it, but has received it | Use a wallet that does not. Do not log request bodies |
 | **The wallet sees which sites ask** | The wallet must not tell anyone |
 | **Any wallet can collect credentials**, also one that breaks the wallet rules | Not solved. Trust lists can name wallet makers, but the issuer does not check them |
 | **IP addresses, cookies and accounts** still identify people | Outside these libraries |
+
+## 13. The browser's Digital Credentials API
+
+A page can ask the browser for a proof with `navigator.credentials.get({ digital: ... })`. The browser finds a wallet, on this device or on a phone nearby, and gives its answer to the page. Some wallets offer zero-knowledge proofs only this way. A site turns it on for each check. The link and the QR code still work, and are used when the browser cannot do this.
+
+**Sources:** [W3C Digital Credentials](https://www.w3.org/TR/digital-credentials/), OpenID4VP 1.0 appendix A, RFC 9180 (HPKE), the [EU age verification profile](https://github.com/eu-digital-identity-wallet/av-doc-technical-specification), and the source of Multipaz 0.103.0 and of the EU's Android app 2026.11-1. ISO 18013-7 Annex C is not free, so its structures here come from the last three.
+
+### The request
+
+One request offers up to two protocols, in this order. Each has its own nonce and key pair.
+
+| | `org-iso-mdoc` | `openid4vp-v1-signed` |
+|---|---|---|
+| Standard | ISO 18013-7 Annex C | OpenID4VP 1.0 appendix A |
+| Policies | Only those with one option | All |
+| Signed by the site | No | Yes, with `expected_origins` |
+| Answer | Always encrypted, with HPKE: P-256, HKDF-SHA256, AES-128-GCM | As in section 7, with `dc_api.jwt`, or `dc_api` if `EncryptAnswers` is off |
+| Transcript | `[null, null, ["dcapi", SHA-256([encryptionInfo as base64url, origin])]]` | `[null, null, ["OpenID4VPDCAPIHandover", SHA-256([origin, nonce, key thumbprint])]]` |
+
+ISO comes first, because the EU's app reads only the first entry. Its data is:
+
+```
+{ "deviceRequest": base64url, "encryptionInfo": base64url }
+
+DeviceRequest = { "version": "1.0", "docRequests": [ { "itemsRequest": 24({          ; one for each fact
+    "docType": tstr, "nameSpaces": { ns: { element: false } },
+    "requestInfo": { "zkRequest": { "zkRequired": true, "systemSpecs": [ {
+      "zkSystemId": tstr, "system": "longfellow-libzk-v1", "params": { "version", "circuit_hash", "num_attributes", "block_enc_hash", "block_enc_sig" } } ] } } }) } ] }
+EncryptionInfo = [ "dcapi", { "nonce": 32 bytes, "recipientPublicKey": COSE_Key } ]
+
+Answer: { "response": base64url of [ "dcapi", { "enc": 65 bytes, "cipherText": bstr } ] }
+```
+
+The decrypted answer is one `DeviceResponse` as in section 7, with one `zkDocuments` entry for each fact. An entry may also have `docRequestIds`, which **must** hold only the number of the request for that same fact.
+
+### What ties an answer to the site
+
+- The **origin** is in both transcripts, so a proof made on another site's page does not hold on ours. It **must** come from the site's settings, never from the request, its headers or the page.
+- The request is stored under the browser's session, and the page gets no ID for it. An answer is checked only against that session's own request. This is looked up before the body is read.
+- The answer names its protocol. It **must** be one that was offered, and is checked only with that protocol's own key and transcript. A link's answer cannot be used here, or the other way round.
+- A readable answer uses the request up, whatever it proves. One that cannot be decrypted does not.
+- A new request of any kind replaces the session's earlier one.
+- The page that posts the answer **must** be on the same origin: `Sec-Fetch-Site` has to be `same-origin`, and the body JSON. Every browser with this API sends that header.
+- The reply holds a response code, which finishes the check as a link's does.
+- A credential that is shown instead of a proof is refused, and nothing in it is kept.
+
+`RelayProtected` is true. For a phone and another computer, that relies on the browser and the phone, which check that they are close to each other.
+
+### The page
+
+`MapZeroProoflyCheck` has the option `browserApi`. The site then serves one script, `/zeroproofly/check.js`, which works with `script-src 'self'; connect-src 'self'; form-action 'self' openid4vp:`. It takes over forms that have `data-zeroproofly`. If the browser has no such API, the form is sent as usual, which gives the link. The same happens if the check does not start in about 4 seconds, because browsers open a wallet only shortly after a press. If the wallet gives nothing, the next press does that. A page asks for one proof at a time. A press while it waits for a wallet stops the waiting and uses the link, unless it comes within 2 seconds. For 10 seconds after a check is done, presses do nothing, and for 10 seconds after a check did not start, they use the link. Both end when the visitor comes back to the page.
+
+### The EU's age verification app
+
+**This does not make ZeroProofly work with that app today.** What it asks of a site, from its profile and source:
+
+| | |
+|---|---|
+| Zero-knowledge proofs | Only through this API, and only with `org-iso-mdoc`. Its OpenID4VP way shows the credential instead |
+| Fact | `age_over_18` and others, with our document type and namespace, and the same Longfellow circuits |
+| Request | Not signed. The app trusts no list of sites. The answer is always encrypted |
+
+The request above is made to fit that. Two things still stop it, and the first is ours:
+
+1. **We cannot trust its credentials.** They are signed with certificates that a certificate authority issues. We trust exact self-signed certificates on a weekly schedule (section 4), because a proof hides the credential's dates. Trusting an authority safely needs a design of its own.
+2. **The app collects only from issuers that are built into it.** So it cannot hold a credential from one of our issuers, unless someone builds it that way.
+
+Also, the app shows the whole credential if it cannot make a proof, even when the request forbids that. We refuse such an answer, but by then the site has received it. The EU has not approved or reviewed this project.
+
+**Tested:** both protocols with Multipaz 0.103.0 and real proofs, on desktop Java, where our test took the browser's place. The script was also tried by hand in Chromium 156, under a strict Content-Security-Policy, with a stand-in for the wallet.
+
+**Not tested:** this API with a real browser and a real wallet, on a computer, a phone or an emulator, and the EU's app itself.

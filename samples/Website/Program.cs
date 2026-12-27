@@ -67,8 +67,9 @@ public static class WineShop
 
         app.MapGet("/", () => Page("""
             <p>You must be over 18 to see our wine.</p>
-            <form method="post" action="/age-check"><button>Prove I'm over 18</button></form>
-            <form method="post" action="/discount"><button>Prove I'm over 65 for a discount</button></form>
+            <form method="post" action="/age-check" data-zeroproofly><button>Prove I'm over 18</button> <span data-zeroproofly-retry hidden>No proof yet. Press again to open a wallet app.</span></form>
+            <form method="post" action="/discount" data-zeroproofly><button>Prove I'm over 65 for a discount</button> <span data-zeroproofly-retry hidden>No proof yet. Press again to open a wallet app.</span></form>
+            <script src="/zeroproofly/check.js" defer></script>
             """));
 
         app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =>
@@ -79,7 +80,7 @@ public static class WineShop
             }
             var visitor = new ClaimsPrincipal(new ClaimsIdentity([new Claim("over_18", "yes")], "ZeroProofly"));
             return Results.SignIn(visitor, new() { RedirectUri = "/wine" });
-        }).RequireRateLimiting("visitors");
+        }, browserApi: true).RequireRateLimiting("visitors");
 
         app.MapZeroProoflyCheck("/discount", AgeOver65, (http, result) =>
         {
@@ -88,7 +89,7 @@ public static class WineShop
                 return Results.Redirect("/sorry");
             }
             return Page("<p>Your discount code is EXAMPLE10.</p>");
-        }).RequireRateLimiting("visitors");
+        }, browserApi: true).RequireRateLimiting("visitors");
 
         app.MapGet("/wine", () => Page("<p>Welcome to the wine section.</p>")).RequireAuthorization("adults");
         app.MapGet("/sorry", () => Page("<p>We couldn't check that. <a href=\"/\">Try again</a></p>"));

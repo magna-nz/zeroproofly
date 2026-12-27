@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Adds a ZeroProofly issuer to an ASP.NET Core app. It gives your users one-time credentials, and each lets them prove one fact, such as being over 18, with a zero-knowledge proof.</Description>
+    <Description>Adds a ZeroProofly issuer to an ASP.NET Core app. It gives your users credentials that each let them prove one fact, such as being over 18, with a zero-knowledge proof.</Description>
     <PackageTags>$(PackageTags);aspnetcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>

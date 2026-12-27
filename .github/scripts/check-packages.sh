@@ -22,17 +22,18 @@ cat > "$work/NuGet.config" <<XML
     <packageSource key="built"><package pattern="ZeroProofly.*" /></packageSource>
     <packageSource key="downloaded"><package pattern="*" /></packageSource>
   </packageSourceMapping>
+  <fallbackPackageFolders><clear /></fallbackPackageFolders>
 </configuration>
 XML
-# Not the usual folder, which would keep these packages and use them in place of the published ones.
-export NUGET_PACKAGES="$work/installed"
 
+# RestorePackagesPath, because the usual folder would keep these packages and use them in place of the published ones.
 cat > "$work/Directory.Build.props" <<XML
 <Project>
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <RestorePackagesPath>$work/installed</RestorePackagesPath>
   </PropertyGroup>
 </Project>
 XML
@@ -92,6 +93,11 @@ class Users : IAttributeSource
 CS
 
 for app in Console Over18 Issuer Website; do dotnet build "$work/$app" --nologo -v quiet; done
+for package in "$packages"/*.nupkg; do
+  file=$(basename "$package" | tr '[:upper:]' '[:lower:]')
+  id=${file%".$(tr '[:upper:]' '[:lower:]' <<< "$version").nupkg"}
+  cmp "$package" "$work/installed/$id/$(tr '[:upper:]' '[:lower:]' <<< "$version")/$file" || { echo "::error::The apps did not install $(basename "$package")"; exit 1; }
+done
 
 (cd "$work/Console" && dotnet run --no-build)
 (cd "$work/Over18" && dotnet run --no-build)

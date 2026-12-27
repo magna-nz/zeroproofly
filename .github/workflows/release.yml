@@ -71,13 +71,27 @@ jobs:
         id: login
         with:
           user: magnanz
-      - name: Push the packages, and the symbols beside them
+      - name: Refuse to finish a release that another commit started
+        run: |
+          for package in packages/*.nupkg; do
+            file=$(basename "$package" .nupkg | tr '[:upper:]' '[:lower:]')
+            version=${GITHUB_REF_NAME#v}; version=${version,,}
+            id=${file%".$version"}
+            status=$(curl --silent --show-error --retry 3 --max-time 30 --output published.xml --write-out '%{http_code}' "https://api.nuget.org/v3-flatcontainer/$id/$version/$id.nuspec")
+            case $status in
+              404) ;; # Not published yet.
+              200) grep -q "commit=\"$GITHUB_SHA\"" published.xml || { echo "::error::$id $version is on nuget.org already, from another commit. Raise the version."; exit 1; } ;;
+              *) echo "::error::nuget.org answered $status for $id."; exit 1 ;;
+            esac
+          done
+      - name: Push the packages, then their symbols
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
-          for package in packages/*.nupkg; do
-            dotnet nuget push "$package" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
-          done
+          # Apart, because a push that skips a package that is there already also skips the symbols beside it.
+          push() { dotnet nuget push "$@" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate; }
+          for package in packages/*.nupkg; do push "$package" --no-symbols; done
+          for symbols in packages/*.snupkg; do push "$symbols"; done
 
   notes:
     needs: publish

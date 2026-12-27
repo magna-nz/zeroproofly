@@ -18,14 +18,15 @@ var folder = args[0];
 var failures = 0;
 var version = XDocument.Load("Directory.Build.props").Descendants("Version").Single().Value;
 var commit = Git("rev-parse HEAD").Trim();
-var tracked = Git("ls-files src").Split('\n').ToHashSet();
+var committed = Git("ls-tree -r --name-only HEAD src").Split('\n').ToHashSet();
+var changed = Git("diff --name-only HEAD -- src").Split('\n').ToHashSet();
 var projects = Directory.GetFiles("src", "*.csproj", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToDictionary(p => Path.GetFileNameWithoutExtension(p), XDocument.Load);
 var names = projects.Keys.ToArray();
 
 // The page on nuget.org lists the packages, so a new project in src cannot be published by accident.
 var listed = File.ReadLines("src/nuget/README.md").Where(l => l.StartsWith('|')).SelectMany(l => Regex.Matches(l.Split('|')[1], "`(ZeroProofly[^`]*)`")).Select(m => m.Groups[1].Value);
 Same("Packages in src/nuget/README.md", names, listed);
-Same("Files", names.SelectMany(n => new[] { $"{n}.{version}.nupkg", $"{n}.{version}.snupkg" }), Directory.GetFiles(folder).Select(f => Path.GetFileName(f)));
+Same("Files", names.SelectMany(n => new[] { $"{n}.{version}.nupkg", $"{n}.{version}.snupkg" }), Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(folder, f)));
 if (failures > 0) return 1;
 
 foreach (var (name, project) in projects)
@@ -40,6 +41,8 @@ foreach (var (name, project) in projects)
     NoPrivatePaths(name, package);
     NoPrivatePaths($"{name} symbols", symbols);
     CheckDescription(name, project, XDocument.Load(new MemoryStream(Read(package, $"{name}.nuspec"))).Root!);
+    var symbolsAbout = XDocument.Load(new MemoryStream(Read(symbols, $"{name}.nuspec"))).Descendants().Where(e => e.Name.LocalName is "id" or "version").Select(e => e.Value);
+    Same($"{name}: id and version of the symbols", [name, version], symbolsAbout);
     CheckCode(name, Read(package, $"lib/net10.0/{name}.dll"), Read(symbols, $"lib/net10.0/{name}.pdb"));
 }
 if (failures > 0) return 1;
@@ -64,7 +67,8 @@ void CheckDescription(string name, XDocument project, XElement nuspec)
 
     // Ours must be exactly this version, because the packages use each other's internals.
     var expected = project.Descendants("ProjectReference").Select(r => $"{Path.GetFileNameWithoutExtension(r.Attribute("Include")!.Value)} [{version}]")
-        .Concat(project.Descendants("PackageReference").Select(r => $"{r.Attribute("Include")!.Value} {r.Attribute("Version")!.Value}"));
+        .Concat(project.Descendants("PackageReference").Select(r => (Id: r.Attribute("Include")!.Value, Version: r.Attribute("Version")!.Value))
+            .Select(r => r.Id.StartsWith("ZeroProofly", StringComparison.OrdinalIgnoreCase) ? $"{r.Id} [{version}]" : $"{r.Id} {r.Version}"));
     Same($"{name}: dependencies", expected, about.Descendants(ns + "dependency").Select(d => $"{d.Attribute("id")!.Value} {d.Attribute("version")!.Value}"));
     Same($"{name}: frameworks", project.Descendants("FrameworkReference").Select(r => r.Attribute("Include")!.Value), about.Descendants(ns + "frameworkReference").Select(r => r.Attribute("name")!.Value));
     Same($"{name}: targets", ["net10.0"], about.Descendants(ns + "group").Select(g => g.Attribute("targetFramework")!.Value).Distinct());
@@ -96,7 +100,13 @@ void CheckCode(string name, byte[] dll, byte[] pdb)
         var path = symbols.GetString(document.Name);
         var local = path.StartsWith("/_/", StringComparison.Ordinal) ? path[3..] : "";
         if (!local.StartsWith($"src/{name}/", StringComparison.Ordinal) && !local.StartsWith("src/Shared/", StringComparison.Ordinal)) Fail($"{name}: has code from {path}");
-        else if (!tracked.Contains(local)) Check(Information(symbols, handle, embeddedSourceKind).Any(), $"{name}: {path} is not in the repo or the symbols");
+        else if (local.StartsWith($"src/{name}/obj/", StringComparison.Ordinal))
+        {
+            var source = Information(symbols, handle, embeddedSourceKind).SingleOrDefault();
+            if (source is null) Fail($"{name}: the symbols do not hold {path}");
+            else NoPrivatePath($"{name}: {path}", Unpack(source));
+        }
+        else if (!committed.Contains(local) || changed.Contains(local)) Fail($"{name}: {path} is not in the last commit. Commit it first");
         else if (SHA256.HashData(File.ReadAllBytes(local)).AsSpan().SequenceEqual(symbols.GetBlobBytes(document.Hash))) found++;
         else Fail($"{name}: {path} has changed since it was built");
     }
@@ -110,16 +120,27 @@ static IEnumerable<byte[]> Information(MetadataReader symbols, EntityHandle pare
 static IEnumerable<string> Contents(ZipArchive zip, string name) => zip.Entries.Select(e => e.FullName).Where(f =>
     f != $"{name}.nuspec" && f != "_rels/.rels" && f != "[Content_Types].xml" && !Regex.IsMatch(f, "^package/services/metadata/core-properties/[0-9a-z]+\\.psmdcp$"));
 
+// The size, or 0 if it is not compressed, and then the text.
+static byte[] Unpack(byte[] source)
+{
+    if (BitConverter.ToInt32(source) == 0) return source[4..];
+    using var unpacked = new DeflateStream(new MemoryStream(source[4..]), CompressionMode.Decompress);
+    var copy = new MemoryStream();
+    unpacked.CopyTo(copy);
+    return copy.ToArray();
+}
+
 void NoPrivatePaths(string name, ZipArchive zip)
 {
+    foreach (var entry in zip.Entries) NoPrivatePath($"{name}: {entry.FullName}", Read(zip, entry.FullName));
+}
+
+void NoPrivatePath(string what, byte[] bytes)
+{
     string[] privates = ["/Users/", "/home/", "/root/", "/private/", ":\\Users\\", ":\\a\\", Directory.GetCurrentDirectory(), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)];
-    foreach (var entry in zip.Entries)
-    {
-        var bytes = Read(zip, entry.FullName);
-        foreach (var path in privates.Where(p => p.Length > 1))
-            Check(bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(path)) < 0 && bytes.AsSpan().IndexOf(Encoding.Unicode.GetBytes(path)) < 0,
-                $"{name}: {entry.FullName} contains {path}. On your own computer, pack with -p:ContinuousIntegrationBuild=true");
-    }
+    foreach (var path in privates.Where(p => p.Length > 1))
+        Check(bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(path)) < 0 && bytes.AsSpan().IndexOf(Encoding.Unicode.GetBytes(path)) < 0,
+            $"{what} contains {path}. On your own computer, pack with -p:ContinuousIntegrationBuild=true");
 }
 
 static byte[] Read(ZipArchive zip, string file)

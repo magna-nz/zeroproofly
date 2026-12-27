@@ -30,7 +30,7 @@ On 28 December 2026, with Multipaz 0.103.0 and [Tessio](https://www.nuget.org/pa
 
 **A proof does hold with another namespace written on it.** The document type is covered only as far as the holder states it: an earlier trial showed that a dishonest wallet can state another one. That is why each issuer key has only one document type and namespace.
 
-Checking a proof took 340 to 420 ms in the middle, and 551 ms at most, in an emulated container on an Apple M4 Pro. Expect other numbers on a real server.
+Checking a proof took 300 to 420 ms in the middle, and 551 ms at most, in an emulated container on an Apple M4 Pro. Expect other numbers on a real server.
 
 ## Not tested
 

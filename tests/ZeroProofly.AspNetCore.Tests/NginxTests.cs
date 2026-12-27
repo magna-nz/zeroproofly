@@ -153,9 +153,9 @@ public class NginxTests
 
                 """));
             string[] network = isLinux ? ["--network", "host"] : [.. ports.SelectMany(p => new[] { "-p", $"127.0.0.1:{p}:{p}" })];
-            // Given in variables, so that Docker needs no access to a folder.
+            // Given in variables, so that Docker needs no access to a folder. Stops by itself after 5 minutes, in case this test is killed.
             var id = await DockerAsync(["run", "--rm", "-d", .. network, "-e", "CONFIG", "-e", "TLS", image!, "sh", "-c",
-                "printf %s \"$TLS\" > /tmp/tls.pem && printf %s \"$CONFIG\" > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"], ("CONFIG", config), ("TLS", LiveApp.TlsPem));
+                "printf %s \"$TLS\" > /tmp/tls.pem && printf %s \"$CONFIG\" > /etc/nginx/conf.d/default.conf && exec timeout 300 nginx -g 'daemon off;'"], ("CONFIG", config), ("TLS", LiveApp.TlsPem));
             var nginx = new Nginx(id, ports);
             try
             {

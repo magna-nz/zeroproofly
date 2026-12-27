@@ -54,7 +54,8 @@ internal sealed class Shared
 
     public static async Task<Shared> CreateAsync()
     {
-        var monday = Core.Mdoc.ValidityPeriod.For(DateTimeOffset.UtcNow, 2).ValidFrom;
+        // Weeks ago, so that a server with a slow clock has a certificate too, also just after a week began.
+        var monday = Core.Mdoc.ValidityPeriod.For(DateTimeOffset.UtcNow, 2).ValidFrom.AddDays(-28);
         var issuerKey = new SoftwareSigningKey(RandomNumberGenerator.GetBytes(32));
         var issuer = new CertifiedKey(issuerKey, await Certificates.CreateIssuerAsync(issuerKey, "Test", MdocClaim.AgeOver18.DocType, monday, monday.AddYears(1)));
         var siteKey = new SoftwareSigningKey(RandomNumberGenerator.GetBytes(32));

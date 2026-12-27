@@ -43,8 +43,9 @@ public class SeveralServersTests
     public async Task A_visit_may_use_another_server_at_every_step(bool isShared)
     {
         var shared = await Shared.CreateAsync();
+        // Four, because the steps that belong together are three requests apart.
         Shared Own() => new() { Issuer = shared.Issuer, Site = shared.Site, Trust = shared.Trust };
-        await using var farm = await Farm.StartAsync([.. Enumerable.Range(0, 3).Select(_ => (isShared ? shared : Own(), TimeProvider.System))]);
+        await using var farm = await Farm.StartAsync([.. Enumerable.Range(0, 4).Select(_ => (isShared ? shared : Own(), TimeProvider.System))]);
         var wallet = new TestWallet(farm.Handler(), shared.Trust);
         using var browser = farm.Browser();
         async Task<int> CollectAsync()
@@ -190,6 +191,7 @@ public class SeveralServersTests
 
     /// <summary>One server makes the request, and another one with a different clock gets the answer. The time in an answer may be 5 minutes out.</summary>
     [Theory]
+    [InlineData(-3, "NotAnswered")] // By the store's clock, its results have ended before they are saved.
     [InlineData(-1, "None")]
     [InlineData(1, "None")]
     [InlineData(4.5, "None")]
@@ -216,9 +218,9 @@ public class SeveralServersTests
     public async Task Servers_of_one_issuer_may_have_clocks_that_differ()
     {
         var shared = await Shared.CreateAsync();
-        await using var farm = await Farm.StartAsync((shared, Ahead(-1)), (shared, TimeProvider.System), (shared, Ahead(1)));
+        await using var farm = await Farm.StartAsync((shared, Ahead(-1)), (shared, TimeProvider.System), (shared, Ahead(1)), (shared, Ahead(0.5)));
         var wallet = new TestWallet(farm.Handler(), shared.Trust);
-        for (var i = 0; i < 6; i++) // So that every step meets every clock.
+        for (var i = 0; i < 8; i++) // So that every step meets every clock.
         {
             var offer = (await farm.Next.OfferAsync())!;
             Assert.Equal(1, await wallet.CollectAsync(offer.Link, offer.TransactionCode, 1));

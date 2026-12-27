@@ -39,7 +39,7 @@ public class HostileInputTests
             [], [0], [0xFF, 0xFE, 0xFD], Encoding.UTF8.GetBytes(deep), Encoding.UTF8.GetBytes($$"""{"proofs":{"jwt":{{deep}}"""), "null"u8.ToArray(), "{\"proofs\":null}"u8.ToArray(),
             Encoding.UTF8.GetBytes($"grant_type=refresh_token&refresh_token={Canary}"), "grant_type=%ZZ&grant_type=%00&=&&&"u8.ToArray(),
             Encoding.UTF8.GetBytes($"grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Apre-authorized_code&pre-authorized_code={Canary}&tx_code=%F0%9F"),
-            Encoding.UTF8.GetBytes($"response={Canary}.e30..e30.e30&state={Canary}"), Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("a=1&", 3000))),
+            Encoding.UTF8.GetBytes($"response={Canary}.e30..e30.e30&state={Canary}"), Encoding.UTF8.GetBytes(string.Join('&', Enumerable.Range(0, 1500).Select(n => $"a{n}=1"))),
         ];
         string?[] types = [Form, "application/json", "multipart/form-data; boundary=x", ";;;", null];
         string[] proofs = ["", Canary, $"{Canary}.e30.e30", "e30.e30.e30", "eyJhbGciOiJub25lIn0.e30.", new string('a', 8000), "a, b"];
@@ -49,13 +49,15 @@ public class HostileInputTests
         {
             foreach (var method in new[] { "GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS", "PATCH", "ODD" })
             {
-                for (var i = 0; i < bodies.Length; i++)
+                // Every body with every type when posted, because the wrong type is refused before the body is read.
+                for (var n = 0; n < bodies.Length * (method == "POST" ? types.Length : 1); n++)
                 {
+                    var i = n % bodies.Length;
                     using var request = new HttpRequestMessage(new HttpMethod(method), address);
                     if (method != "HEAD") request.Content = new ByteArrayContent(bodies[i]);
-                    if (request.Content is not null && types[i % types.Length] is { } type) request.Content.Headers.TryAddWithoutValidation("Content-Type", type);
-                    request.Headers.TryAddWithoutValidation("DPoP", proofs[i % proofs.Length]);
-                    request.Headers.TryAddWithoutValidation("Authorization", $"{(i % 2 == 0 ? "DPoP" : "Bearer")} {proofs[(i + 1) % proofs.Length]}");
+                    if (request.Content is not null && types[(i + (n / bodies.Length)) % types.Length] is { } type) request.Content.Headers.TryAddWithoutValidation("Content-Type", type);
+                    request.Headers.TryAddWithoutValidation("DPoP", proofs[n % proofs.Length]);
+                    request.Headers.TryAddWithoutValidation("Authorization", $"{(n % 2 == 0 ? "DPoP" : "Bearer")} {proofs[(n + 1) % proofs.Length]}");
                     using var reply = await attacker.SendAsync(request);
                     Assert.True((int)reply.StatusCode < 500, $"{method} {address} with body {i} gave {reply.StatusCode}.");
                     // Only what anyone may read is given out.
@@ -65,7 +67,7 @@ public class HostileInputTests
                 }
             }
         }
-        Assert.Equal(addresses.Length * 8 * bodies.Length, replies);
+        Assert.Equal(addresses.Length * bodies.Length * (7 + types.Length), replies);
         Assert.Empty(app.Logs.From(LogLevel.Error).Concat(app.Logs.From(LogLevel.Critical)));
         Assert.DoesNotContain(Canary, app.Logs.All);
 

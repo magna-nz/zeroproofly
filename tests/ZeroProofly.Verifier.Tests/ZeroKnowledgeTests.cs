@@ -413,12 +413,13 @@ public class ZeroKnowledgeTests
         Assert.Equal(ProofFailure.CheckUnavailable, (await site.CompleteAsync(code)).Failure);
     }
 
-    /// <summary>All its timers go off at once.</summary>
-    private sealed class NoTime(TimeProvider clock) : TimeProvider
+    /// <summary>Its timers go off as soon as something has happened.</summary>
+    private sealed class NoTime(TimeProvider clock, ManualResetEventSlim after) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => clock.GetUtcNow();
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
+            after.Wait(TimeSpan.FromSeconds(20));
             callback(state);
             return clock.CreateTimer(_ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
@@ -444,7 +445,7 @@ public class ZeroKnowledgeTests
             started.TrySetResult(ct.IsCancellationRequested);
             throw new IOException("Too late.");
         }));
-        var busy = new OpenIdVerifier(site.Options, site, site, site.Store, new NoTime(site.Clock));
+        var busy = new OpenIdVerifier(site.Options, site, site, site.Store, new NoTime(site.Clock, isHeld));
         var asked = await AskAsync(site);
         var form = asked.Form(Asked.Token(("proof", new Answer().For(asked))));
 

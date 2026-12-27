@@ -12,13 +12,12 @@ Last updated 27 December 2026. Every pull request that changes something here up
 | Site: asks for one fact or two, on the same device or with a QR code | Unit and web server tests |
 | Real proofs, from the Multipaz 0.103.0 wallet library to our sites | [Interop test](interop/README.md) |
 | Storage shared by several servers, with Redis | Tests with a real Redis |
-| Signed trust lists | Unit tests |
+| Signed trust lists | Unit and web server tests |
 | Testing an app without a phone, with a pretend wallet and pretend proofs | Its own tests, and the samples |
 
 ## Not done yet
 
 - [ ] Documentation site, with an animated diagram of how it works
-- [ ] More tests: nginx in front of a site, and a check that is given up before it starts
 - [ ] Publishing to NuGet
 - [ ] A logo of its own. The package icon is still Bareproof's
 - [ ] A ready-made package that checks Longfellow proofs. Today a site writes a small class around another library

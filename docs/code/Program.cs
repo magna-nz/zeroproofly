@@ -83,6 +83,18 @@ try
         }
     }
 
+    async Task<string> PostAsync(string path, string body)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StringContent(body, new System.Net.Http.Headers.MediaTypeHeaderValue("application/json")), Headers = { { "Sec-Fetch-Site", "same-origin" } } };
+        using var reply = await browser.SendAsync(request);
+        return await reply.EnsureSuccessStatusCode().Content.ReadAsStringAsync();
+    }
+    Check("the script for the page", (await browser.GetStringAsync("/zeroproofly/check.js")).Contains("data-zeroproofly"));
+    var answer = await wallet.AnswerBrowserAsync(await PostAsync("/cellar/browser", "{}"), "https://shop.example", _ => true);
+    var given = JsonSerializer.Deserialize<JsonElement>(await PostAsync("/cellar/browser/answer", answer!)).GetProperty("response_code").GetString()!;
+    using var cellar = await browser.PostAsync("/cellar/finish", new FormUrlEncodedContent([new("code", given)]));
+    Check("/cellar, through the browser", cellar.Headers.Location?.OriginalString == "/wine");
+
     using var scan = await browser.PostAsync("/scan/start", null);
     var link = (await scan.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("link").GetString()!;
     Check("a QR code waits for its answer", (await browser.PostAsync("/scan/finish", null)).StatusCode == HttpStatusCode.Accepted);
@@ -90,7 +102,7 @@ try
     using var scanned = await browser.PostAsync("/scan/finish", null);
     Check("a QR code gets its answer", (await scanned.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("isValid").GetBoolean());
 
-    foreach (var address in new[] { "id.example/token", "id.example/credential", "club.example/token", "shop.example/age-check", "shop.example/age-check/finish", "shop.example/club-wine", "shop.example/tasting", "shop.example/scan/start", "shop.example/scan/finish" })
+    foreach (var address in new[] { "id.example/token", "id.example/credential", "club.example/token", "shop.example/age-check", "shop.example/age-check/finish", "shop.example/club-wine", "shop.example/tasting", "shop.example/cellar/browser", "shop.example/cellar/browser/answer", "shop.example/scan/start", "shop.example/scan/finish" })
     {
         Check($"{address} has a rate limit", Limits.Seen.ContainsKey(address));
     }

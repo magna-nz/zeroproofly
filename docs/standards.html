@@ -54,12 +54,13 @@
 <div class="table-wrap"><table><thead><tr><th>Part</th><th>Standard</th><th>What is supported</th></tr></thead><tbody>
 <tr><td>Credentials</td><td><a href="https://www.iso.org/standard/69084.html">ISO/IEC 18013-5</a> (mdoc), also used for mobile driving licences</td><td>One fact in each credential, always "true"</td></tr>
 <tr><td>Collecting them</td><td><a href="https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html">OpenID4VCI 1.0</a></td><td>The pre-authorized code flow, with batches and refresh tokens. Not the authorization code flow</td></tr>
-<tr><td>Asking for proofs</td><td><a href="https://openid.net/specs/openid-4-verifiable-presentations-1_0.html">OpenID4VP 1.0</a></td><td>Signed requests, with the answer sent straight to the site. Not the browser's Digital Credentials API</td></tr>
+<tr><td>Asking for proofs</td><td><a href="https://openid.net/specs/openid-4-verifiable-presentations-1_0.html">OpenID4VP 1.0</a></td><td>Signed requests, with the answer sent straight to the site, or through the browser</td></tr>
+<tr><td>Asking through the browser</td><td><a href="https://www.w3.org/TR/digital-credentials/">Digital Credentials API</a>, a W3C draft</td><td><code>org-iso-mdoc</code>, from ISO 18013-7, and <code>openid4vp-v1-signed</code></td></tr>
 <tr><td>Tokens tied to a key</td><td><a href="https://www.rfc-editor.org/rfc/rfc9449">RFC 9449</a> (DPoP)</td><td>Always required from wallets that collect</td></tr>
 <tr><td>Signatures</td><td>ES256: P-256 with SHA-256</td><td>Nothing else. The proofs work only with this</td></tr>
 <tr><td>Zero-knowledge proofs</td><td><a href="https://github.com/google/longfellow-zk">Longfellow</a>, <code>longfellow-libzk-v1</code></td><td>One fact in each proof, two proofs in each answer</td></tr>
 </tbody></table></div>
-<p>The text of ISO 18013-5 is not free. We followed what the OpenID standards and the Multipaz source say about it. Nobody has certified or approved ZeroProofly.</p>
+<p>The text of ISO 18013-5 and 18013-7 is not free. We followed what the OpenID standards, the EU's profile and the Multipaz source say about them. Nobody has certified or approved ZeroProofly.</p>
 </div>
 </div>
 </section>
@@ -90,10 +91,10 @@
 <ul>
 <li>ISO mdoc credentials with P-256 keys</li>
 <li>OpenID4VCI with a pre-authorized code, and DPoP</li>
-<li>OpenID4VP with a signed request, and an encrypted answer sent to the site</li>
+<li>OpenID4VP with a signed request, and an encrypted answer sent to the site. Or the browser's Digital Credentials API, <a href="site.html#browser">if the site turns it on</a></li>
 <li>Longfellow proofs, with the names above.</li>
 </ul>
-<p>The EU's age verification app does not work with it. For zero-knowledge proofs that app needs the browser's Digital Credentials API, which we do not support. We use the same document type for ages, <code>eu.europa.ec.av.1</code>, but the EU has nothing to do with this project.</p>
+<p><strong>The EU's age verification app does not work with it.</strong> Our sites can now ask in the way that app needs, through the browser. But they cannot trust its issuers, because those use certificates from a certificate authority, and we trust exact certificates only. And the app collects only from issuers that are built into it, so not from yours. We use the same document type for ages, <code>eu.europa.ec.av.1</code>, but the EU has nothing to do with this project.</p>
 <p>An issuer can also build a wallet into an app that its customers already have.</p>
 </div>
 <div class="rail"><p class="rail-note">If you make a wallet and want to try it, <a href="https://github.com/magna-nz/zeroproofly/issues">open an issue</a>. We would like to help.</p></div>

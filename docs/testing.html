@@ -51,7 +51,7 @@
 <div class="eyebrow">Getting started</div>
 <h1>Testing without a phone <a class="anchor" href="#pretend" aria-label="Link to this section">#</a></h1>
 <p class="lede"><code>ZeroProofly.Testing</code> has a pretend wallet and pretend proofs, so that your tests can go through every step.</p>
-<p><code>TestWallet</code> does what a phone would do. It collects credentials from an issuer, checks a site's request, asks for consent, and answers. It speaks the same protocols over HTTPS as a real wallet.</p>
+<p><code>TestWallet</code> does what a phone would do. It collects credentials from an issuer, checks a site's request, asks for consent, and answers. It speaks the same protocols over HTTPS as a real wallet. For a check <a href="site.html#browser">through the browser</a>, use <code>AnswerBrowserAsync</code>: it takes what your page would give to the browser, and returns what the page would post back.</p>
 <p><code>PretendProofs</code> takes the place of the proof checker in your site. Its proofs are not zero-knowledge ones, and hide nothing. They work only with <code>TestWallet</code>.</p>
 <div class="note"><p><strong>Never use <code>PretendProofs</code> outside development and tests.</strong> The sample sets it only when the environment is Development.</p></div>
 </div>

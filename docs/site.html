@@ -33,7 +33,7 @@
 </ul></div>
 <div class="nav-group"><p class="nav-label">Guides</p><ul>
 <li><a href="issuer.html">Issuing</a></li>
-<li><a href="site.html" aria-current="page">Asking for a proof</a><ul class="sub-nav"><li><a href="#set-up">Set up</a></li><li><a href="#button">A button</a></li><li><a href="#qr">A QR code</a></li><li><a href="#several">Several facts</a></li><li><a href="#failures">When it fails</a></li></ul></li>
+<li><a href="site.html" aria-current="page">Asking for a proof</a><ul class="sub-nav"><li><a href="#set-up">Set up</a></li><li><a href="#button">A button</a></li><li><a href="#qr">A QR code</a></li><li><a href="#browser">Through the browser</a></li><li><a href="#several">Several facts</a></li><li><a href="#failures">When it fails</a></li></ul></li>
 <li><a href="checking.html">Checking the proofs</a></li>
 <li><a href="facts.html">Facts of your own</a></li>
 <li><a href="trust.html">Trust lists</a></li>
@@ -127,6 +127,25 @@ app.MapPost("/scan/finish", async (HttpContext http, BrowserProofs proofs, Cance
     // Remember the answer in your own session. It can be read only once.
     return Results.Json(new { result.IsValid });
 }).RequireRateLimiting("visitors");</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="browser">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Digital Credentials API</div>
+<h2>Through the browser <a class="anchor" href="#browser" aria-label="Link to this section">#</a></h2>
+<p>Newer browsers can ask a wallet for a proof themselves, with the Digital Credentials API. Some wallets offer zero-knowledge proofs only that way. The browser finds the wallet, on this device or on a phone nearby, so your visitor needs no link or QR code.</p>
+<p>Set <code>browserApi: true</code>, add our script to the page, and mark the form with <code>data-zeroproofly</code>. Your code gets the same <code>result</code> as before.</p>
+<p><strong>The button still works everywhere.</strong> If the browser cannot do this, the form is sent as usual and opens the wallet with a link. If the wallet gives nothing, the next press does that, and anything in the form marked <code>data-zeroproofly-retry</code> is shown. To fall back to your own page with a QR code, put its address in <code>action</code> and the check's path in <code>data-zeroproofly</code>.</p>
+<p>The check then also uses <code>/browser</code> and <code>/browser/answer</code> after its path. They accept only your own pages. A Content-Security-Policy needs <code>script-src 'self'</code> and <code>connect-src 'self'</code> too.</p>
+<div class="note"><p><strong>Nobody has tried it with a real wallet in a real browser yet.</strong> We tested it with the Multipaz library on desktop Java. It does not make the <a href="standards.html#wallets">EU's age verification app</a> work.</p></div>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Your page</span><span class="cb-lang">html</span></div><pre><code class="language-html">&lt;form method="post" action="/cellar" data-zeroproofly&gt;
+  &lt;button&gt;Prove I'm over 18&lt;/button&gt;
+  &lt;p data-zeroproofly-retry hidden&gt;Press again to open a wallet app.&lt;/p&gt;
+&lt;/form&gt;
+&lt;script src="/zeroproofly/check.js" defer&gt;&lt;/script&gt;</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Your code</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">app.MapZeroProoflyCheck("/cellar", MdocClaim.AgeOver18, (http, result) =&gt;
+    Results.Redirect(result.IsValid ? "/wine" : "/sorry"), browserApi: true).RequireRateLimiting("visitors");</code></pre></div></div>
 </div>
 </section>
 <section class="section" id="several">

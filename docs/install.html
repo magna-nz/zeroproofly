@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your first proof · ZeroProofly</title>
+<meta name="description" content="Run an issuer, a shop and a pretend wallet on your computer, then add ZeroProofly to your own app.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#try">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html" aria-current="page">Your first proof</a><ul class="sub-nav"><li><a href="#try">Try it</a></li><li><a href="#two-apps">Two apps to copy</a></li><li><a href="#your-app">In your own app</a></li></ul></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="try">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Getting started</div>
+<h1>Your first proof <a class="anchor" href="#try" aria-label="Link to this section">#</a></h1>
+<p class="lede">See a whole proof on your own computer, without a phone. It takes a few minutes.</p>
+<p>You need git and the <a href="https://dotnet.microsoft.com/download">.NET 10 SDK</a>.</p>
+<p>The sample runs an issuer, a shop and a pretend wallet in one program. Alice collects 10 credentials, and then visits the shop twice.</p>
+<div class="note"><p><strong>The proofs in this sample are pretend ones.</strong> They follow the same steps, but they hide nothing. Only the pretend wallet can make them. Real proofs need a real wallet library and a <a href="checking.html">proof checker</a>.</p></div>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Get the code and run the sample</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">git clone https://github.com/magna-nz/zeroproofly
+cd zeroproofly
+dotnet run --project samples/Over18</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">What it prints</span><span class="cb-lang">text</span></div><pre><code class="language-text">1. Alice signs in to the city's website, which gives her wallet some credentials.
+   Collected 10.
+2. She is 36, so the city will not say she is over 60.
+   Offered: False.
+3. She visits the shop's wine section, twice.
+   Wallet: tell shop.example "age_over_18"? Alice taps yes.
+   Shop: Welcome to the wine section.
+   Wallet: tell shop.example "age_over_18"? Alice taps yes.
+   Shop: Welcome to the wine section.
+   Each proof used up one credential. 8 left. With real proofs, nothing would show that the two came from the same person.</code></pre></div><p class="rail-note">It also warns that it uses throwaway keys. That is right for a sample.</p></div>
+</div>
+</section>
+<section class="section" id="two-apps">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Samples</div>
+<h2>Two apps to copy <a class="anchor" href="#two-apps" aria-label="Link to this section">#</a></h2>
+<p>In real life the issuer and the shop are two apps, run by two organisations. The samples have one of each. They are short, and made to be copied.</p>
+<ul>
+<li><a href="https://github.com/magna-nz/zeroproofly/tree/main/samples/Issuer"><code>samples/Issuer</code></a> is a bank that says who is over 18, or over 65.</li>
+<li><a href="https://github.com/magna-nz/zeroproofly/tree/main/samples/Website"><code>samples/Website</code></a> is a wine shop that asks.</li>
+</ul>
+<p>Start the bank first. Before a shop can trust a bank, it needs a short text from it, with the bank's address and certificate. The second command fetches that text and gives it to the shop as a setting.</p>
+<p>Then open <a href="https://localhost:7001/sign-in/alice">the bank as Alice</a> and <a href="https://localhost:7002">the shop</a>. The bank makes a new key each time it starts, so start the shop again too.</p>
+<p>Their buttons open a wallet, and you probably have none. To see both apps used from start to finish, run <a href="testing.html">the tests</a>.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">First terminal: the bank</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet run --project samples/Issuer</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Second terminal: the shop</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">export ZeroProofly__Site__Issuers__ExampleBank=$(curl -sk https://localhost:7001/for-verifiers)
+dotnet run --project samples/Website</code></pre></div><p class="rail-note">If your computer does not trust the .NET development certificate, the browser shows a warning. <code>dotnet dev-certs https --trust</code> fixes that.</p></div>
+</div>
+</section>
+<section class="section" id="your-app">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Set up</div>
+<h2>In your own app <a class="anchor" href="#your-app" aria-label="Link to this section">#</a></h2>
+<p><strong>Nothing is on NuGet yet.</strong> The first version will be <code>0.1.0-preview.1</code>. Until then, refer to the projects in your copy of the code.</p>
+<div class="table-wrap"><table><thead><tr><th>Project</th><th>Use it for</th></tr></thead><tbody>
+<tr><td><code>ZeroProofly.Issuer.AspNetCore</code></td><td>An app that gives credentials to its users</td></tr>
+<tr><td><code>ZeroProofly.Verifier.AspNetCore</code></td><td>An app that asks for a fact and checks the answer</td></tr>
+<tr><td><code>ZeroProofly.Redis</code></td><td>Shared storage, for more than one server</td></tr>
+<tr><td><code>ZeroProofly.Testing</code></td><td>The pretend wallet and pretend proofs</td></tr>
+</tbody></table></div>
+<p>The other three, <code>ZeroProofly.Core</code>, <code>ZeroProofly.Issuer</code> and <code>ZeroProofly.Verifier</code>, come with these.</p>
+<h3>Next</h3>
+<ul>
+<li>You want to vouch for your users: <a href="issuer.html">Issuing</a>.</li>
+<li>You want to ask visitors for a fact: <a href="site.html">Asking for a proof</a>.</li>
+</ul>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Add a site to an app beside your copy</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet add reference ../zeroproofly/src/ZeroProofly.Verifier.AspNetCore
+dotnet add reference ../zeroproofly/src/ZeroProofly.Redis
+dotnet add reference ../zeroproofly/src/ZeroProofly.Testing</code></pre></div><p class="rail-note">They need .NET 10.</p></div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="how-it-works.html"><span>Previous</span>How it works</a><a class="next" href="testing.html"><span>Next</span>Testing without a phone</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

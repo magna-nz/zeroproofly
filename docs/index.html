@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZeroProofly documentation</title>
+<meta name="description" content=".NET libraries that let a person prove one fact, such as being over 18, with a zero-knowledge proof.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#introduction">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html" aria-current="page">Introduction</a><ul class="sub-nav"><li><a href="#introduction">Overview</a></li><li><a href="#fit">Is it for you?</a></li></ul></li>
+<li><a href="how-it-works.html">How it works</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="introduction">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Overview</div>
+<h1>Introduction <a class="anchor" href="#introduction" aria-label="Link to this section">#</a></h1>
+<p class="lede">.NET libraries that let a person prove one fact, such as being over 18, without showing who they are.</p>
+<p>A website learns two things: the answer is yes, and who vouches for it. It does not receive a name, a date of birth, or anything in the proof that it could recognise the person by.</p>
+<p>This works with a <strong>zero-knowledge proof</strong>. That is a calculation that shows a statement is true, without showing why. You do not need to know the mathematics to use these libraries.</p>
+<figure><picture><source media="(prefers-reduced-motion: reduce)" srcset="how-it-works.png"><img src="how-it-works.gif" alt="Animation in five steps. A bank checks its own records and gives Alice&#39;s wallet a signed credential that says over 18. A wine shop asks if she is over 18. She agrees, and her wallet makes a new proof. The shop learns only that the answer is yes and that her bank signed it. Another site gets a different proof, and nothing in the two proofs shows that both came from Alice." width="960" height="540"></picture><figcaption>Alice proves that she is over 18. <a href="how-it-works.html">Read what happens in each step.</a></figcaption></figure>
+<div class="note"><p><strong>This is a preview.</strong> Nobody outside the project has reviewed its security. It has not been tried on a phone, and nothing is on NuGet yet. Do not rely on it for anything important. <a href="status.html">See what works today.</a></p></div>
+<h3>Three parties</h3>
+<div class="table-wrap"><table><thead><tr><th>Party</th><th>Example</th><th>What it does</th></tr></thead><tbody>
+<tr><td><strong>Issuer</strong></td><td>A bank</td><td>Already knows the person. It signs a <strong>credential</strong> that says one thing, such as "over 18"</td></tr>
+<tr><td><strong>Wallet</strong></td><td>An app on a phone</td><td>Keeps the credential. Makes a proof from it when its owner agrees</td></tr>
+<tr><td><strong>Site</strong></td><td>A wine shop</td><td>Asks the question and checks the proof</td></tr>
+</tbody></table></div>
+<p>ZeroProofly is the code for the issuer and the site. The wallet is a separate app, made by someone else. <a href="standards.html#wallets">We know of no wallet app that works with it yet.</a></p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">What a shop writes</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =&gt;
+{
+    if (!result.IsValid)
+    {
+        return Results.Redirect("/sorry");
+    }
+    // The visitor is over 18. Remember it in your own session, then:
+    return Results.Redirect("/wine");
+}).RequireRateLimiting("visitors");</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">The button on its page</span><span class="cb-lang">html</span></div><pre><code class="language-html">&lt;form method="post" action="/age-check"&gt;
+  &lt;button&gt;Prove I'm over 18&lt;/button&gt;
+&lt;/form&gt;</code></pre></div><p class="rail-note"><a href="site.html">Asking for a proof</a> has the rest.</p></div>
+</div>
+</section>
+<section class="section" id="fit">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Before you start</div>
+<h2>Is it for you? <a class="anchor" href="#fit" aria-label="Link to this section">#</a></h2>
+<h3>It could suit you if</h3>
+<ul>
+<li>your site must know one fact about a visitor, and you would rather not hold their documents</li>
+<li>you already know facts about your users, and want to let them prove those facts elsewhere</li>
+<li>you want to try zero-knowledge proofs with ordinary ASP.NET Core code.</li>
+</ul>
+<h3>It does not suit you if</h3>
+<ul>
+<li>you need something for real visitors today. There is <a href="standards.html#wallets">no wallet app</a> that we know works with it</li>
+<li>you need to know who the person is. This is made to hide that</li>
+<li>a law or contract names a certain product or approval. This has none.</li>
+</ul>
+<h3>What it is built on</h3>
+<p>There is no new protocol and no new cryptography here. Credentials are ISO mdoc, the format that mobile driving licences use. Wallets collect them with OpenID4VCI and answer sites with OpenID4VP. The proofs are <a href="https://github.com/google/longfellow-zk">Longfellow</a>, made by Google. <a href="standards.html">See every standard, and what is supported.</a></p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Try it on your computer</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">git clone https://github.com/magna-nz/zeroproofly
+cd zeroproofly
+dotnet run --project samples/Over18</code></pre></div><p class="rail-note">It needs the .NET 10 SDK, and no phone. <a href="install.html">Your first proof</a> explains what it does.</p></div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="next" href="how-it-works.html"><span>Next</span>How it works</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

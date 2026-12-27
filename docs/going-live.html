@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Going live · ZeroProofly</title>
+<meta name="description" content="What to set up before real visitors use it: keys, storage, a proxy, clocks and limits.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#checklist">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html" aria-current="page">Going live</a><ul class="sub-nav"><li><a href="#checklist">Checklist</a></li><li><a href="#keys">Keys</a></li><li><a href="#storage">Storage</a></li><li><a href="#proxy">Behind a proxy</a></li><li><a href="#clocks">Clocks</a></li><li><a href="#limits">Rate limits</a></li><li><a href="#watching">Watching it</a></li></ul></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="checklist">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Getting started</div>
+<h1>Going live <a class="anchor" href="#checklist" aria-label="Link to this section">#</a></h1>
+<p class="lede">This is a preview, so think hard before you use it with real people. If you do, or to try a real set-up, this is what it needs.</p>
+<ul>
+<li>You have read the <a href="security.html#limits">limits</a>, and can live with them.</li>
+<li>Your site has something that <a href="checking.html">checks real proofs</a>.</li>
+<li>Your <a href="#keys">keys</a> are in a secret store, and you know when they end.</li>
+<li>Your <a href="#storage">storage</a> is Redis or Valkey, and it survives a restart.</li>
+<li>Your <a href="#proxy">proxy</a> lets large answers through.</li>
+<li>Your servers' <a href="#clocks">clocks</a> are right.</li>
+<li>Every address that a stranger can call has a <a href="#limits">rate limit</a>.</li>
+<li>Something watches the <a href="#watching">health check and the log</a>.</li>
+<li><code>UseDevelopmentDefaults</code> is only for development. The app refuses to start with it anywhere else.</li>
+</ul>
+</div>
+<div class="rail"><p class="rail-note">A missing or wrong key stops the app from starting, and the error says which setting it is.</p></div>
+</div>
+</section>
+<section class="section" id="keys">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Keys and storage</div>
+<h2>Keys <a class="anchor" href="#keys" aria-label="Link to this section">#</a></h2>
+<p>Each app has its own key and a certificate that it signs itself. You do not buy one. They are settings, so they can come from any .NET configuration source.</p>
+<div class="table-wrap"><table><thead><tr><th>Setting</th><th>What it is</th></tr></thead><tbody>
+<tr><td><code>ZeroProofly:Site:Key</code></td><td><strong>Secret.</strong> Signs requests</td></tr>
+<tr><td><code>ZeroProofly:Site:Certificate</code></td><td>Public. Names your host</td></tr>
+<tr><td><code>ZeroProofly:Site:Issuers:{name}</code></td><td>Public. The text from each issuer that you trust</td></tr>
+<tr><td><code>ZeroProofly:Issuer:Key</code></td><td><strong>Secret.</strong> Signs credentials</td></tr>
+<tr><td><code>ZeroProofly:Issuer:Certificate</code></td><td>Public. Names the document type of your facts</td></tr>
+<tr><td><code>ZeroProofly:Issuer:NonceKey</code></td><td><strong>Secret.</strong> 32 random bytes in base64, the same on every server</td></tr>
+</tbody></table></div>
+<p>In an environment variable, write two underscores for each colon: <code>ZeroProofly__Site__Key</code>.</p>
+<p><strong>Use an issuer's key for one document type only, for ever.</strong> With two, someone could pass one fact off as the other. <a href="facts.html#second-issuer">Why, and what to do instead.</a></p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Make keys, on a computer you trust</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Keys.cs">// For a site: its host.
+Console.WriteLine(await NewKey.ForSiteAsync("shop.example"));
+
+// For an issuer: its name, and the document type of its facts.
+Console.WriteLine(await NewKey.ForIssuerAsync("Example Bank", "eu.europa.ec.av.1"));</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Make a nonce key</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">openssl rand -base64 32</code></pre></div><p class="rail-note">Each key prints two texts: the secret key and the public certificate. Never put the key in source control or a log.</p></div>
+</div>
+<div class="row">
+<div class="prose">
+<h3 id="replace-keys">Replacing a key</h3>
+<p>A certificate lasts a year. An issuer must replace it at least 3 weeks before it ends, because its credentials must not outlast it. A longer credential lifetime needs more time.</p>
+<ol>
+<li>Make a replacement, as shown here. It starts on a Monday, at least two days away.</li>
+<li>Put the new key and certificate beside the old ones, with a space between them, on every server.</li>
+<li>If you are an issuer, give every site your <a href="issuer.html#for-sites">new text</a> before that Monday. A site that still has the old text refuses proofs from the new key.</li>
+<li>Take the old key away once the new one has started. An issuer keeps the old <em>certificate</em> in the setting until its last credentials have ended.</li>
+</ol>
+<h3>Using a key service</h3>
+<p>To keep a key in a key service, such as a cloud HSM, implement <code>ISigningKey</code> and <code>IKeyRing</code>, and set <code>Keys</code> in the set-up. The service must sign with P-256 and SHA-256. <code>Certificates.CreateIssuerAsync</code> and <code>Certificates.CreateSiteAsync</code> make the certificate. There is no ready-made package for any service.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Make replacements</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Keys.cs">Console.WriteLine(await NewKey.ForSiteAsync("shop.example", isReplacement: true));
+Console.WriteLine(await NewKey.ForIssuerAsync("Example Bank", "eu.europa.ec.av.1", isReplacement: true));</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="storage">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Keys and storage</div>
+<h2>Storage <a class="anchor" href="#storage" aria-label="Link to this section">#</a></h2>
+<p>Both apps remember things for a short time, such as which codes were used. Use Redis 6.2 or later, or Valkey, with <code>ZeroProofly.Redis</code>.</p>
+<ul>
+<li><strong>The policy must be <code>noeviction</code>.</strong> Otherwise Redis could forget that a code was used, and it would work again. The library checks this, and refuses to work with another policy.</li>
+<li><strong>Turn on persistence.</strong> An issuer also remembers which document type each key has signed. If you lose that, or restore an old backup, make new keys before you change your facts to another type.</li>
+<li><strong>Give the issuer and the site separate stores.</strong> At least give them different values for <code>KeyPrefix</code>.</li>
+<li>Use TLS and a password. The store holds user IDs, and keys for answers that are on their way.</li>
+</ul>
+<p>Without Redis, <code>InMemoryTransactionStore</code> works for one server only, and it forgets everything at a restart. Never use it for an issuer in production.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">In the sample shop</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Website/Program.cs">var redis = builder.Configuration.GetConnectionString("Redis") ?? throw new InvalidOperationException("ConnectionStrings:Redis is not set.");
+builder.Services.AddSingleton&lt;ITransactionStore&gt;(new RedisTransactionStore(ConnectionMultiplexer.Connect(redis)));</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">redis.conf</span><span class="cb-lang">text</span></div><pre><code class="language-text">maxmemory-policy noeviction
+appendonly yes</code></pre></div><p class="rail-note"><code>ConnectionStrings:Redis</code> is a setting of the sample, not of the library.</p></div>
+</div>
+</section>
+<section class="section" id="proxy">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Network</div>
+<h2>Behind a proxy <a class="anchor" href="#proxy" aria-label="Link to this section">#</a></h2>
+<p><strong>Raise the limit on the size of a request.</strong> An answer is about 630 KB for one fact and 1.25 MB for two, and the site accepts up to 1.5 MiB. nginx refuses anything over 1 MB unless you change it. <code>client_max_body_size 2m;</code> is enough. Check other proxies, gateways and firewalls for a similar limit.</p>
+<p><strong>Pass on the visitor's address.</strong> Otherwise every visitor seems to come from the proxy, and they all share one rate limit. In ASP.NET Core, set up forwarded headers. Accept them only from your own proxy, because anyone can send that header.</p>
+<p><strong>Keep these addresses public, on HTTPS:</strong></p>
+<div class="table-wrap"><table><thead><tr><th>App</th><th>Addresses that wallets call</th></tr></thead><tbody>
+<tr><td>Site</td><td><code>/zeroproofly/request/…</code>, <code>/zeroproofly/response/…</code>. The browser also opens <code>/zeroproofly/return</code></td></tr>
+<tr><td>Issuer</td><td><code>/.well-known/openid-credential-issuer</code>, <code>/.well-known/oauth-authorization-server</code>, <code>/nonce</code>, <code>/token</code>, <code>/credential</code></td></tr>
+</tbody></table></div>
+<p>The address that you give to <code>AddZeroProoflyVerifier</code> or <code>AddZeroProoflyIssuer</code> must be the public one, such as <code>https://shop.example</code>, with no path.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">nginx, for a site</span><span class="cb-lang">text</span></div><pre><code class="language-text">server {
+    listen 443 ssl;
+    server_name shop.example;
+    ssl_certificate     /etc/nginx/shop.crt;
+    ssl_certificate_key /etc/nginx/shop.key;
+
+    client_max_body_size 2m;
+
+    location / {
+        proxy_pass http://127.0.0.1:5000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="clocks">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Network</div>
+<h2>Clocks <a class="anchor" href="#clocks" aria-label="Link to this section">#</a></h2>
+<p>Keep your servers' clocks right, with NTP. A site refuses a proof whose time is more than 5 minutes from its own, with <code>NotValidNow</code>. An issuer has the same limit for what wallets send it.</p>
+<p>All dates are in UTC. Credentials start on a Monday at 00:00, and by default they last until two weeks after that week has ended. So each one is good for between 2 and 3 weeks.</p>
+</div>
+</div>
+</section>
+<section class="section" id="limits">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Abuse</div>
+<h2>Rate limits <a class="anchor" href="#limits" aria-label="Link to this section">#</a></h2>
+<p>Strangers can call these addresses, and many of the calls use storage, memory or processor time. <strong>The library does not limit them. Your app must.</strong></p>
+<ul>
+<li>Limit what <code>MapZeroProoflyIssuer</code>, <code>MapZeroProoflyVerifier</code> and each <code>MapZeroProoflyCheck</code> return.</li>
+<li>Limit any page of your own that starts a proof.</li>
+<li>Count a whole IPv6 /64 network as one visitor, because one home has at least that many addresses. Limit each /48 too.</li>
+</ul>
+<p>The samples have limits that you can copy: 60 calls a minute for each visitor, and 600 for each IPv6 /48. Choose your own numbers. A mobile network can put many people behind one IPv4 address.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">From the sample shop</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Website/Program.cs">builder.Services.AddRateLimiter(limits =&gt;
+{
+    limits.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // Marks which addresses have the two limits below.
+    limits.AddPolicy("visitors", _ =&gt; RateLimitPartition.GetNoLimiter(""));
+    // A customer can have thousands of IPv6 /64 networks inside one /48. The smaller limit is first, so that one visitor cannot use up the shared one.
+    limits.GlobalLimiter = PartitionedRateLimiter.CreateChained(PerMinute(60, bits: 64), PerMinute(600, bits: 48));
+});</code></pre></div><p class="rail-note"><a href="https://github.com/magna-nz/zeroproofly/blob/main/samples/Website/Program.cs">The sample</a> also has <code>PerMinute</code>, which this uses.</p></div>
+</div>
+</section>
+<section class="section" id="watching">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Running it</div>
+<h2>Watching it <a class="anchor" href="#watching" aria-label="Link to this section">#</a></h2>
+<p>Add the health checks. They test the keys and the storage, and for a site also the list of trusted issuers.</p>
+<p><strong>The site's health check does not try the proof checker.</strong> Watch the log for <code>CheckUnavailable</code> as well. It means that a proof could not be checked at all, for example because the server was too busy.</p>
+<p>The libraries log why a proof or a wallet's request was refused, and never log codes, tokens, attributes or credentials.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">A site</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Website/Program.cs">builder.Services.AddHealthChecks().AddZeroProoflyVerifier();
+// ...
+app.MapHealthChecks("/health");</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">An issuer</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Issuer/Program.cs">builder.Services.AddHealthChecks().AddZeroProoflyIssuer();</code></pre></div></div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="testing.html"><span>Previous</span>Testing without a phone</a><a class="next" href="issuer.html"><span>Next</span>Issuing</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

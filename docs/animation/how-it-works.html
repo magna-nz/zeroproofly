@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<!-- The source of ../how-it-works.gif and ../how-it-works.png. Open it in a browser to watch it. make.mjs turns it into the two files.
+     Everything is drawn from the time alone, so the same time always gives the same picture. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How ZeroProofly works: the animation's source</title>
+<style>
+  body { margin: 0; background: #f4f6fb; }
+  svg { display: block; width: 960px; height: 540px; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+</style>
+</head>
+<body>
+<svg id="stage" viewBox="0 0 960 540" xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+'use strict';
+
+const NAVY = '#14264a', GOLD = '#ffb81c', INK = '#16213a', MUTED = '#52607a', LINE = '#c9d2e3', GREEN = '#18794e', WHITE = '#ffffff', SKY = '#f4f6fb';
+const A = ['#1d4ed8', '#7aa2f7', '#dbe6ff'], B = ['#b4235a', '#ee8bb0', '#fde3ec']; // The two proofs.
+
+// ---------- what happens, and when (in seconds) ----------
+
+const STEPS = [
+  { at: 0, title: 'Prove you are over 18, and nothing else', text: 'How ZeroProofly works, in five steps.' },
+  { at: 4, title: 'The bank checks its own records', text: 'It knows Alice’s birthday. It signs one fact: over 18.' },
+  { at: 10, title: 'Her wallet keeps the credential', text: 'Sites never see it. They only get proofs made from it.' },
+  { at: 15.5, title: 'A shop asks: over 18?', text: 'Alice sees who is asking. Nothing is sent until she agrees.' },
+  { at: 21.5, title: 'The shop learns only “yes”', text: 'A new proof shows that her bank signed it. No name, no birthday.' },
+  { at: 29, title: 'Another site gets a different proof', text: 'Nothing in the two proofs shows that both came from Alice.' },
+];
+const END = 37.5;
+
+// ---------- small tools ----------
+
+const clamp = x => Math.min(1, Math.max(0, x));
+const ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+/** 0 before `from`, 1 after `from + length`, smooth in between. */
+const go = (t, from, length = 0.6) => ease((t - from) / length);
+const mix = (a, b, x) => a + (b - a) * x;
+const group = (x, y, scale, opacity, body) => opacity <= 0 ? '' : `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${scale.toFixed(3)})" opacity="${opacity.toFixed(2)}">${body}</g>`;
+const text = (x, y, size, content, { fill = INK, weight = 400, anchor = 'middle' } = {}) =>
+  `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="${anchor}">${content}</text>`;
+const tick = (x, y, size, color) => `<path d="M${x - size * 0.5} ${y}l${size * 0.36} ${size * 0.4} ${size * 0.62}-${size * 0.8}" fill="none" stroke="${color}" stroke-width="${size * 0.26}" stroke-linecap="round" stroke-linejoin="round"/>`;
+
+// ---------- the parts of the picture ----------
+
+const SHOP_Y = 96, GAMES_Y = 262;
+
+function bank() {
+  const columns = [-48, -24, 0, 24, 48].map(x => `<rect x="${x - 6}" y="-22" width="12" height="62" fill="${WHITE}" stroke="${NAVY}" stroke-width="2.5"/>`).join('');
+  return `<path d="M-74 -30L0 -76L74 -30Z" fill="${NAVY}"/><circle cy="-48" r="9" fill="${GOLD}"/>${columns}<rect x="-70" y="40" width="140" height="11" fill="${NAVY}"/><rect x="-78" y="51" width="156" height="11" fill="${NAVY}"/>`;
+}
+
+/** What the wallet's screen shows is drawn on top. */
+function phone() {
+  return `<rect x="-76" y="-128" width="152" height="264" rx="20" fill="${NAVY}"/><rect x="-68" y="-119" width="136" height="246" rx="13" fill="${WHITE}"/>${text(0, -96, 16, 'Alice’s wallet', { weight: 700 })}<path d="M-54 -84H54" stroke="${LINE}" stroke-width="1.5"/>`;
+}
+
+function site(name, color) {
+  const stripes = [0, 1, 2, 3, 4, 5].map(i => `<path d="M${-66 + i * 22} -20h22v13a11 11 0 0 1-22 0z" fill="${i % 2 ? WHITE : color}" stroke="${color}" stroke-width="1.5"/>`).join('');
+  return `<rect x="-60" y="-14" width="120" height="62" fill="${WHITE}" stroke="${color}" stroke-width="2.5"/><rect x="18" y="6" width="26" height="42" rx="2" fill="${color}"/><rect x="-46" y="10" width="50" height="24" rx="2" fill="${SKY}" stroke="${color}" stroke-width="2"/>${stripes}<rect x="-66" y="-48" width="132" height="27" rx="5" fill="${color}"/>${text(0, -29, 17, name, { fill: WHITE, weight: 700 })}`;
+}
+
+function credential() {
+  return `<rect x="-50" y="-32" width="100" height="64" rx="8" fill="${WHITE}" stroke="${NAVY}" stroke-width="3"/><path d="M-50 -18V-24a8 8 0 0 1 8-8H42a8 8 0 0 1 8 8v6z" fill="${NAVY}"/>${text(-13, 9, 17, 'Over 18', { weight: 700 })}${text(-12, 24, 11.5, 'Signed: bank', { fill: MUTED })}<circle cx="37" cy="7" r="10" fill="${GOLD}"/>${tick(36, 7, 10, NAVY)}`;
+}
+
+/** A proof looks like noise. `seed` decides the pattern, so the two have nothing in common. `made` is how much of it is there. */
+function proof(colors, seed, made = 1) {
+  let cells = '', state = seed;
+  for (let i = 0; i < 64; i++) {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    if (((i * 37) % 64) / 64 >= made) continue;
+    cells += `<rect x="${-32 + (i % 8) * 8}" y="${-32 + (i >> 3) * 8}" width="8.2" height="8.2" fill="${colors[(state >> 12) % 3]}"/>`;
+  }
+  return `<rect x="-36" y="-36" width="72" height="72" rx="6" fill="${WHITE}" stroke="${colors[0]}" stroke-width="3"/>${cells}`;
+}
+
+const SEED_A = 7, SEED_B = 90210;
+
+function path(x1, y1, x2, y2, on, color) {
+  return `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="${on > 0.5 ? color : LINE}" stroke-width="3.5" stroke-dasharray="3 9" stroke-linecap="round" fill="none"/>`;
+}
+
+const bubble = (width, height, body, pointer) => `<rect x="${-width / 2}" y="${-height / 2}" width="${width}" height="${height}" rx="10" fill="${WHITE}" stroke="${LINE}" stroke-width="2"/>${pointer ?? ''}${body}`;
+
+const records = answer => bubble(204, 84, `${text(-88, -14, 17, 'Alice, born 1990', { anchor: 'start' })}${answer > 0 ? `<g opacity="${answer.toFixed(2)}">${text(-88, 20, 19, 'Over 18: yes', { anchor: 'start', weight: 700, fill: GREEN })}${tick(74, 14, 20, GREEN)}</g>` : ''}`,
+  `<path d="M-9 41L0 54L9 41" fill="${WHITE}" stroke="${LINE}" stroke-width="2"/>`);
+
+const consent = (name, pressed) => `${text(0, -58, 16, `${name} asks:`, { fill: MUTED })}${text(0, -32, 22, 'Over 18?', { weight: 700 })}<rect x="-50" y="-18" width="100" height="34" rx="8" fill="${pressed ? GREEN : NAVY}"/>${text(0, 5, 17, pressed ? 'Shared' : 'Share', { fill: WHITE, weight: 700 })}`;
+
+const answer = `${tick(-62, 1, 20, GREEN)}${text(16, 7, 20, 'Over 18: yes', { weight: 700, fill: GREEN })}`;
+
+// ---------- one moment ----------
+
+const PHONE = [440, 212], SHOP = [764, SHOP_Y], GAMES = [764, GAMES_Y], PROOF_X = 890;
+
+function caption(t) {
+  const index = STEPS.findLastIndex(s => t >= s.at);
+  const step = STEPS[index];
+  const shown = go(t, step.at, 0.3);
+  const x = index === 0 ? 40 : 104;
+  return `<rect y="392" width="960" height="148" fill="${NAVY}"/>
+    <g opacity="${mix(0.25, 1, shown).toFixed(2)}">${index === 0 ? '' : `<circle cx="60" cy="452" r="28" fill="${GOLD}"/>${text(60, 463, 31, index, { weight: 700, fill: NAVY })}`}
+    ${text(x, 449, 34, step.title, { anchor: 'start', weight: 700, fill: WHITE })}${text(x, 487, 23.5, step.text, { anchor: 'start', fill: '#d5deef' })}</g>
+    ${STEPS.slice(1).map((_, i) => `<circle cx="${842 + i * 20}" cy="518" r="5" fill="${i < index ? GOLD : '#44557c'}"/>`).join('')}`;
+}
+
+function draw(t) {
+  const signed = go(t, 7.4), stored = go(t, 10.6, 1.1);
+  const asked = go(t, 16.1, 0.9), agreed = t >= 19.6, askedShown = go(t, 17.1, 0.3) * (1 - go(t, 21.6, 0.3));
+  const madeA = clamp((t - 21.9) / 1.0), sentA = go(t, 23.3, 1.1), yesA = go(t, 24.6, 0.4);
+  const second = go(t, 29.2, 0.5), askedB = go(t, 29.4, 0.8), agreedB = t >= 31, askedBShown = go(t, 30.2, 0.25) * (1 - go(t, 31.5, 0.25));
+  const madeB = clamp((t - 31.7) / 0.8), sentB = go(t, 32.7, 0.9), yesB = go(t, 33.7, 0.4), compared = go(t, 34.2, 0.4);
+
+  const screenBusy = Math.max(askedShown, askedBShown);
+  const cardX = mix(168, PHONE[0], stored), cardY = mix(326, 196, stored);
+  // The credential moves down while the wallet asks its owner, and stays in the wallet from then on.
+  const cardDown = Math.max(go(t, 16.9, 0.4), 0);
+  const flying = (from, to, x) => [mix(from[0], to[0], x), mix(from[1], to[1], x)];
+  const aAt = flying([PHONE[0], 176], [PROOF_X, SHOP_Y], sentA), bAt = flying([PHONE[0], 176], [PROOF_X, GAMES_Y], sentB);
+  const askAt = flying([660, SHOP_Y + 16], [PHONE[0] + 104, 182], asked), askBAt = flying([660, GAMES_Y - 10], [PHONE[0] + 104, 190], askedB);
+  const label = (x, y, name, role) => text(x, y, 19, name, { weight: 700 }) + text(x, y + 20, 15.5, role, { fill: MUTED });
+
+  document.getElementById('stage').innerHTML = `
+    <rect width="960" height="540" fill="${SKY}"/>
+    ${path(262, 224, 352, 224, t >= 10.4 && t < 15.5 ? 1 : 0, NAVY)}
+    ${path(530, 196, 676, 116, t >= 15.8 && t < 29 ? 1 : 0, A[0])}
+    ${second > 0 ? `<g opacity="${second.toFixed(2)}">${path(530, 226, 676, 262, 1, B[0])}</g>` : ''}
+    ${group(168, 214, 1, 1, bank())}${group(0, 0, 1, 1 - signed * (1 - stored), label(168, 300, 'Her bank', 'Issuer'))}
+    ${group(168, 84, 1, go(t, 4.6) * (1 - go(t, 15.6, 0.4)), records(go(t, 6)))}
+    ${group(PHONE[0], PHONE[1], 1, 1, phone())}
+    ${group(SHOP[0], SHOP[1], 1, 1, site('WINE SHOP', A[0]))}
+    ${group(GAMES[0], GAMES[1], 1, second, site('GAME SITE', B[0]))}
+    ${signed > 0 ? group(cardX, mix(cardY, 292, cardDown), mix(0.7, 1, signed), signed, credential()) : ''}
+    ${group(PHONE[0], PHONE[1], 1, askedShown, consent('Wine shop', agreed))}
+    ${group(PHONE[0], PHONE[1], 1, askedBShown, consent('Game site', agreedB))}
+    ${t >= 16 && t < 17.4 ? group(...askAt, 1, go(t, 16, 0.2) * (1 - go(t, 17.1, 0.3)), bubble(104, 40, text(0, 7, 20, 'Over 18?', { weight: 700 }))) : ''}
+    ${t >= 29.4 && t < 30.6 ? group(...askBAt, 1, go(t, 29.4, 0.2) * (1 - go(t, 30.2, 0.3)), bubble(104, 40, text(0, 7, 20, 'Over 18?', { weight: 700 }))) : ''}
+    ${madeA > 0 ? group(...aAt, 1, 1, proof(A, SEED_A, madeA)) : ''}
+    ${madeB > 0 ? group(...bAt, 1, 1, proof(B, SEED_B, madeB)) : ''}
+    ${madeA > 0 && t < 23.3 ? text(PHONE[0], 236, 16, 'New proof', { weight: 700, fill: A[0] }) : ''}
+    ${madeB > 0 && t < 32.7 ? text(PHONE[0], 236, 16, 'New proof', { weight: 700, fill: B[0] }) : ''}
+    ${group(764, 170, 1, yesA, answer)}
+    ${group(764, 336, 1, yesB, answer)}
+    ${group(PROOF_X, 179, 1, compared, `<circle r="21" fill="${WHITE}" stroke="${INK}" stroke-width="2.5"/><path d="M-9 -5H9M-9 5H9M6 -12L-6 12" stroke="${INK}" stroke-width="3" stroke-linecap="round"/>`)}
+    ${caption(t)}`;
+  return screenBusy;
+}
+
+/** One picture of the whole thing, for people who don't want movement. */
+function drawStill() {
+  draw(END - 0.01);
+  const number = (x, y, n) => `<circle cx="${x}" cy="${y}" r="14" fill="${GOLD}"/>${text(x, y + 6, 17, n, { weight: 700, fill: NAVY })}`;
+  const stage = document.getElementById('stage');
+  stage.innerHTML += `${group(168, 84, 1, 1, records(1))}${number(66, 42, 1)}${number(366, 98, 2)}${number(592, 126, 3)}${number(848, 58, 4)}${number(848, 224, 5)}
+    <rect y="392" width="960" height="148" fill="${NAVY}"/>
+    ${[['1', 'The bank checks its records and signs one fact: over 18.'], ['2', 'Alice’s wallet keeps the credential. Sites never see it.'], ['3', 'A shop asks “over 18?”. Alice agrees.'],
+       ['4', 'The shop gets a new proof. It learns “yes”, and which bank signed.'], ['5', 'Another site gets a different proof. Nothing in them links the two.']]
+      .map(([n, line], i) => text(40, 421 + i * 25.5, 19, `<tspan font-weight="700" fill="${GOLD}">${n}</tspan>  ${line}`, { anchor: 'start', fill: WHITE })).join('')}`;
+}
+
+window.animation = { draw, drawStill, end: END, steps: STEPS };
+
+// Plays in a browser. make.mjs adds #still or #frames, and draws by itself.
+if (location.hash === '#still') drawStill();
+else if (location.hash === '#frames') draw(0);
+else {
+  const began = performance.now();
+  const next = now => { draw(((now - began) / 1000) % END); requestAnimationFrame(next); };
+  requestAnimationFrame(next);
+}
+</script>
+</body>
+</html>

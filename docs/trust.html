@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trust lists · ZeroProofly</title>
+<meta name="description" content="Trust many issuers through one signed list, or publish such a list.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#two-ways">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html" aria-current="page">Trust lists</a><ul class="sub-nav"><li><a href="#two-ways">Two ways</a></li><li><a href="#follow">Follow a list</a></li><li><a href="#publish">Publish a list</a></li><li><a href="#own-source">Your own source</a></li></ul></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="two-ways">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Trust</div>
+<h1>Trust lists <a class="anchor" href="#two-ways" aria-label="Link to this section">#</a></h1>
+<p class="lede">A site must know which issuers it trusts, and for which facts. There are two ways to tell it.</p>
+<div class="table-wrap"><table><thead><tr><th></th><th>One text for each issuer</th><th>A signed list</th></tr></thead><tbody>
+<tr><td><strong>Good for</strong></td><td>A few issuers</td><td>Many issuers, or many sites</td></tr>
+<tr><td><strong>Where it lives</strong></td><td>Your settings</td><td>An HTTPS address, run by someone you trust</td></tr>
+<tr><td><strong>When an issuer changes its key</strong></td><td>You update the setting</td><td>The list changes, and sites follow within an hour</td></tr>
+<tr><td><strong>Set up with</strong></td><td><code>site.Trust(...)</code></td><td><code>TrustListSource</code></td></tr>
+</tbody></table></div>
+<p>Start with the texts. <a href="site.html#set-up">Asking for a proof</a> shows how. Read on only if you need a list.</p>
+<p><strong>The list format is our own</strong>, not a standard. No public list exists that we know of.</p>
+</div>
+</div>
+</section>
+<section class="section" id="follow">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">For a site</div>
+<h2>Follow a list <a class="anchor" href="#follow" aria-label="Link to this section">#</a></h2>
+<p>You need three things from the publisher: the address of the list, the publisher's name in it, and its public key. Get the key in a way that you trust. Everything else follows from it.</p>
+<p>Register the list as your <code>ITrustSource</code>, and do not call <code>site.Trust</code>.</p>
+<ul>
+<li><strong>Set <code>History</code>.</strong> It remembers the newest list, so that nobody can give a restarted server an older one.</li>
+<li>The <code>HttpClient</code> must not follow redirects.</li>
+<li>The list is fetched again after an hour, by default. If that fails, the old one works until it expires. After that the site trusts nobody.</li>
+<li>One bad entry refuses the whole list, so that a mistake is noticed.</li>
+</ul>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Follow a list</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/TrustLists.cs">var store = new RedisTransactionStore(ConnectionMultiplexer.Connect(redisSettings));
+var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+
+services.AddSingleton&lt;ITransactionStore&gt;(store);
+services.AddSingleton&lt;ITrustSource&gt;(new TrustListSource(
+    http,
+    new Uri("https://trust.example/list.jwt"),
+    "https://trust.example",
+    publicKey) // 64 bytes, from the publisher.
+{
+    History = store,
+});</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="publish">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">For a scheme</div>
+<h2>Publish a list <a class="anchor" href="#publish" aria-label="Link to this section">#</a></h2>
+<p>Collect each issuer's text, and decide which facts you vouch for. Then sign the list and put it on a web server as a file.</p>
+<ul>
+<li><strong>The number must go up each time.</strong> Sites refuse a lower one, and a different list with the same number.</li>
+<li><strong>Publish a new list before the old one ends</strong>, even if nothing has changed.</li>
+<li>To stop trusting an issuer, leave it out. Sites follow at their next refresh.</li>
+<li>Guard the private key well. Whoever has it decides whom every site trusts. Keep it apart from the web server.</li>
+</ul>
+<p>The list can also name wallet makers, but issuers do not check them yet.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Make a list</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/TrustLists.cs">var bank = new TrustedIssuer(
+    IssuerDescription.Parse(bankText),
+    new HashSet&lt;MdocClaim&gt; { MdocClaim.AgeOver18 });
+var club = new TrustedIssuer(
+    IssuerDescription.Parse(clubText),
+    new HashSet&lt;MdocClaim&gt; { member });
+
+var now = DateTimeOffset.UtcNow;
+var list = await TrustList.CreateAsync(
+    new SoftwareSigningKey(privateKey), // 32 random bytes that you keep secret.
+    "https://trust.example",
+    sequence, // One more than last time.
+    new TrustSnapshot([bank, club], []),
+    issuedAt: now,
+    expiresAt: now.AddDays(7));
+return list;</code></pre></div><p class="rail-note"><a href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md#11-signed-trust-lists">The specification</a> has the format.</p></div>
+</div>
+</section>
+<section class="section" id="own-source">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Other ways</div>
+<h2>Your own source <a class="anchor" href="#own-source" aria-label="Link to this section">#</a></h2>
+<p>If your list of issuers is in a database or comes from another scheme, implement <code>ITrustSource</code>. It is asked for every proof, so keep the answer in memory for a while.</p>
+<p>List each issuer once, with all its certificates and facts. An issuer that is there twice, or whose entry is broken, is refused, and the others still work.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">The interface</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="src/ZeroProofly.Core/Trust/ITrustSource.cs">public interface ITrustSource
+{
+    /// &lt;exception cref="TrustUnavailableException"&gt;There is no list that is still valid.&lt;/exception&gt;
+    ValueTask&lt;TrustSnapshot&gt; GetAsync(CancellationToken ct = default);
+}</code></pre></div><p class="rail-note">An issuer that you leave out stops being trusted at the next proof.</p></div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="facts.html"><span>Previous</span>Facts of your own</a><a class="next" href="security.html"><span>Next</span>Security and limits</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

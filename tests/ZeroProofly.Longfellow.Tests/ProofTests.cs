@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using ZeroProofly.Core;
 using ZeroProofly.Core.Crypto;
 using ZeroProofly.Verifier.OpenId;
@@ -22,7 +23,7 @@ public class ProofTests
 
     private static readonly Dictionary<string, Func<ZeroKnowledgeProof, ZeroKnowledgeProof>> Changes = new()
     {
-        ["a second later"] = p => p with { Timestamp = DateTimeOffset.Parse(p.Timestamp).AddSeconds(1).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'") },
+        ["a second later"] = p => p with { Timestamp = DateTimeOffset.Parse(p.Timestamp, CultureInfo.InvariantCulture).AddSeconds(1).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture) },
         ["a year later"] = p => p with { Timestamp = $"{int.Parse(p.Timestamp[..4]) + 1}{p.Timestamp[4..]}" },
         ["another transcript, first byte"] = p => p with { SessionTranscript = Flip(p.SessionTranscript, 0) },
         ["another transcript, last byte"] = p => p with { SessionTranscript = Flip(p.SessionTranscript, p.SessionTranscript.Length - 1) },

@@ -60,10 +60,16 @@ public class WorkingCheckTests
     [Fact]
     public async Task A_library_that_hangs_is_found_and_only_one_check_ever_waits_for_it()
     {
-        var hangs = Create(() => new TaskCompletionSource<bool>().Task);
+        var started = new TaskCompletionSource();
+        var hangs = Create(() =>
+        {
+            started.TrySetResult();
+            return new TaskCompletionSource<bool>().Task;
+        });
         for (var i = 0; i < 3; i++)
         {
             var ready = hangs.IsReadyAsync(default);
+            await started.Task;
             _clock.Pass(WorkingCheck.Patience);
             await Assert.ThrowsAsync<TimeoutException>(() => ready);
         }

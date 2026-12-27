@@ -53,7 +53,7 @@
 <p class="lede">This is a preview, so think hard before you use it with real people. If you do, or to try a real set-up, this is what it needs.</p>
 <ul>
 <li>You have read the <a href="security.html#limits">limits</a>, and can live with them.</li>
-<li>Your site has something that <a href="checking.html">checks real proofs</a>.</li>
+<li>Your site <a href="checking.html">checks real proofs</a>, on Linux x64, with enough memory.</li>
 <li>Your <a href="#keys">keys</a> are in a secret store, and you know when they end.</li>
 <li>Your <a href="#storage">storage</a> is Redis or Valkey, and it survives a restart.</li>
 <li>Your <a href="#proxy">proxy</a> lets large answers through.</li>
@@ -195,10 +195,11 @@ appendonly yes</code></pre></div><p class="rail-note"><code>ConnectionStrings:Re
 <div class="eyebrow">Running it</div>
 <h2>Watching it <a class="anchor" href="#watching" aria-label="Link to this section">#</a></h2>
 <p>Add the health checks. They test the keys and the storage, and for a site also the list of trusted issuers.</p>
-<p><strong>The site's health check does not try the proof checker.</strong> Watch the log for <code>CheckUnavailable</code> as well. It means that a proof could not be checked at all, for example because the server was too busy.</p>
+<p>For a site, add <a href="checking.html#health"><code>AddZeroProoflyLongfellow</code></a> too. It finds a proof checker that has stopped working. The site's own check does not try it.</p>
+<p>Watch the log for <code>CheckUnavailable</code> as well. It means that a visitor's proof could not be checked at all, for example because the server was too busy.</p>
 <p>The libraries log why a proof or a wallet's request was refused, and never log codes, tokens, attributes or credentials.</p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">A site</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Website/Program.cs">builder.Services.AddHealthChecks().AddZeroProoflyVerifier();
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">A site</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Website/Program.cs">builder.Services.AddHealthChecks().AddZeroProoflyVerifier().AddZeroProoflyLongfellow();
 // ...
 app.MapHealthChecks("/health");</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">An issuer</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Issuer/Program.cs">builder.Services.AddHealthChecks().AddZeroProoflyIssuer();</code></pre></div></div>
 </div>

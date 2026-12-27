@@ -133,6 +133,7 @@ internal sealed class Trial(string program, string folder, LinuxProofs proofs, S
         var tooLate = await PresentAsync(late, "ann", Age, beforeAnswer: () => clock.Ahead = TimeSpan.FromMinutes(6));
         Check("a proof that is six minutes old", tooLate.Result.Failure == ProofFailure.NotValidNow, tooLate.Reply, tooLate.Result);
 
+        // To replace the real proofs that ZeroProofly.Longfellow and its tests hold.
         if (Environment.GetEnvironmentVariable("KEEP_PROOFS") is { Length: > 0 } keep)
             foreach (var proof in proofs.Asked.Where(p => p.Claim == Over18.Claim).DistinctBy(p => p.SystemId))
                 await File.WriteAllTextAsync(Path.Combine(keep, $"{proof.SystemId}.json"), JsonSerializer.Serialize(proof));

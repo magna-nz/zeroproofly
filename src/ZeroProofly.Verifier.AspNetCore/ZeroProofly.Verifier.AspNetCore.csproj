@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Adds age verification to an ASP.NET Core app, or a check of another fact, with zero-knowledge proofs. Your site learns yes, and not who the visitor is. You supply what checks the Longfellow proof itself.</Description>
+    <Description>Adds age verification to an ASP.NET Core app, or a check of another fact, with zero-knowledge proofs. Your site learns yes, and not who the visitor is. The package ZeroProofly.Longfellow checks the proof itself.</Description>
     <PackageTags>$(PackageTags);aspnetcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>

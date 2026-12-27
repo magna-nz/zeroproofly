@@ -64,7 +64,7 @@ public static class VerifierHosting
                 return new OpenIdVerifierOptions
                 {
                     Host = host, RequestUriBase = $"{address}/zeroproofly/request", ResponseUriBase = $"{address}/zeroproofly/response", ReturnUri = address + ProofCheck.ReturnPath,
-                    Proofs = setup.Proofs?.Invoke(provider) ?? throw new InvalidOperationException("Nothing can check proofs. Set Proofs in AddZeroProoflyVerifier. For development, it can be PretendProofs from ZeroProofly.Testing."),
+                    Proofs = setup.Proofs?.Invoke(provider) ?? throw new InvalidOperationException("Nothing can check proofs. In AddZeroProoflyVerifier, call UseLongfellow from ZeroProofly.Longfellow. For development, set Proofs to PretendProofs from ZeroProofly.Testing."),
                 };
             },
             provider =>

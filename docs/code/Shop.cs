@@ -1,4 +1,5 @@
 using ZeroProofly.Core;
+using ZeroProofly.Longfellow;
 using ZeroProofly.Testing;
 using ZeroProofly.Verifier.AspNetCore;
 using ZeroProofly.Verifier.OpenId;
@@ -39,7 +40,7 @@ public static class Shop
             }
             else
             {
-                site.Proofs = _ => new LongfellowProofs(); // Your class: see "Checking the proofs".
+                site.UseLongfellow(); // Real proofs. On Linux x64 only.
             }
         });
 

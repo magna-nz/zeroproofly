@@ -128,7 +128,16 @@ At most 512 KiB for each response, 768 KiB of body for each fact, and two facts.
 6. The time in the answer is within 5 minutes of now.
 7. The proof, for the fact, the time, the issuer's key and the transcript of **our saved** request.
 
-A check starts on its own thread, and is given up after 10 seconds with `CheckUnavailable`. The app limits how many run at once. The wallet gets the same kind of reply for a good and a bad proof.
+A check starts on its own thread, and is given up after 10 seconds with `CheckUnavailable`. `ZeroProofly.Longfellow` limits how many run at once. An app with a checker of its own **must** do the same. The wallet gets the same kind of reply for a good and a bad proof.
+
+### Who checks the mathematics
+
+`ZeroProofly.Longfellow` gives step 7 to Google's Longfellow 0.9, through `Tessio.Verifier.Core.Mdoc.Zk` 0.49.0. We have reviewed neither. It accepts the circuits `longfellow-libzk-v1_7_1_4151_4096_8d07...` and `longfellow-libzk-v1_6_1_4096_2945_137e...`, and asks for the first.
+
+- Every value in step 7 **must** reach the library, and so **must** the whole system ID, not only its hash.
+- The library passes the time and the document type to C code without their length. So a time in any other form than `2026-12-21T00:00:00Z`, and a document type with a zero byte in it, **must** be refused first.
+- A proof over 512 KiB is refused without a check.
+- The app does not start on a system where the library cannot check proofs. That includes one where it refuses a stored proof that holds, or accepts one that does not.
 
 ### Finishing in the browser
 
@@ -197,6 +206,7 @@ Whoever runs a scheme can publish which issuers may state which facts. It is a J
 | Limit | What helps |
 |---|---|
 | **No outside review, and not tried on a phone** | Wait, or help us |
+| **Other people's code checks the proofs, and we have not reviewed it.** A mistake there could let a false proof pass, or stop the app | An exact version, tests with real proofs, and Longfellow's own published reviews |
 | **P-256 is not safe against quantum computers.** Someone with a large one could forge credentials | Nothing here. The circuits accept only P-256 |
 | **A person can lend a credential to many others.** Nobody can tell, because its proofs cannot be matched | Wallets that keep keys in the phone's secure hardware and ask for a fingerprint or face. For a high risk, check the person in another way too |
 | **An issuer and a site that work together can mark people** by using a different certificate for each group. Honest sites refuse certificates that are not on the published schedule | Get the issuer's text from a public place, so that everyone has the same |

@@ -14,7 +14,7 @@ using ZeroProofly.Core.Trust;
 namespace ZeroProofly.Issuer.OpenId;
 
 /// <summary>
-/// Gives wallets batches of one-time credentials over OpenID4VCI 1.0. Safe to share between requests.
+/// Gives wallets batches of credentials over OpenID4VCI 1.0. A wallet can use one more than once, and nothing here stops it. Safe to share between requests.
 /// Pass each request's body and headers to the matching method and send the reply as it is, with <c>Cache-Control: no-store</c>.
 /// </summary>
 public sealed class OpenIdIssuer

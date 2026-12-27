@@ -70,7 +70,7 @@ public static class VerifierHosting
             provider =>
             {
                 Read(provider).RequireAllowedEnvironment();
-                return Read(provider).Keys(setup.Keys, host, clock => NewKey.ForSiteAsync(host, clock: clock), now => now + provider.GetRequiredService<OpenIdVerifierOptions>().RequestLifetime);
+                return Read(provider).Keys(setup.Keys, host, docType: null, clock => NewKey.ForSiteAsync(host, clock: clock), now => now + provider.GetRequiredService<OpenIdVerifierOptions>().RequestLifetime);
             },
             provider => provider.GetService<ITrustSource>() ?? throw new InvalidOperationException("No issuer is trusted. Call Trust in AddZeroProoflyVerifier, or register an ITrustSource."),
             provider => Read(provider).Store());
@@ -153,7 +153,7 @@ public static class VerifierHosting
     public static IEndpointConventionBuilder MapZeroProoflyCheck(this IEndpointRouteBuilder endpoints, string path, ProofPolicy policy, Func<HttpContext, ProofResult, Task<IResult>> finish) =>
         ProofCheck.Map(endpoints, path, policy, finish);
 
-    /// <summary>Healthy if proofs can be asked for and checked now.</summary>
+    /// <summary>Healthy if proofs can be asked for and their answers read. Does not try what checks the proofs, so watch for <see cref="ProofFailure.CheckUnavailable"/> too.</summary>
     public static IHealthChecksBuilder AddZeroProoflyVerifier(this IHealthChecksBuilder builder, string name = "zeroproofly-verifier") =>
         builder.Add(new HealthCheckRegistration(name, provider => new ReadyCheck(
             provider.GetRequiredService<OpenIdVerifier>().CheckReadyAsync, provider.GetRequiredService<ILoggerFactory>().CreateLogger<OpenIdVerifier>()), null, null));

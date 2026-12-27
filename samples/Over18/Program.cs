@@ -53,7 +53,7 @@ app.MapZeroProoflyIssuer().RequireRateLimiting("visitors");
 app.MapZeroProoflyVerifier().RequireRateLimiting("visitors");
 
 // The page has one button: <form method="post" action="/wine"><button>Prove I'm over 18</button></form>
-app.MapZeroProoflyCheck("/wine", over18.Claim, (http, result) => Results.Text(result.IsValid ? "Welcome to the wine section." : "We could not check your age.")).RequireRateLimiting("visitors");
+app.MapZeroProoflyCheck("/wine", over18.Claim, (http, result) => result.IsValid ? Results.Text("Welcome to the wine section.") : Results.Text("We could not check your age.", statusCode: 403)).RequireRateLimiting("visitors");
 await app.StartAsync();
 
 var network = new LocalNetwork(app);

@@ -48,7 +48,8 @@ public sealed class TrustListSource : ITrustSource
         (_http, _url, _listIssuer, _signerPublicKey, _clock) = (http, url, listIssuer, [.. signerPublicKey], clock ?? TimeProvider.System);
         // Not the address, which may change. A new key starts a new history, because the old one's sequence may have been far too high.
         _listId = Convert.ToHexString(StoreKey.Hash("zeroproofly-trust-list", listIssuer, Convert.ToHexString(signerPublicKey)));
-        // Callers wait for a refresh that is due, so that a removed issuer is not trusted even once more.
+        // Callers wait for a refresh that is due, so that a removed issuer is not trusted even once more. After one that failed they get the old list,
+        // and the next try runs beside them. Otherwise everyone would wait for as long as the list's server is down.
         _cache = new RefreshingCache<TrustListContent>(FetchAsync, (list, _, now) => now < list.ExpiresAt,
             new RefreshTimes(refresh, WaitAfter: refresh, Timeout), _clock);
     }

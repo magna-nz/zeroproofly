@@ -30,6 +30,9 @@ internal sealed class Trial(string program, string folder, LinuxProofs proofs, S
     private static readonly Fact Member = Fact.Define("member", 1, "example.club.facts.1", "Club member", Rule.IsTrue("member"));
     private static readonly ProofPolicy Age = ProofPolicy.Require(Over18.Claim);
     private static readonly ProofPolicy Club = ProofPolicy.Require(Member.Claim);
+    /// <summary>Change it when you add or remove a check, so that none can go missing unnoticed.</summary>
+    private const int Checks = 34;
+
     private readonly List<bool> _results = [];
 
     public static async Task<int> RunAsync(string program, string checker)
@@ -135,7 +138,8 @@ internal sealed class Trial(string program, string folder, LinuxProofs proofs, S
         Console.WriteLine($"  note  each check, through the container: {times[times.Length / 2]:0} ms in the middle, {times[^1]:0} ms at most, of {times.Length}");
         var failed = _results.Count(r => !r);
         Console.WriteLine($"{_results.Count - failed} passed, {failed} failed");
-        return failed == 0 ? 0 : 1;
+        if (_results.Count != Checks) Console.WriteLine($"There should be {Checks} checks.");
+        return failed == 0 && _results.Count == Checks ? 0 : 1;
     }
 
     private async Task UnlinkableAsync(OpenIdVerifier site, JsonElement collected)

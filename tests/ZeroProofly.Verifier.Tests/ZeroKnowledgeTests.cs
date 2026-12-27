@@ -541,12 +541,41 @@ public class ZeroKnowledgeTests
     public async Task Says_when_the_check_itself_failed() =>
         Assert.Equal(ProofFailure.CheckUnavailable, (await ResultAsync(NewSite(new StandIn { Failure = new IOException("Gone.") }), new Answer())).Failure);
 
+    /// <summary>Many checks that never yield would otherwise take the threads that the app answers its visitors with.</summary>
     [Fact]
-    public async Task Asks_for_at_most_two_facts()
+    public async Task A_check_has_its_own_thread()
     {
-        var site = NewSite();
-        await AskAsync(site, Both);
-        await Assert.ThrowsAsync<ArgumentException>(() => AskAsync(site, ProofPolicy.AllOf(MdocClaim.AgeOver18, Site.Member, Site.Resident)));
+        var proofs = new Watching();
+        Assert.Equal(ProofFailure.None, (await ResultAsync(NewSite(proofs), new Answer())).Failure);
+        Assert.False(proofs.WasOnSharedThread);
+    }
+
+    private sealed class Watching : IZeroKnowledgeProofs
+    {
+        public IReadOnlyList<string> SystemIds => [System7];
+        public bool? WasOnSharedThread { get; private set; }
+        public Task<bool> VerifyAsync(ZeroKnowledgeProof proof, CancellationToken ct = default)
+        {
+            WasOnSharedThread = Thread.CurrentThread.IsThreadPoolThread;
+            return Task.FromResult(true);
+        }
+    }
+
+    /// <summary>The visitor has two minutes from the answer, also when the check took a while.</summary>
+    [Fact]
+    public async Task A_result_lasts_two_minutes_after_a_late_answer_and_a_slow_check()
+    {
+        var proofs = new Hanging("blocks");
+        var site = NewSite(proofs);
+        var asked = await AskAsync(site);
+        site.Clock.Now += TimeSpan.FromSeconds(119);
+        var reply = asked.SendAsync(new Answer { Time = "2026-12-22T10:31:59Z" }.For(asked));
+        await proofs.Started.WaitAsync(TimeSpan.FromSeconds(20));
+        site.Clock.Now += TimeSpan.FromSeconds(8);
+        proofs.End.Set();
+        var code = Asked.Code(await reply.WaitAsync(TimeSpan.FromSeconds(20)));
+        site.Clock.Now += TimeSpan.FromSeconds(119);
+        Assert.Equal(ProofFailure.None, (await site.CompleteAsync(code)).Failure);
     }
 
     [Fact]

@@ -167,7 +167,7 @@ public class SetupTests
     public async Task Certificates_of_the_wrong_kind_or_host_stop_the_app()
     {
         var elsewhere = await NewKey.ForSiteAsync("elsewhere.example");
-        foreach (var (side, key, expected) in new[] { ("Issuer", Shop, "cannot be used by an issuer"), ("Site", Bank, "for an issuer, not shop.example"), ("Site", elsewhere, "for elsewhere.example, not shop.example") })
+        foreach (var (side, key, expected) in new[] { ("Issuer", Shop, "cannot be used by an issuer"), ("Issuer", Club, "is for example.member.1, not eu.europa.ec.av.1"), ("Site", Bank, "for an issuer, not shop.example"), ("Site", elsewhere, "for elsewhere.example, not shop.example") })
         {
             var settings = Good();
             (settings[$"ZeroProofly:{side}:Key"], settings[$"ZeroProofly:{side}:Certificate"]) = (key.Key, key.Certificate);

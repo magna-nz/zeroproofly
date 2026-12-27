@@ -168,6 +168,19 @@ public class TokenTests
         else reply.AssertError("invalid_grant");
     }
 
+    /// <summary>The offer was made by a server whose clock is ahead, so it lasts longer than a guess counted by a server behind it would.</summary>
+    [Fact]
+    public async Task Wrong_guesses_count_for_as_long_as_the_offer_lasts()
+    {
+        _world.Clock.Now += TimeSpan.FromSeconds(30);
+        var offer = await _wallet.OfferAsync();
+        _world.Clock.Now -= TimeSpan.FromSeconds(30);
+        for (var i = 0; i < 3; i++) (await _wallet.SendTokenAsync(WrongCode(offer))).AssertError("invalid_grant");
+        _world.Clock.Now += TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(1);
+        (await _wallet.RedeemAsync(offer)).AssertError("invalid_grant");
+        Assert.Contains("too many", _world.LastRefusal.Detail);
+    }
+
     [Fact]
     public async Task At_most_three_guesses_are_compared_even_in_parallel_on_two_servers()
     {
@@ -312,7 +325,7 @@ public class DpopTests
     public static TheoryData<string> Changes =>
     [
         "typ", "signature", "no key", "another key", "private key", "other kind of key", "htm", "htm missing", "htu", "htu query", "htu missing",
-        "too old", "too new", "iat missing", "iat text", "iat fraction", "iat negative", "iat huge", "jti missing", "jti empty", "jti long", "jti number", "garbage",
+        "too old", "too new", "iat missing", "iat text", "iat fraction", "iat negative", "iat huge", "iat last year", "jti missing", "jti empty", "jti long", "jti number", "garbage",
     ];
 
     private static Jwt Change(Jwt jwt, string change, DateTimeOffset now)
@@ -342,6 +355,7 @@ public class DpopTests
                     "iat fraction" => ("iat", iat + 0.5),
                     "iat negative" => ("iat", -1),
                     "iat huge" => ("iat", long.MaxValue),
+                    "iat last year" => ("iat", 253_402_300_799), // The last second that .NET has. Nothing can be added to it.
                     "jti missing" => ("jti", null),
                     "jti empty" => ("jti", ""),
                     "jti long" => ("jti", new string('j', 129)),

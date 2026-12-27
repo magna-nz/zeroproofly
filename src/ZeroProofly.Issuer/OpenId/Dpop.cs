@@ -47,5 +47,5 @@ internal static class Dpop
     }
 
     /// <summary>Within 5 minutes. A mark for something this old ends at exactly 5 minutes, so that instant is already too old.</summary>
-    public static bool IsRecent(DateTimeOffset issuedAt, DateTimeOffset now) => now < issuedAt + MaxAge && issuedAt <= now + MaxAge;
+    public static bool IsRecent(DateTimeOffset issuedAt, DateTimeOffset now) => now - issuedAt < MaxAge && issuedAt - now <= MaxAge; // Not by adding to it, because it can be the last time there is.
 }

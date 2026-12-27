@@ -11,8 +11,7 @@ internal sealed record RefreshTimes(TimeSpan RefreshAfter, TimeSpan WaitAfter, T
 
 /// <summary>A refresh took too long. Its own type, because a loader can throw a <see cref="TimeoutException"/> of its own after any time.</summary>
 /// <param name="detail">What was still missing at that moment, if the loader says.</param>
-internal sealed class RefreshTimeoutException(TimeSpan timeout, string? detail, Exception inner)
-    : TimeoutException($"It took longer than {timeout.TotalSeconds:0} seconds.", inner)
+internal sealed class RefreshTimeoutException(TimeSpan timeout, string? detail) : TimeoutException($"It took longer than {timeout.TotalSeconds:0} seconds.")
 {
     public string? Detail { get; } = detail;
 }
@@ -87,20 +86,31 @@ internal sealed class RefreshingCache<T>(
         var startedAt = clock.GetUtcNow(); // The value may be as old as this.
         T? value = null;
         Exception? failure = null;
-        using var timeout = new CancellationTokenSource(times.Timeout, clock);
+        var stop = new CancellationTokenSource(); // Not disposed, because a load that was given up may still use it.
+        using var inTime = new CancellationTokenSource();
         try
         {
+            var tooLate = Task.Delay(times.Timeout, clock, inTime.Token);
             Interlocked.Increment(ref _unfinishedLoads);
-            var work = Task.Run(() => load(timeout.Token), CancellationToken.None); // On its own thread, in case it blocks.
+            var work = Task.Run(() => load(stop.Token), CancellationToken.None); // On its own thread, in case it blocks.
             _ = work.ContinueWith(_ => Interlocked.Decrement(ref _unfinishedLoads), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             // It may fail after we stop waiting, when nobody else would look.
             _ = work.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            value = await work.WaitAsync(timeout.Token).ConfigureAwait(false);
+            if (await Task.WhenAny(work, tooLate).ConfigureAwait(false) == work)
+            {
+                await inTime.CancelAsync().ConfigureAwait(false);
+                value = await work.ConfigureAwait(false);
+            }
+            else
+            {
+                failure = new RefreshTimeoutException(times.Timeout, describeTimeout?.Invoke());
+                // Nobody waits for this. It runs the loader's own code, which could hang or fail.
+                _ = stop.CancelAsync().ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
         }
         catch (Exception e)
         {
-            // Otherwise a slow service looks as if a caller had cancelled.
-            failure = e is OperationCanceledException && timeout.IsCancellationRequested ? new RefreshTimeoutException(times.Timeout, describeTimeout?.Invoke(), e) : e;
+            failure = e;
         }
 
         lock (_lock)

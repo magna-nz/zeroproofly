@@ -39,8 +39,9 @@ internal sealed class Settings(IServiceProvider services, string section, bool i
 
     /// <param name="own">From the setup. Not checked here, because it may be a key service that is briefly unreachable. The health check does that.</param>
     /// <param name="host">What the certificate must be for. Null for an issuer.</param>
+    /// <param name="docType">What an issuer's certificate must be for. Null for a site.</param>
     /// <param name="neededUntil">Given now, when the last thing signed now ends.</param>
-    public IKeyRing Keys(Func<IServiceProvider, IKeyRing>? own, string? host, Func<TimeProvider, Task<NewKey>> create, Func<DateTimeOffset, DateTimeOffset> neededUntil)
+    public IKeyRing Keys(Func<IServiceProvider, IKeyRing>? own, string? host, string? docType, Func<TimeProvider, Task<NewKey>> create, Func<DateTimeOffset, DateTimeOffset> neededUntil)
     {
         if (own is not null) return own(services) ?? throw new InvalidOperationException($"Keys returned null in the setup for {section}.");
         if (this["Key"] is null && this["Certificate"] is null && isDevelopment)
@@ -62,6 +63,7 @@ internal sealed class Settings(IServiceProvider services, string section, bool i
             {
                 if (host is null && certificate.Host is not null) throw new InvalidOperationException("A site's certificate cannot be used by an issuer.");
                 if (certificate.Host != host) throw new InvalidOperationException($"A certificate is for {certificate.Host ?? "an issuer"}, not {host}.");
+                if (certificate.DocType != docType) throw new InvalidOperationException($"A certificate is for {certificate.DocType ?? "no document type"}, not {docType}. A new document type needs a new key.");
             }
             if (current.NotAfter < neededUntil(now)) throw new InvalidOperationException($"The current certificate ends on {current.NotAfter:yyyy-MM-dd}, which is too soon. Make a replacement with NewKey.");
         }

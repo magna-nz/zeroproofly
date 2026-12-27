@@ -10,7 +10,8 @@ namespace ZeroProofly.Verifier.OpenId;
 public sealed class ProofPolicy : IEquatable<ProofPolicy>
 {
     private const int MaxGroups = 4;
-    private const int MaxClaims = 8;
+    /// <summary>In each option. Every fact is a proof of more than 600 KB.</summary>
+    internal const int MaxFacts = 2;
 
     private readonly string _canonical;
 
@@ -18,7 +19,7 @@ public sealed class ProofPolicy : IEquatable<ProofPolicy>
     {
         if (groups.Length is < 1 or > MaxGroups) throw new ArgumentException($"Give 1 to {MaxGroups} options.");
         if (groups.Any(g => g.Length == 0)) throw new ArgumentException("Give at least one claim.");
-        if (groups.Sum(g => g.Length) > MaxClaims) throw new ArgumentException($"A policy has at most {MaxClaims} claims.");
+        if (groups.Any(g => g.Length > MaxFacts)) throw new ArgumentException($"Each option has at most {MaxFacts} facts.");
         if (groups.Any(g => g.Distinct().Count() != g.Length)) throw new ArgumentException("A claim is repeated.");
 
         var sorted = groups.Select(Canonical).Order(StringComparer.Ordinal).ToArray();
@@ -31,7 +32,7 @@ public sealed class ProofPolicy : IEquatable<ProofPolicy>
 
     public static ProofPolicy Require(MdocClaim claim) => AllOf(claim);
 
-    /// <summary>Every one of these facts, 1 to 8.</summary>
+    /// <summary>Both of these facts, or only one.</summary>
     public static ProofPolicy AllOf(params MdocClaim[] claims)
     {
         ArgumentNullException.ThrowIfNull(claims);
@@ -39,7 +40,7 @@ public sealed class ProofPolicy : IEquatable<ProofPolicy>
         return new([[.. claims]]);
     }
 
-    /// <summary>Any one of up to 4 options, with at most 8 facts in total. The site learns which option was used.</summary>
+    /// <summary>Any one of up to 4 options, with one or two facts each. The site learns which option was used.</summary>
     public static ProofPolicy AnyOf(params ProofPolicy[] options)
     {
         ArgumentNullException.ThrowIfNull(options);

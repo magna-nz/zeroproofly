@@ -8,6 +8,34 @@ using static ZeroProofly.Core.Tests.Support.TestKeys;
 
 namespace ZeroProofly.Core.Tests;
 
+/// <summary>A key service that is set up wrongly, for example one that answers in DER.</summary>
+public class WrongSignatureTests
+{
+    private sealed class WrongKey(Func<byte[], byte[]?> change) : ISigningKey
+    {
+        public byte[] PublicKey => Issuer.PublicKey;
+        public async Task<byte[]> SignAsync(byte[] data, CancellationToken ct = default) => change(await Issuer.SignAsync(data, ct))!;
+    }
+
+    public static TheoryData<string> Kinds => ["another", "der", "empty", "null"];
+
+    [Theory, MemberData(nameof(Kinds))]
+    public async Task Is_never_handed_out(string kind)
+    {
+        var key = new WrongKey(signature => kind switch
+        {
+            "another" => Flip(signature, 40),
+            "der" => [0x30, 0x44, 0x02, 0x20, .. signature[..32], 0x02, 0x20, .. signature[32..]],
+            "empty" => [],
+            _ => null,
+        });
+        var credential = await Assert.ThrowsAsync<SigningKeyException>(() =>
+            Mdoc.IssuerSigned.CreateAsync(new CertifiedKey(key, IssuerCertificate), MdocClaim.AgeOver18, Device.PublicKey, Mdoc.ValidityPeriod.For(Now, 2)));
+        Assert.Contains("does not match its public key", credential.Message);
+        await Assert.ThrowsAsync<SigningKeyException>(() => Jose.SignedJwt.CreateAsync(key, "test+jwt", [], []));
+    }
+}
+
 public class P256Tests
 {
     private static readonly byte[] OpenSslPrivateKey = [.. Enumerable.Range(0, 32).Select(i => (byte)i)];

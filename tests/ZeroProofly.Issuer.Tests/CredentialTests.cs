@@ -272,7 +272,7 @@ public class KeyProofTests
         { "typ", "invalid_proof" }, { "signature", "invalid_proof" }, { "no key", "invalid_proof" }, { "another key", "invalid_proof" },
         { "private key", "invalid_proof" }, { "garbage", "invalid_proof" }, { "too long", "invalid_proof" },
         { "aud", "invalid_proof" }, { "aud missing", "invalid_proof" }, { "aud list", "invalid_proof" },
-        { "too old", "invalid_proof" }, { "too new", "invalid_proof" }, { "iat missing", "invalid_proof" },
+        { "too old", "invalid_proof" }, { "too new", "invalid_proof" }, { "iat last year", "invalid_proof" }, { "iat missing", "invalid_proof" },
         { "nonce missing", "invalid_proof" }, { "nonce empty", "invalid_nonce" }, { "nonce other", "invalid_nonce" }, { "nonce forged", "invalid_nonce" },
     };
 
@@ -298,6 +298,7 @@ public class KeyProofTests
             case "aud list": bad.With("aud", new JsonArray(World.IssuerId)); break;
             case "too old": bad.With("iat", iat - 300); break;
             case "too new": bad.With("iat", iat + 301); break;
+            case "iat last year": bad.With("iat", 253_402_300_799); break; // The last second that .NET has. Nothing can be added to it.
             case "iat missing": bad.With("iat", null); break;
             case "nonce missing": bad.With("nonce", null); break;
             case "nonce empty": bad.With("nonce", ""); break;

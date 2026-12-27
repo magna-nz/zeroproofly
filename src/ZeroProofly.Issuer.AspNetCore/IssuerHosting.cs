@@ -62,12 +62,13 @@ public static class IssuerHosting
                 Read(provider).RequireAllowedEnvironment();
                 return new OpenIdIssuerOptions { IssuerId = address, Facts = [.. setup.Facts], NonceSecretName = $"{Section}:NonceKey" };
             },
-            provider => Read(provider).Keys(setup.Keys, host: null, clock => NewKey.ForIssuerAsync("Development", (setup.Facts.FirstOrDefault()?.Claim ?? MdocClaim.AgeOver18).DocType, clock: clock),
+            provider => Read(provider).Keys(setup.Keys, host: null, DocType(), clock => NewKey.ForIssuerAsync("Development", DocType(), clock: clock),
                 now => ValidityPeriod.For(now, new OpenIdIssuerOptions { IssuerId = address, Facts = [] }.LifetimeWeeks).ValidUntil),
             provider => Read(provider).NonceKeys("NonceKey"),
             provider => Read(provider).Store());
 
         Settings Read(IServiceProvider provider) => new(provider, Section, setup.IsDevelopment);
+        string DocType() => (setup.Facts.FirstOrDefault()?.Claim ?? MdocClaim.AgeOver18).DocType; // An issuer with no facts is refused later.
     }
 
     /// <summary>A second one would replace part of the first.</summary>

@@ -1,5 +1,6 @@
 using System.Formats.Cbor;
 using ZeroProofly.Core.Crypto;
+using ZeroProofly.Core.Keys;
 
 namespace ZeroProofly.Core.Mdoc;
 
@@ -48,7 +49,7 @@ internal sealed class CoseSign1
         headers.WriteInt32(P256.CoseAlgorithm); // Nothing else, because the zero-knowledge circuits accept no other header.
         headers.WriteEndMap();
         var protectedBytes = headers.Encode();
-        var signature = await key.SignAsync(SignedBytes(protectedBytes, payload), ct).ConfigureAwait(false);
+        var signature = await key.SignCheckedAsync(SignedBytes(protectedBytes, payload), ct).ConfigureAwait(false);
 
         var writer = StrictCbor.Writer();
         writer.WriteStartArray(4);

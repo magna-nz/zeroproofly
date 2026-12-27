@@ -42,15 +42,16 @@ public class PolicyTests
     [Fact]
     public void There_are_limits()
     {
-        Assert.Equal(8, ProofPolicy.AllOf(Claims(8)).Groups[0].Count);
+        Assert.Equal(2, ProofPolicy.AllOf(Claims(2)).Groups[0].Count);
+        var eight = Claims(8);
+        Assert.Equal(8, ProofPolicy.AnyOf([.. eight.Chunk(2).Select(ProofPolicy.AllOf)]).Groups.Sum(g => g.Count));
         Assert.Equal(4, ProofPolicy.AnyOf([.. Claims(4).Select(ProofPolicy.Require)]).Groups.Count);
         foreach (var bad in new Action[]
         {
-            () => ProofPolicy.AllOf(), () => ProofPolicy.AllOf(Claims(9)), () => ProofPolicy.AllOf(A, A), () => ProofPolicy.Require(null!),
+            () => ProofPolicy.AllOf(), () => ProofPolicy.AllOf(Claims(3)), () => ProofPolicy.AllOf(A, A), () => ProofPolicy.Require(null!),
             () => ProofPolicy.Require(A with { Element = "" }), () => ProofPolicy.Require(A with { DocType = "" }), () => ProofPolicy.Require(A with { Namespace = null! }),
             () => ProofPolicy.AnyOf(), () => ProofPolicy.AnyOf([.. Claims(5).Select(ProofPolicy.Require)]), () => ProofPolicy.AnyOf(null!, null!),
             () => ProofPolicy.AnyOf(ProofPolicy.AllOf(A, B), ProofPolicy.AllOf(B, A)),
-            () => ProofPolicy.AnyOf(ProofPolicy.AllOf(Claims(8)), ProofPolicy.Require(A)),
         }) Assert.ThrowsAny<ArgumentException>(bad);
     }
 

@@ -17,7 +17,7 @@ ZeroProofly uses ISO mdoc credentials, OpenID4VCI, OpenID4VP and Longfellow proo
 | Presenting | Signed request by `request_uri`, answered by `direct_post` |
 | Proofs | Longfellow, `longfellow-libzk-v1`, for one fact each |
 | Base64 | base64url without padding |
-| Random values | 32 bytes, except where stated |
+| Random values | 32 bytes. 16 in a nonce and in a DPoP `jti` |
 
 The authorization code flow and certificate chains are refused, not half supported.
 
@@ -66,7 +66,7 @@ A wallet should refuse a credential with any other field, encoding or fixed valu
 - The **current** certificate is the listed one with the latest start that is not after this week's Monday. Two **must not** start together. If the current one has ended, no older one is used.
 - A planned replacement **must** start on a future Monday, and be published before that.
 - A proof hides the credential's dates. So a site **must** accept a certificate only while a credential made on schedule could still be valid: it was current on the Monday of this week or of one of the last `lifetimeWeeks` weeks, and it covers that week's credentials. This also stops an issuer from marking people with certificates of their own.
-- An issuer that is listed twice, or whose entry is broken, is refused with `TrustUnavailable`. Others are not affected.
+- An app can have its own `ITrustSource`. An issuer that it lists twice, or whose entry is broken, is refused with `TrustUnavailable`, and the others still work. A signed trust list, or a site's settings, with a broken entry is refused **as a whole**, so that the mistake is noticed.
 
 ## 5. JSON and JWT rules
 
@@ -86,9 +86,9 @@ The issuer ID is an HTTPS address with no path. It serves both `.well-known` doc
 
 **Nonce:** made with an HMAC, so that asking for one uses no storage. It lasts 5 minutes and works for one successful request.
 
-**Credentials:** 1 to `batch_size` key proofs. The issuer **must** check that each is signed by its own key, that all keys differ from each other and from the DPoP key, and the audience, time and nonce. It then checks the rule once more, and signs one credential for each key, in the same order. It **must not** store or log device keys. A token gives one batch.
+**Credentials:** 1 to `batch_size` key proofs. The issuer **must** check that each is signed by its own key, that all keys differ from each other and from the DPoP key, and the audience, time and nonce. It then checks the rule once more, and signs one credential for each key, in the same order. It **must not** store or log device keys. A token gives one batch. The attributes can change in the moment between that check and the reply, as they can right after it. Such a credential works until it expires.
 
-Limits for each user: 10 batches of a fact in a day, 10 open offers, 20 access tokens and 50 refresh tokens. The body of a credential request is at most 1 MiB, and its headers **must** be checked first.
+Limits for each user: 10 batches of a fact in a day (one that failed because the store did can count too), 10 open offers, 20 access tokens and 50 refresh tokens. The body of a credential request is at most 1 MiB, and its token and DPoP proof **must** be checked before the body is read.
 
 The metadata also has `zeroproofly_rule`, the fact's rule as JSON (section 8), so that anyone can read what a yes means. This field is ours.
 
@@ -128,7 +128,7 @@ At most 512 KiB for each response, 768 KiB of body for each fact, and two facts.
 6. The time in the answer is within 5 minutes of now.
 7. The proof, for the fact, the time, the issuer's key and the transcript of **our saved** request.
 
-A check that takes more than 10 seconds is given up, with `CheckUnavailable`. The wallet gets the same kind of reply for a good and a bad proof.
+A check runs on its own thread, and is given up after 10 seconds with `CheckUnavailable`. The app limits how many run at once. The wallet gets the same kind of reply for a good and a bad proof.
 
 ### Finishing in the browser
 
@@ -137,7 +137,7 @@ A check that takes more than 10 seconds is given up, with `CheckUnavailable`. Th
 | Needs | Browser session **and** response code | Browser session only |
 | Stops a request passed on to someone else | Yes | **No.** `RelayProtected` is false |
 
-A result can be read once, for 2 minutes, and only for the facts that this page requires. It never holds a certificate, a date or anything else that could identify someone.
+A result can be read once, for 2 minutes after the answer is checked, and only for the facts that this page requires. It never holds a certificate, a date or anything else that could identify someone.
 
 ## 8. Rules: defining your own facts
 
@@ -161,13 +161,14 @@ An issuer writes rules over what it knows about a user. Only a yes is put in a c
 
 ## 9. Asking for several facts
 
-`ProofPolicy.AllOf` and `AnyOf` combine up to 8 facts in 4 options, with at most two facts in an option. An answer **must** hold exactly the entries of one option.
+`ProofPolicy.AnyOf` takes up to 4 options, and `AllOf` up to two facts in each. An answer **must** hold exactly the entries of one option.
 
 **Several facts do not prove one person.** Two people who share a wallet could combine theirs. If that matters, use one rule, such as `Rule.All`.
 
 ## 10. Keys, secrets and shared storage
 
 - A private key is 32 bytes, in base64 in the settings. A key service can hold it instead, through `IKeyRing` and `ISigningKey`.
+- Every signature is checked before it is used, so a key service that is set up wrongly cannot hand out bad credentials.
 - Keys rotate without a restart. The old certificate stays published until its credentials have expired.
 - Storage (`ITransactionStore`) **must** be atomic across servers. `ZeroProofly.Redis` works with Redis 6.2 or later and with Valkey. It **must** have the `noeviction` policy, which the store checks.
 - **An issuer's storage must survive a restart.** It remembers which document type each key has signed. If it is lost, or an old backup is restored, make new keys before you change the issuer's facts to another type.
@@ -188,7 +189,7 @@ Whoever runs a scheme can publish which issuers may state which facts. It is a J
 
 - A reader **must** check the signature, `iss`, the dates, and that `sequence` never goes down. Set `TrustListSource.History` so that it remembers this after a restart.
 - One bad entry refuses the whole list. That includes two issuers that share a key, and an issuer with facts of two document types or namespaces.
-- If no new list can be fetched, the old one works until its `exp`. After that, nothing is trusted.
+- Removing an issuer takes effect at the next refresh, one hour by default. If no new list can be fetched, the old one works until its `exp`. After that, nothing is trusted.
 - An issuer's own text, for a site's settings, is the base64 of one entry without `facts`.
 
 ## 12. Known limits

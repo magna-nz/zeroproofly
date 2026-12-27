@@ -49,7 +49,7 @@ app.MapZeroProoflyIssuer().RequireRateLimiting("wallets");
 var offer = await issuer.CreateOfferAsync(userId, "age_over_18"); // Null if the answer is not yes.
 ```
 
-`offer.Link` opens their wallet, which collects the credential.
+`offer.Link` opens their wallet, which collects the credential. Also show them `offer.TransactionCode`, because the wallet asks for it. It stops someone else who gets hold of the link.
 
 **All facts of one issuer must have the same document type.** Ages, such as over 18 and over 65, go together. A fact of your own, such as "club member", needs a second issuer with its own key. A proof does not show which type a credential has, so with one key a person could pass one fact off as the other. The library enforces this.
 

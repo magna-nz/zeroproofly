@@ -109,7 +109,7 @@ internal sealed class Grants(string issuerId, ITransactionStore store, TimeProvi
 
     /// <summary>Takes one of the three attempts at a transaction code. Null if none is left. Give it back if the code was right.</summary>
     public async Task<byte[]?> TakeAttemptAsync(string code, CancellationToken ct) =>
-        await TakeSlotAsync(Hash("attempts", code), MaxCodeAttempts, clock.GetUtcNow() + OfferLifetime, ct).ConfigureAwait(false);
+        await TakeSlotAsync(Hash("attempts", code), MaxCodeAttempts, MarkEnd(clock.GetUtcNow() + OfferLifetime), ct).ConfigureAwait(false);
 
     /// <summary>Takes one of today's batches for this user and fact. Null if none is left. Give it back if no batch was issued.</summary>
     public async Task<byte[]?> TakeBatchAsync(string userId, string factId, int maxPerDay, CancellationToken ct)
@@ -136,7 +136,7 @@ internal sealed class Grants(string issuerId, ITransactionStore store, TimeProvi
     public Task<bool> MarkUsedAsync(CheckedNonce nonce, CancellationToken ct) =>
         store.TryMarkUsedAsync(Hash("nonce", Convert.ToHexString(nonce.Id)), MarkEnd(nonce.ExpiresAt), ct);
 
-    /// <summary>Longer than the thing itself works, because the store's clock may be ahead of ours.</summary>
+    /// <summary>Longer than the thing itself works, because the store's clock may be ahead of ours, or another server's behind.</summary>
     private static DateTimeOffset MarkEnd(DateTimeOffset expiresAt) => expiresAt + ClockAllowance;
 
     /// <summary>Includes the offer's own code, which is not stored. The few possible values cannot be tried out by someone who reads the store.</summary>

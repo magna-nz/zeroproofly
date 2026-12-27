@@ -24,8 +24,10 @@ public sealed class OpenIdVerifier
     private const string ClientIdPrefix = "x509_san_dns:";
     // A 360 KB proof grows by a third in base64, and again when it is encrypted.
     private const int MaxBytesPerFact = 768 * 1024;
-    private const int MaxFacts = 2;
+    private const int MaxFacts = ProofPolicy.MaxFacts;
     private static readonly TimeSpan ResultLifetime = TimeSpan.FromMinutes(2);
+    /// <summary>More than the trust list and the proof take together. The browser's session outlives the request by this too, or it could end before the result.</summary>
+    private static readonly TimeSpan MaxCheckTime = TimeSpan.FromMinutes(1);
     private static readonly ProofResult NotAnswered = new(ProofFailure.NotAnswered, [], RelayProtected: false);
 
     private readonly OpenIdVerifierOptions _options;
@@ -67,8 +69,6 @@ public sealed class OpenIdVerifier
         RequireSessionId(sessionId);
         ArgumentNullException.ThrowIfNull(policy);
         if (!Enum.IsDefined(flow)) throw new ArgumentOutOfRangeException(nameof(flow));
-        if (policy.Groups.Any(g => g.Count > MaxFacts))
-            throw new ArgumentException($"Each option has at most {MaxFacts} facts.", nameof(policy));
 
         var issuedAt = DateTimeOffset.FromUnixTimeSeconds(_clock.GetUtcNow().ToUnixTimeSeconds());
         var expiresAt = issuedAt + _options.RequestLifetime;
@@ -85,14 +85,14 @@ public sealed class OpenIdVerifier
         var jwt = await SignedJwt.CreateAsync(signer.Key, RequestObject.Type, header, claims, ct).ConfigureAwait(false);
 
         var owner = Key("owner", sessionId);
-        await ReplaceSessionAsync(owner, sessionId, new SavedSession(id, policy, flow), expiresAt + ResultLifetime, ct).ConfigureAwait(false);
+        await ReplaceSessionAsync(owner, sessionId, new SavedSession(id, policy, flow), expiresAt + MaxCheckTime + ResultLifetime, ct).ConfigureAwait(false);
         await _store.TryAddAsync(owner, Key("answer", answerId), saved.ToBytes(), expiresAt, MaxEntriesPerSession, ct).ConfigureAwait(false);
         await _store.TryAddAsync(owner, requestKey, Encoding.ASCII.GetBytes(jwt), expiresAt, MaxEntriesPerSession, ct).ConfigureAwait(false);
 
         return new ProofRequest($"openid4vp://?client_id={Uri.EscapeDataString(saved.ClientId)}&request_uri={Uri.EscapeDataString($"{_options.RequestUriBase}/{requestId}")}");
     }
 
-    /// <summary>For health checks. Throws if a proof could not be asked for and checked now.</summary>
+    /// <summary>For health checks. Throws if a proof could not be asked for now, or its answer not read. Does not try <see cref="OpenIdVerifierOptions.Proofs"/>, because that takes a real proof.</summary>
     /// <remarks>Makes a trial signature at most once a minute, so it can be that late to notice that a key has stopped signing.</remarks>
     public async Task CheckReadyAsync(CancellationToken ct = default)
     {

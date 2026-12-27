@@ -94,6 +94,36 @@ public class SecretSourceTests
         Assert.Equal(12, _inner.Calls - before);
     }
 
+    /// <summary>A client library may run its own code when a call is cancelled. If that hangs, the next try must still happen.</summary>
+    [Fact]
+    public async Task A_store_whose_cancellation_hangs_is_tried_again()
+    {
+        using var end = new ManualResetEventSlim();
+        var started = new TaskCompletionSource();
+        _inner.Answer = async (_, ct) =>
+        {
+            await Task.Delay(50, CancellationToken.None); // Callbacks run last first, so this one runs before any that was already there.
+            ct.Register(() => end.Wait(TimeSpan.FromMinutes(1)));
+            started.SetResult();
+            await Task.Delay(TimeSpan.FromMinutes(1), CancellationToken.None);
+            return [Seed(1)];
+        };
+        try
+        {
+            var first = Record.ExceptionAsync(() => First()).AsTask();
+            await started.Task;
+            _ = Task.Run(() => _clock.Now += 30 * Second); // A real timer has a thread of its own too.
+            Assert.IsType<SecretUnavailableException>(await first.WaitAsync(TimeSpan.FromSeconds(10)));
+            _inner.Give(Seed(2));
+            _clock.Now += 3 * Second;
+            Assert.Equal(Seed(2)[0], await First().WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+        finally
+        {
+            end.Set();
+        }
+    }
+
     [Fact]
     public async Task Static_secrets_are_given_by_name()
     {

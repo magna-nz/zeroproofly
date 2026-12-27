@@ -55,8 +55,8 @@ internal static class ZeroKnowledgeChecker
     private static async Task<bool> HoldsAsync(IZeroKnowledgeProofs proofs, ZeroKnowledgeProof proof, TimeProvider clock, CancellationToken ct)
     {
         var stop = new CancellationTokenSource();
-        // On another thread, so that a check that never yields is given up too.
-        var check = Task.Run(() => proofs.VerifyAsync(proof, stop.Token), stop.Token); // Not started at all, if it is given up while it waits for a thread.
+        // On a thread of its own, so that a check that never yields is given up too, and does not take one that answers the app's visitors.
+        var check = Task.Factory.StartNew(() => proofs.VerifyAsync(proof, stop.Token), stop.Token, TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach, TaskScheduler.Default).Unwrap();
         try
         {
             return await check.WaitAsync(CheckTime, clock, ct).ConfigureAwait(false);

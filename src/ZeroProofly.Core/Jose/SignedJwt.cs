@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ZeroProofly.Core.Crypto;
+using ZeroProofly.Core.Keys;
 
 namespace ZeroProofly.Core.Jose;
 
@@ -48,7 +49,7 @@ public sealed class SignedJwt
         header["alg"] = P256.JoseName;
 
         var signedText = $"{EncodeJson(header)}.{EncodeJson(claims)}";
-        var signature = await key.SignAsync(Encoding.ASCII.GetBytes(signedText), ct).ConfigureAwait(false);
+        var signature = await key.SignCheckedAsync(Encoding.ASCII.GetBytes(signedText), ct).ConfigureAwait(false);
         return $"{signedText}.{Base64Url.Encode(signature)}";
     }
 

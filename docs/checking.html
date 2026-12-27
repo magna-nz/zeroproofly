@@ -85,7 +85,7 @@ public sealed class LongfellowProofs : IZeroKnowledgeProofs, IDisposable
         }, ct);
 
     public void Dispose() =&gt; _verifier.Dispose();
-}</code></pre></div><p class="rail-note">It was run with real proofs on 27 December 2026: all 34 checks of our <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">interop test</a> passed with it, using version 0.49.0.</p></div>
+}</code></pre></div><p class="rail-note">We ran it once by hand with real proofs, on 27 December 2026, with version 0.49.0. We put it in our <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">interop test</a> in place of the test's own code, and all 34 checks passed. The test in the repository does not use this class.</p></div>
 </div>
 </section>
 <section class="section" id="connect">

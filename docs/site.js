@@ -17,6 +17,10 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && sidebar.classList.contains('open')) { showMenu(false); menu.focus(); }
     });
+    // The open menu covers the page, so close it when the keyboard moves on to something under it.
+    document.addEventListener('focusin', function (e) {
+      if (sidebar.classList.contains('open') && e.target !== menu && !sidebar.contains(e.target)) showMenu(false);
+    });
   }
 
   /* ---------------- pausing the moving diagram ---------------- */

@@ -13,6 +13,7 @@ public interface IZeroKnowledgeProofs
     IReadOnlyList<string> SystemIds { get; }
 
     /// <summary>Whether the proof holds for exactly these values. Return false for a bad proof. Throw only if it cannot be checked now.</summary>
+    /// <remarks>Each call starts on a thread of its own, so it may block that one. What runs after an <c>await</c> shares the app's threads, so do not block there.</remarks>
     /// <param name="ct">Cancelled after 10 seconds. The answer then counts as not checked, even if this carries on.</param>
     Task<bool> VerifyAsync(ZeroKnowledgeProof proof, CancellationToken ct = default);
 }

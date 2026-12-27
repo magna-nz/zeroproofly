@@ -11,8 +11,9 @@ internal static class CheckedSigning
     /// <exception cref="SigningKeyException">The signature does not match the key.</exception>
     public static async Task<byte[]> SignCheckedAsync(this ISigningKey key, byte[] data, CancellationToken ct)
     {
-        var signature = await key.SignAsync(data, ct).ConfigureAwait(false);
-        return signature is not null && P256.Verify(key.PublicKey, data, signature) ? signature
+        byte[] publicKey = [.. key.PublicKey]; // Before it signs, because this is the key that the certificate was chosen for.
+        var signature = await key.SignAsync([.. data], ct).ConfigureAwait(false); // A copy, because the key may change it.
+        return signature is not null && P256.Verify(publicKey, data, signature) ? [.. signature]
             : throw new SigningKeyException("The key made a signature that does not match its public key. It must be 64 bytes, r and then s, and not DER.");
     }
 }

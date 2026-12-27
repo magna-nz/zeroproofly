@@ -150,8 +150,8 @@ public class TrialSignerTests
     [Fact]
     public async Task A_wrong_signature_is_a_failure()
     {
-        _key.Change = signature => TestKeys.Flip(signature, 100);
-        await Assert.ThrowsAsync<SigningKeyException>(() => CheckAsync());
+        _key.Change = signature => TestKeys.Flip(signature, 40);
+        Assert.Contains("not valid", (await Assert.ThrowsAsync<SigningKeyException>(() => CheckAsync())).Message);
     }
 
     /// <summary>Even if the key ignores cancellation.</summary>

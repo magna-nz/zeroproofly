@@ -17,7 +17,7 @@ ZeroProofly uses ISO mdoc credentials, OpenID4VCI, OpenID4VP and Longfellow proo
 | Presenting | Signed request by `request_uri`, answered by `direct_post` |
 | Proofs | Longfellow, `longfellow-libzk-v1`, for one fact each |
 | Base64 | base64url without padding |
-| Random values | 32 bytes. 16 in a nonce and in a DPoP `jti` |
+| Random values | 32 bytes, or 16 in the issuer's nonce and in our DPoP `jti`. Encryption uses the sizes in its own standard |
 
 The authorization code flow and certificate chains are refused, not half supported.
 
@@ -84,11 +84,11 @@ The issuer ID is an HTTPS address with no path. It serves both `.well-known` doc
 
 **Refills:** a refresh token lasts 90 days by default, and works only with its DPoP key. On **every** refill the issuer **must** ask the app for the user's attributes and check the rule again. `StopUserAsync` ends a user's refills at once.
 
-**Nonce:** made with an HMAC, so that asking for one uses no storage. It lasts 5 minutes and works for one successful request.
+**Nonce:** made with an HMAC, so that asking for one uses no storage. It lasts 5 minutes and works once. A request that is refused before anything is signed does not use it up.
 
 **Credentials:** 1 to `batch_size` key proofs. The issuer **must** check that each is signed by its own key, that all keys differ from each other and from the DPoP key, and the audience, time and nonce. It then checks the rule once more, and signs one credential for each key, in the same order. It **must not** store or log device keys. A token gives one batch. The attributes can change in the moment between that check and the reply, as they can right after it. Such a credential works until it expires.
 
-Limits for each user: 10 batches of a fact in a day (one that failed because the store did can count too), 10 open offers, 20 access tokens and 50 refresh tokens. The body of a credential request is at most 1 MiB, and its token and DPoP proof **must** be checked before the body is read.
+Limits for each user: 10 batches of a fact in a day (one that failed because the store did can count too), 10 open offers, 20 access tokens and 50 refresh tokens. The body of a credential request is at most 1 MiB, and its token and DPoP proof **must** be checked before the body is read. Whether the DPoP proof was used before is checked after.
 
 The metadata also has `zeroproofly_rule`, the fact's rule as JSON (section 8), so that anyone can read what a yes means. This field is ours.
 
@@ -128,7 +128,7 @@ At most 512 KiB for each response, 768 KiB of body for each fact, and two facts.
 6. The time in the answer is within 5 minutes of now.
 7. The proof, for the fact, the time, the issuer's key and the transcript of **our saved** request.
 
-A check runs on its own thread, and is given up after 10 seconds with `CheckUnavailable`. The app limits how many run at once. The wallet gets the same kind of reply for a good and a bad proof.
+A check starts on its own thread, and is given up after 10 seconds with `CheckUnavailable`. The app limits how many run at once. The wallet gets the same kind of reply for a good and a bad proof.
 
 ### Finishing in the browser
 

@@ -10,7 +10,7 @@ namespace ZeroProofly.Verifier.OpenId;
 public sealed class ProofPolicy : IEquatable<ProofPolicy>
 {
     private const int MaxGroups = 4;
-    /// <summary>In each option. Every fact is a proof of more than 600 KB.</summary>
+    /// <summary>In each option. Every fact adds more than 600 KB to the answer.</summary>
     internal const int MaxFacts = 2;
 
     private readonly string _canonical;

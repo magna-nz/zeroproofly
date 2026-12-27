@@ -34,6 +34,25 @@ public class WrongSignatureTests
         Assert.Contains("does not match its public key", credential.Message);
         await Assert.ThrowsAsync<SigningKeyException>(() => Jose.SignedJwt.CreateAsync(key, "test+jwt", [], []));
     }
+
+    /// <summary>Clears what it was given, or becomes another key, before it signs.</summary>
+    private sealed class ShiftyKey(bool clears) : ISigningKey
+    {
+        private ISigningKey _key = Issuer;
+        public byte[] PublicKey => _key.PublicKey;
+        public Task<byte[]> SignAsync(byte[] data, CancellationToken ct = default)
+        {
+            if (clears) Array.Clear(data);
+            else _key = Site;
+            return _key.SignAsync(data, ct);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Is_noticed_when_the_key_changes_while_it_signs(bool clears) =>
+        await Assert.ThrowsAsync<SigningKeyException>(() => Jose.SignedJwt.CreateAsync(new ShiftyKey(clears), "test+jwt", [], []));
 }
 
 public class P256Tests

@@ -10,6 +10,8 @@
     <!-- Builders that write credentials by hand, so a test can change any one part. -->
     <Compile Include="../ZeroProofly.Core.Tests/Support/*.cs" LinkBase="CoreSupport" />
     <None Include="vectors/**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The same answer of the EU's age app, as the Longfellow tests check it. -->
+    <None Include="../ZeroProofly.Longfellow.Tests/eu-age-app.json" Link="vectors/eu-age-app/proof.json" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

@@ -10,6 +10,7 @@
     <ProjectReference Include="../../src/ZeroProofly.Longfellow/ZeroProofly.Longfellow.csproj" />
     <ProjectReference Include="../../src/ZeroProofly.Testing/ZeroProofly.Testing.csproj" />
     <EmbeddedResource Include="older-circuit.json" LogicalName="older-circuit.json" />
+    <EmbeddedResource Include="eu-age-app.json" LogicalName="eu-age-app.json" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

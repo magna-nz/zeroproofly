@@ -17,7 +17,7 @@ public class WorkingCheckTests
         var working = Create(() => Task.CompletedTask);
         for (var i = 0; i < 100; i++) Assert.True(await working.IsReadyAsync(default));
         Assert.Equal(1, _checks);
-        _clock.Pass(WorkingCheck.GoodFor - TimeSpan.FromSeconds(1));
+        _clock.Pass(TimeSpan.FromSeconds(59));
         Assert.True(await working.IsReadyAsync(default));
         Assert.Equal(1, _checks);
         _clock.Pass(TimeSpan.FromSeconds(1));
@@ -41,7 +41,7 @@ public class WorkingCheckTests
         for (var i = 0; i < 100; i++) await Assert.ThrowsAsync<OutOfMemoryException>(() => working.IsReadyAsync(default));
         Assert.Equal(1, _checks);
         isBroken = false;
-        _clock.Pass(WorkingCheck.BadFor - TimeSpan.FromSeconds(1));
+        _clock.Pass(TimeSpan.FromSeconds(9));
         await Assert.ThrowsAsync<OutOfMemoryException>(() => working.IsReadyAsync(default));
         _clock.Pass(TimeSpan.FromSeconds(1));
         Assert.True(await working.IsReadyAsync(default));
@@ -66,15 +66,75 @@ public class WorkingCheckTests
             started.TrySetResult();
             return new TaskCompletionSource().Task;
         });
+        var first = hangs.CheckNowAsync();
+        await started.Task;
         for (var i = 0; i < 3; i++)
         {
             var ready = hangs.IsReadyAsync(default);
-            await started.Task;
-            _clock.Pass(WorkingCheck.Patience);
+            _clock.Pass(TimeSpan.FromSeconds(10));
             await Assert.ThrowsAsync<TimeoutException>(() => ready);
+            Assert.Same(first, hangs.CheckNowAsync());
         }
-        await Task.Delay(100, TestContext.Current.CancellationToken); // A second check, if there is one, starts on another thread.
         Assert.Equal(1, _checks);
+    }
+
+    [Fact]
+    public async Task Many_who_ask_at_once_start_one_check()
+    {
+        var working = Create(() => Task.CompletedTask);
+        for (var round = 1; round <= 200; round++)
+        {
+            using var together = new Barrier(8);
+            await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Factory.StartNew(() =>
+            {
+                together.SignalAndWait();
+                return working.IsReadyAsync(default);
+            }, TaskCreationOptions.LongRunning).Unwrap()));
+            Assert.Equal(round, _checks);
+            _clock.Pass(TimeSpan.FromMinutes(1));
+        }
+    }
+
+    /// <summary>One place is lost for ever, and visitors use the others.</summary>
+    [Fact]
+    public async Task A_check_that_never_ends_is_found_though_visitors_get_answers()
+    {
+        var stuck = Create(() => new TaskCompletionSource().Task);
+        for (var seconds = 10; seconds <= 120; seconds += 10)
+        {
+            var ready = stuck.IsReadyAsync(default);
+            stuck.Answered();
+            _clock.Pass(TimeSpan.FromSeconds(9));
+            stuck.Answered();
+            _clock.Pass(TimeSpan.FromSeconds(1));
+            if (seconds < 60) Assert.False(await ready);
+            else await Assert.ThrowsAsync<TimeoutException>(() => ready);
+        }
+    }
+
+    [Fact]
+    public async Task A_check_that_ends_just_as_the_time_is_up_still_counts()
+    {
+        var end = new TaskCompletionSource();
+        Task? running = null;
+        var working = new WorkingCheck(() => end.Task, new LateClock(() =>
+        {
+            end.SetResult();
+            running!.Wait();
+        }));
+        running = working.CheckNowAsync();
+        Assert.True(await working.IsReadyAsync(default));
+    }
+
+    /// <summary>The time is up at once, and something else happens before anybody notices.</summary>
+    private sealed class LateClock(Action then) : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            callback(state);
+            then();
+            return base.CreateTimer(_ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
     }
 
     [Fact]
@@ -87,7 +147,7 @@ public class WorkingCheckTests
             return Task.CompletedTask;
         });
         var ready = blocks.IsReadyAsync(default);
-        _clock.Pass(WorkingCheck.Patience);
+        _clock.Pass(TimeSpan.FromSeconds(10));
         await Assert.ThrowsAsync<TimeoutException>(() => ready);
         release.Set();
     }
@@ -104,7 +164,7 @@ public class WorkingCheckTests
 
         // Nothing more is answered.
         ready = busy.IsReadyAsync(default);
-        _clock.Pass(WorkingCheck.Patience);
+        _clock.Pass(TimeSpan.FromSeconds(10));
         await Assert.ThrowsAsync<TimeoutException>(() => ready);
     }
 

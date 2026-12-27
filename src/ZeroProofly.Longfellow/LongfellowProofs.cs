@@ -20,11 +20,11 @@ public sealed class LongfellowProofs : IZeroKnowledgeProofs
     private const int MaxProofSize = 512 * 1024;
 
     /// <summary>For each one that is checked. A check takes about 0.3 seconds and a visitor's is given up after 10, so any more would hardly ever have their turn.</summary>
-    internal const int MostWaiting = 100;
+    private const int MostWaiting = 100;
 
     private static readonly byte[] True = [0xf5]; // In CBOR.
 
-    private readonly LongfellowProofVerifier _library;
+    private readonly Library _library;
     private int _inside;
 
     /// <summary>Also checks a stored proof, so that a server that cannot check any fails now. That took 5 seconds when we measured it, on a slow system.</summary>
@@ -34,28 +34,42 @@ public sealed class LongfellowProofs : IZeroKnowledgeProofs
     /// </param>
     /// <exception cref="PlatformNotSupportedException">This is not Linux x64, or something that the library needs is missing. The message says what to do.</exception>
     /// <exception cref="InvalidOperationException">The library gives wrong answers on this server.</exception>
-    public LongfellowProofs(int? maxAtOnce = null)
+    public LongfellowProofs(int? maxAtOnce = null) : this(Load(maxAtOnce), TimeProvider.System)
+    {
+    }
+
+    /// <summary>Tests use a stand-in for the library.</summary>
+    /// <param name="library">It checks no more than its limit at the same time.</param>
+    internal LongfellowProofs(Library library, TimeProvider clock)
+    {
+        _library = library;
+        SystemIds = Array.AsReadOnly(library.SystemIds.Reverse().ToArray()); // Newest first.
+        // Not through the queue: a full one is not a broken library.
+        Working = new WorkingCheck(() => CheckAnswersAsync(proof => AskAsync(proof, default)), clock);
+        Working.CheckNowAsync().GetAwaiter().GetResult();
+    }
+
+    internal sealed record Library(Func<ZkProofRequest, CancellationToken, Task<bool>> VerifyAsync, IEnumerable<string> SystemIds, int MaxAtOnce);
+
+    private static Library Load(int? maxAtOnce)
     {
         if (maxAtOnce is { } most) ArgumentOutOfRangeException.ThrowIfLessThan(most, 1, nameof(maxAtOnce));
         if (WhyUnsupported(OperatingSystem.IsLinux(), RuntimeInformation.ProcessArchitecture, RuntimeInformation.RuntimeIdentifier) is { } reason) throw new PlatformNotSupportedException(reason);
-        MaxAtOnce = maxAtOnce ?? DefaultAtOnce(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes, Environment.ProcessorCount);
+        var atOnce = maxAtOnce ?? DefaultAtOnce(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes, Environment.ProcessorCount);
         try
         {
-            _library = new LongfellowProofVerifier(MaxAtOnce);
+            var library = new LongfellowProofVerifier(atOnce);
+            return new Library(library.VerifyAsync, library.SystemIds, atOnce);
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
             throw new PlatformNotSupportedException(CannotLoad, e);
         }
-        SystemIds = Array.AsReadOnly(_library.SystemIds.Reverse().ToArray()); // Newest first.
-        // Not through the queue: a full one is not a broken library.
-        Working = new WorkingCheck(() => CheckAnswersAsync(proof => AskAsync(proof, default)), TimeProvider.System);
-        Working.CheckNowAsync().GetAwaiter().GetResult();
     }
 
     public IReadOnlyList<string> SystemIds { get; }
 
-    internal int MaxAtOnce { get; }
+    internal int MaxAtOnce => _library.MaxAtOnce;
     internal WorkingCheck Working { get; }
 
     /// <summary>Real, from the Multipaz wallet library and the newest circuit. Its keys were made for one run of our interop test, and nobody uses them.</summary>
@@ -96,7 +110,7 @@ public sealed class LongfellowProofs : IZeroKnowledgeProofs
     }
 
     /// <summary>Asks about a proof that holds, and about the same one for another time, which does not.</summary>
-    internal static async Task CheckAnswersAsync(Func<ZeroKnowledgeProof, Task<bool>> verify)
+    private static async Task CheckAnswersAsync(Func<ZeroKnowledgeProof, Task<bool>> verify)
     {
         var another = StoredProof with { Timestamp = "2000-01-01T00:00:00Z" };
         if (!await verify(StoredProof).ConfigureAwait(false) || await verify(another).ConfigureAwait(false))

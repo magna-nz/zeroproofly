@@ -89,7 +89,7 @@ else
 <p><strong>Allow 200 MB of memory for each check.</strong> We measured up to 170 MB. Strangers can send you bad proofs, and a bad one can cost as much as a good one. So only some run at once, and the others wait. For each one that runs, 100 may wait. Any more end as <code>CheckUnavailable</code>.</p>
 <p>How many depends on the server. If you do not say, checks use at most half of its memory, and leave one processor free. There is always at least one.</p>
 <p><strong>If the server runs out of memory during a check, the whole app ends.</strong> Set a lower number if your app needs much memory itself.</p>
-<p>A check that is not done after 10 seconds counts as <code>CheckUnavailable</code>. If you see that in the log, the server is too busy or the library is failing. If a check never ends, its place is lost until the app restarts, and the health check below notices when no place is left. A <a href="going-live.html#limits">rate limit</a> keeps one visitor from doing this to the others.</p>
+<p>A check that is not done after 10 seconds counts as <code>CheckUnavailable</code>. If you see that in the log, the server is too busy or the library is failing. If a check never ends, its place is lost until the app restarts, and the health check below notices when it can no longer get one itself. A <a href="going-live.html#limits">rate limit</a> keeps one visitor from doing this to the others.</p>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Choose the number yourself</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Checking.cs">site.UseLongfellow(maxAtOnce: 2);</code></pre></div></div>
 </div>
@@ -103,7 +103,7 @@ else
 <div class="table-wrap"><table><thead><tr><th>Result</th><th>What it means</th></tr></thead><tbody>
 <tr><td>Healthy</td><td>It gave the right answers about two stored proofs in the last minute: one that holds, and one that does not</td></tr>
 <tr><td>Degraded</td><td>Too busy to check the stored proofs in 10 seconds, but still answering others. ASP.NET Core still replies 200</td></tr>
-<tr><td>Unhealthy</td><td>The library gives a wrong answer, fails, or answers nothing. The log says which</td></tr>
+<tr><td>Unhealthy</td><td>The library gives a wrong answer, fails, answers nothing, or has not finished the stored proofs after a minute. The log says which</td></tr>
 </tbody></table></div>
 <p>It checks the stored proofs at most once a minute while all is well, and at most every 10 seconds when it is not, however often it is asked.</p>
 <p>In development it is healthy with <code>PretendProofs</code> too. Anywhere else, it is unhealthy if the site does not use <code>LongfellowProofs</code>.</p>
@@ -137,7 +137,7 @@ else
 <li><strong>Check every value that you are given.</strong> If you skip one, such as the time or the session transcript, old or copied proofs could pass.</li>
 <li>Return <code>false</code> for a bad proof. Throw only when you could not check it.</li>
 <li><code>SystemIds</code> lists the circuits that you support, best first. Your site offers these to wallets, so list only what you can check.</li>
-<li>Limit how many checks run at once.</li>
+<li>Limit how many checks run at once, and how many wait.</li>
 </ul>
 <p>Test it with proofs that must fail as well as ones that must pass: another fact, another time, another issuer, another request, and one changed bit. <a href="https://github.com/magna-nz/zeroproofly/blob/main/tests/ZeroProofly.Longfellow.Tests/ProofTests.cs">Our tests</a> do this, with two real proofs that you can use.</p>
 <p>The example is how <a href="https://github.com/magna-nz/zeroproofly/blob/main/src/ZeroProofly.Longfellow/LongfellowProofs.cs">our own class</a> does it.</p>

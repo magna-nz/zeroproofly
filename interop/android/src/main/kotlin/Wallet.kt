@@ -145,6 +145,7 @@ class Wallet private constructor(private val store: DocumentStore, private val k
             zkSystemRepository = proofs,
             showConsentPromptFn = { requester, _, data, _, _ ->
                 val selection = data.select(emptyList())
+                check(selection.matches.isNotEmpty()) { "Nothing here fits what the site asks" } // It said that it can do without.
                 // Multipaz would also send the credential itself, which tells who the owner is.
                 check(selection.matches.all { (it.source as PresentmentCredentialMatchSourceOpenID4VP).credentialQuery.format == "mso_mdoc_zk" }) { "The site does not ask for a zero-knowledge proof" }
                 // The issuer chose the name, so also show the element that the site really gets.

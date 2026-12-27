@@ -32,14 +32,14 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
     private static readonly ProofPolicy Age = ProofPolicy.Require(Over18.Claim);
     private static readonly ProofPolicy Club = ProofPolicy.Require(Member.Claim);
     /// <summary>Change it when you add or remove a check, so that none can go missing unnoticed.</summary>
-    private const int Checks = 32;
+    private const int Checks = 33;
 
     private readonly List<(string Name, bool Passed)> _results = [];
 
     public static async Task<int> RunAsync(string adb, string serial, string apk, string authorityFolder, string checker, string? pictures)
     {
         using var authority = X509Certificate2.CreateFromPemFile(Path.Combine(authorityFolder, "ca.pem"), Path.Combine(authorityFolder, "key.pem"));
-        using var tls = Issue(authority, AgeHost, ClubHost, "shop.example", "plain.example", "games.example", "wary.example", "greedy.example", "nameless.example", "late.example");
+        using var tls = Issue(authority, AgeHost, ClubHost, "shop.example", "plain.example", "games.example", "wary.example", "greedy.example", "nameless.example", "modest.example", "late.example");
         using var wrongName = Issue(authority, "other.example");
         using var stranger = WebServers.MakeTls("fake.example");
         await using var proofs = await LinuxProofs.StartAsync(checker);
@@ -52,7 +52,7 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         void Stop(PosixSignalContext signal)
         {
             signal.Cancel = true;
-            if (!phone.RemoveAsync().Wait(TimeSpan.FromSeconds(30))) Console.Error.WriteLine("The app may still be on the phone.");
+            if (!phone.RemoveAsync().Wait(TimeSpan.FromSeconds(30))) Console.Error.WriteLine("The app and its port connections may still be on the phone.");
             Environment.Exit(1);
         }
         using var interrupted = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
@@ -102,6 +102,7 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         var wary = await servers.StartSiteAsync("wary.example", new([Trusted(new IssuerDescription(ageId, 2, [strangerKey.CertificateDer]).ToText(), Over18.Claim)], []));
         var greedy = await servers.StartSiteAsync("greedy.example", trust, encrypt: false, change: (claims, _) => AskForAll(claims));
         var nameless = await servers.StartSiteAsync("nameless.example", trust, encrypt: false, change: (claims, certificate) => claims["client_id"] = HashName(certificate));
+        var modest = await servers.StartSiteAsync("modest.example", trust, encrypt: false, change: (claims, _) => AskIfPossible(claims));
         var late = await servers.StartSiteAsync("late.example", trust, clock: clock);
         var wrongName = await misnamed.StartSiteAsync("wrong.example", trust);
         var fake = await strangers.StartSiteAsync("fake.example", trust);
@@ -150,6 +151,7 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         await StepAsync("the owner refuses", () => DeclineAsync(plain));
         await StepAsync("the whole credential", () => RefusedAsync(greedy, "the app refuses a site that wants the credential itself, and sends only an error", "does not ask for a zero-knowledge proof"));
         await StepAsync("no name", () => RefusedAsync(nameless, "the app refuses a request that does not name its site, and sends only an error", "does not name its site"));
+        await StepAsync("nothing that fits", () => RefusedAsync(modest, "the app has nothing that fits an optional request, and sends only an error", "Nothing here fits what the site asks"));
         await StepAsync("an untrusted issuer", async () => Check("the site refuses a proof from an issuer that it does not trust", (await PresentAsync(wary, Age)).Result.Failure == ProofFailure.UntrustedIssuer));
         await StepAsync("a second use", () => SecondUseAsync(second, plain));
         await StepAsync("expired requests", () => ExpiredAsync(late, clock));
@@ -261,6 +263,14 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
             entry["meta"]!.AsObject().Remove("zk_system_type");
         }
         claims["client_metadata"]!["vp_formats_supported"] = new JsonObject { ["mso_mdoc"] = new JsonObject() };
+    }
+
+    /// <summary>For a fact that the app does not have, and that the site can do without.</summary>
+    private static void AskIfPossible(JsonObject claims)
+    {
+        var entry = claims["dcql_query"]!["credentials"]![0]!;
+        entry["meta"]!["doctype_value"] = "example.other.1";
+        claims["dcql_query"]!["credential_sets"] = new JsonArray(new JsonObject { ["options"] = new JsonArray(new JsonArray((string)entry["id"]!)), ["required"] = false });
     }
 
     /// <summary>Another way to say who asks, that Multipaz also takes. It has no name to show.</summary>

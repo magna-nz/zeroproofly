@@ -51,18 +51,23 @@ internal sealed class Phone(string adb, string serial, string? pictures)
     private async Task<bool> RemoveOnceAsync()
     {
         await _one.WaitAsync(); // What runs now can still add something. Kept, so that nothing starts after it.
-        if (_installed) await RunNowAsync("uninstall", App);
-        foreach (var port in _ports) await RunNowAsync("reverse", "--remove", $"tcp:{port}");
-        try
+        async Task<string?> TryAsync(params string[] arguments)
         {
-            var left = await RunNowAsync("shell", $"pm list packages {App}") + await RunNowAsync("reverse", "--list");
-            if (!(_installed && left.Contains(App)) && !_ports.Any(port => left.Contains($"tcp:{port} "))) return true;
-            Console.Error.WriteLine($"Something was left on the phone: {left}");
+            try
+            {
+                return await RunNowAsync(arguments);
+            }
+            catch (Exception e) when (e is InvalidOperationException or TimeoutException)
+            {
+                Console.Error.WriteLine(e.Message);
+                return null;
+            }
         }
-        catch (InvalidOperationException e)
-        {
-            Console.Error.WriteLine($"Nobody could check that nothing was left on the phone: {e.Message}");
-        }
+        if (_installed) await TryAsync("uninstall", App);
+        foreach (var port in _ports) await TryAsync("reverse", "--remove", $"tcp:{port}");
+        var (ports, apps) = (await TryAsync("reverse", "--list"), await TryAsync("shell", $"pm list packages {App}")); // The second fails if the phone is gone.
+        if (ports is not null && apps is not null && !(_installed && apps.Contains(App)) && !_ports.Any(port => ports.Contains($"tcp:{port} "))) return true;
+        Console.Error.WriteLine($"Something may be left on the phone: {apps}{ports}");
         return false;
     }
 

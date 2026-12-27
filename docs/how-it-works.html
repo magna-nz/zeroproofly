@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How it works · ZeroProofly</title>
+<meta name="description" content="What the issuer, the wallet and the site do in each step, and what each of them learns.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#steps">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html" aria-current="page">How it works</a><ul class="sub-nav"><li><a href="#steps">The idea</a></li><li><a href="#collecting">1. Collecting</a></li><li><a href="#proving">2. Proving</a></li><li><a href="#checking">3. Checking</a></li><li><a href="#who-learns">Who learns what</a></li></ul></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="steps">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Concepts</div>
+<h1>How it works <a class="anchor" href="#steps" aria-label="Link to this section">#</a></h1>
+<p class="lede">The bank signs a fact. The wallet proves that it has that signature, without showing it.</p>
+<figure><picture><source media="(prefers-reduced-motion: reduce)" srcset="how-it-works.png"><img src="how-it-works.gif" alt="Animation in five steps. A bank checks its own records and gives Alice&#39;s wallet a signed credential that says over 18. A wine shop asks if she is over 18. She agrees, and her wallet makes a new proof. The shop learns only that the answer is yes and that her bank signed it. Another site gets a different proof, and nothing in the two proofs shows that both came from Alice." width="960" height="540"></picture></figure>
+<p>An ordinary signed document has a problem. If Alice shows the same one to two sites, both see the same signature. They can compare notes and learn that it was the same person.</p>
+<p>So her wallet never shows the credential. It sends a <strong>proof</strong> that it holds one. The wallet makes a new proof each time, and two proofs from one credential look unrelated.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">What the site ends up with</span><span class="cb-lang">csharp-text</span></div><pre><code class="language-csharp-text">Fact       age_over_18 is true
+Issuer     https://id.example
+Time       the moment of the proof</code></pre></div><p class="rail-note">Nothing else about the person reaches your code. The time is checked and then dropped.</p></div>
+</div>
+</section>
+<section class="section" id="collecting">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Step 1</div>
+<h2>Collecting a credential <a class="anchor" href="#collecting" aria-label="Link to this section">#</a></h2>
+<p>This happens once in a while, not on every visit to a site.</p>
+<ol>
+<li>Alice signs in to her bank, as usual, and asks for "over 18".</li>
+<li>The bank's server checks the <a href="facts.html#rules">rule</a> for that fact against its own records. If the answer is not a clear yes, it offers nothing.</li>
+<li>The bank shows a link that opens her wallet, and a code of 8 digits. The wallet asks for the code, so a stolen link is not enough.</li>
+<li>Her wallet makes new keys, and sends only the public halves.</li>
+<li>The bank checks the rule again and signs one credential for each key. By default a wallet can ask for up to 20 at a time.</li>
+</ol>
+<p>A credential holds one fact, and the fact is always "true". A "no" is never written down. Everyone who collects in the same week gets the same dates, so the dates do not mark anyone.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Inside a credential, simplified</span><span class="cb-lang">json</span></div><pre><code class="language-json">{
+  "docType": "eu.europa.ec.av.1",
+  "age_over_18": true,
+  "deviceKey": "the wallet's public key",
+  "validFrom": "2026-12-21T00:00:00Z",
+  "validUntil": "2027-01-11T00:00:00Z"
+}</code></pre></div><p class="rail-note">The real one is binary, and the bank signs it. The site never sees the key, the dates or the signature.</p></div>
+</div>
+</section>
+<section class="section" id="proving">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Step 2</div>
+<h2>Proving the fact <a class="anchor" href="#proving" aria-label="Link to this section">#</a></h2>
+<ol>
+<li>Alice presses a button on the shop's page. It opens her wallet with a link to the shop's request.</li>
+<li>The wallet fetches the request. It is signed, and says which site is asking and for what.</li>
+<li>The wallet asks Alice. If she says no, the shop is told only that.</li>
+<li>If she agrees, the wallet makes a proof for this one request. It encrypts the answer so that only the shop can read it.</li>
+</ol>
+<p>The proof shows all of this at once:</p>
+<ul>
+<li>the wallet holds a credential that says "over 18"</li>
+<li>this bank signed it</li>
+<li>it is valid now</li>
+<li>the wallet has the credential's private key, and used it for this request.</li>
+</ul>
+</div>
+<div class="rail"><p class="rail-note">The proof is large: about 630 KB for one fact and 1.25 MB for two. <a href="going-live.html#proxy">A proxy such as nginx needs a setting for that.</a></p></div>
+</div>
+</section>
+<section class="section" id="checking">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Step 3</div>
+<h2>Checking the proof <a class="anchor" href="#checking" aria-label="Link to this section">#</a></h2>
+<p>The shop's server checks, in this order:</p>
+<ol>
+<li>The answer belongs to a request that this shop made, and nobody has answered it yet.</li>
+<li>It holds the fact that was asked for, and nothing extra. An extra field could say who the person is, so the answer is refused.</li>
+<li>The shop trusts this bank for this fact, and the bank's certificate is in use now.</li>
+<li>The proof was made within 5 minutes of now.</li>
+<li>The proof itself is right.</li>
+</ol>
+<p>ZeroProofly does steps 1 to 4. A library that you choose does step 5. See <a href="checking.html">Checking the proofs</a>.</p>
+<p>Then the visitor is back on the shop's page, and your code decides what happens.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Your code runs after all of this</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =&gt;
+{
+    if (!result.IsValid)
+    {
+        return Results.Redirect("/sorry");
+    }
+    // The visitor is over 18. Remember it in your own session, then:
+    return Results.Redirect("/wine");
+}).RequireRateLimiting("visitors");</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="who-learns">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Privacy</div>
+<h2>Who learns what <a class="anchor" href="#who-learns" aria-label="Link to this section">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th></th><th>Learns</th><th>Does not learn</th></tr></thead><tbody>
+<tr><td><strong>Issuer</strong></td><td>That the person collected a credential, and when</td><td>Which sites they use it on</td></tr>
+<tr><td><strong>Site</strong></td><td>The fact, which issuer signed it, and that it was valid now</td><td>The credential, its dates or its key. Whether two proofs came from one person</td></tr>
+<tr><td><strong>Wallet</strong></td><td>Everything its owner does with it, so choose it with care</td><td></td></tr>
+</tbody></table></div>
+<p>The <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">interop test</a> looks for anything that repeats in answers from a real wallet library, and finds nothing that would show who it was. It does not test the mathematics. For that we rely on Longfellow.</p>
+<h3>What a proof cannot hide</h3>
+<p>Cookies, accounts and IP addresses still identify people. They are outside these libraries. There are other <a href="security.html#limits">limits</a> too, and you should read them.</p>
+</div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="index.html"><span>Previous</span>Introduction</a><a class="next" href="install.html"><span>Next</span>Your first proof</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

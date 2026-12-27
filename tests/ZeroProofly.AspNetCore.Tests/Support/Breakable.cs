@@ -1,0 +1,33 @@
+using ZeroProofly.Core;
+using ZeroProofly.Core.Crypto;
+
+namespace ZeroProofly.AspNetCore.Tests.Support;
+
+/// <summary>A store that can be switched off, as when Redis cannot be reached.</summary>
+internal sealed class BreakableStore : ITransactionStore
+{
+    private readonly InMemoryTransactionStore _inner = new();
+    public bool IsDown { get; set; }
+
+    private InMemoryTransactionStore Inner => IsDown ? throw new TimeoutException("private detail") : _inner;
+    public Task<bool> TryAddAsync(byte[] owner, byte[] key, byte[] value, DateTimeOffset expiresAt, int ownerLimit = 5, CancellationToken ct = default) => Inner.TryAddAsync(owner, key, value, expiresAt, ownerLimit, ct);
+    public Task RemoveOwnerAsync(byte[] owner, CancellationToken ct = default) => Inner.RemoveOwnerAsync(owner, ct);
+    public Task<byte[]?> GetAsync(byte[] key, CancellationToken ct = default) => Inner.GetAsync(key, ct);
+    public Task<byte[]?> TakeAsync(byte[] key, CancellationToken ct = default) => Inner.TakeAsync(key, ct);
+    public Task<bool> TryMarkUsedAsync(byte[] key, DateTimeOffset expiresAt, CancellationToken ct = default) => Inner.TryMarkUsedAsync(key, expiresAt, ct);
+}
+
+/// <summary>A key in a key service that can be switched off.</summary>
+internal sealed class BreakableKey(ISigningKey inner) : ISigningKey
+{
+    public bool IsDown { get; set; }
+    public byte[] PublicKey => inner.PublicKey;
+    public Task<byte[]> SignAsync(byte[] message, CancellationToken ct = default) => IsDown ? throw new HttpRequestException("private detail") : inner.SignAsync(message, ct);
+}
+
+/// <summary>The real time, and however much a test adds.</summary>
+internal sealed class MovedClock : TimeProvider
+{
+    public TimeSpan Ahead { get; set; }
+    public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + Ahead;
+}

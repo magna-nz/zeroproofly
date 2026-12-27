@@ -63,16 +63,20 @@ public class RuleJsonTests
         }
     }
 
-    /// <summary>The way it is really published: inside other JSON, written and read by System.Text.Json, which escapes more.</summary>
+    /// <summary>An app may put a rule inside its own JSON. System.Text.Json escapes more, but the rule must stay the same.</summary>
     [Fact]
     public void Survives_a_round_trip_through_ordinary_json()
     {
-        foreach (var (rule, _, _) in Published)
+        var escaped = 0;
+        foreach (var (rule, json, fingerprint) in Published)
         {
-            var metadata = new JsonObject { ["zeroproofly_rule"] = rule.ToJson() }.ToJsonString(new() { WriteIndented = true });
-            var read = Rule.FromJson(StrictJson.ParseObject(Encoding.UTF8.GetBytes(metadata), 10_000).GetProperty("zeroproofly_rule"));
-            Assert.Equal(rule.Fingerprint(), read.Fingerprint());
+            var text = new JsonObject { ["my_rule"] = rule.ToJson() }.ToJsonString(new() { WriteIndented = true });
+            if (text.Contains("\\u00E9") && text.Contains("\\u003C") && text.Contains("\\uD83D\\uDE00")) escaped++;
+            var read = Rule.FromJson(StrictJson.ParseObject(Encoding.UTF8.GetBytes(text), 10_000).GetProperty("my_rule"));
+            Assert.Equal(json, read.Canonical());
+            Assert.Equal(fingerprint, Convert.ToHexStringLower(read.Fingerprint()));
         }
+        Assert.Equal(1, escaped); // The control: one rule really was written differently.
     }
 
     [Fact]

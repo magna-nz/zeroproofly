@@ -29,7 +29,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
-      - run: dotnet test --solution ZeroProofly.slnx --minimum-expected-tests 2051
+      - run: dotnet test --solution ZeroProofly.slnx --minimum-expected-tests 2147
       - name: Sample
         run: dotnet run --project samples/Over18
 
@@ -90,6 +90,24 @@ jobs:
         env:
           ZEROPROOFLY_REDIS: 127.0.0.1:6379 # As the cluster names itself, or the client counts two servers.
 
+  nginx:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Fetch nginx
+        run: |
+          # Docker Hub sometimes refuses a download. If every try fails, the next step fails the job.
+          for wait in 5 15 30; do docker pull --quiet nginx:stable-alpine && break; sleep $wait; done
+      - run: dotnet test --project tests/ZeroProofly.AspNetCore.Tests --filter-class "*NginxTests" --minimum-expected-tests 2 --fail-skips on
+        env:
+          ZEROPROOFLY_NGINX: nginx:stable-alpine
+
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -136,7 +154,7 @@ jobs:
   # The one check that main requires, so that adding a job above needs no change to the repo's settings.
   passed:
     if: always()
-    needs: [dotnet, longfellow, redis, redis-cluster, checks, multipaz]
+    needs: [dotnet, longfellow, redis, redis-cluster, nginx, checks, multipaz]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

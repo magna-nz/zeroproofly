@@ -100,35 +100,32 @@ internal static class P256
     private static string Y(byte[] publicKey) => Base64Url.Encode(publicKey[PartSize..]);
     private static ECPoint Point(byte[] publicKey) => new() { X = publicKey[..PartSize], Y = publicKey[PartSize..] };
 
-    private static bool IsOnCurve(byte[] publicKey)
+    /// <summary>Not left to the operating system, because each one refuses a false point with another exception.</summary>
+    private static bool IsOnCurve(byte[]? publicKey)
     {
-        using var key = Load(publicKey);
-        return key is not null;
-    }
-
-    private static bool Verify(byte[] publicKey, ReadOnlySpan<byte> message, ReadOnlySpan<byte> signature, DSASignatureFormat format)
-    {
-        using var key = Load(publicKey);
+        if (publicKey is not { Length: PublicKeySize }) return false;
         try
         {
-            return key is not null && key.VerifyData(message, signature, HashAlgorithmName.SHA256, format);
+            Parameters.Curve.ValidatePoint(new BigInteger(1, publicKey[..PartSize]), new BigInteger(1, publicKey[PartSize..]));
+            return true;
         }
-        catch (CryptographicException)
+        catch (ArgumentException)
         {
             return false;
         }
     }
 
-    private static ECDsa? Load(byte[]? publicKey)
+    private static bool Verify(byte[] publicKey, ReadOnlySpan<byte> message, ReadOnlySpan<byte> signature, DSASignatureFormat format)
     {
-        if (publicKey is not { Length: PublicKeySize }) return null;
+        if (!IsOnCurve(publicKey)) return false;
+        using var key = ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = Point(publicKey) });
         try
         {
-            return ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = Point(publicKey) });
+            return key.VerifyData(message, signature, HashAlgorithmName.SHA256, format);
         }
         catch (CryptographicException)
         {
-            return null; // Not a point on the curve.
+            return false;
         }
     }
 }

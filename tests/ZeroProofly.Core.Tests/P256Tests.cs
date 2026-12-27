@@ -190,6 +190,16 @@ public class P256Tests
         }
     }
 
+    /// <summary>Otherwise one key could be written in two ways.</summary>
+    [Fact]
+    public void Refuses_a_coordinate_that_is_not_below_the_field_size()
+    {
+        var curve = Org.BouncyCastle.Asn1.Sec.SecNamedCurves.GetByName("secp256r1").Curve;
+        var y = curve.B.Sqrt().GetEncoded(); // The point where x is 0.
+        P256.RequirePublicKey([.. new byte[32], .. y]);
+        Assert.Throws<ArgumentException>(() => P256.RequirePublicKey([.. curve.Field.Characteristic.ToByteArrayUnsigned(), .. y])); // The same x, plus the field size.
+    }
+
     [Fact]
     public void Random_keys_and_signatures_are_false_and_never_throw()
     {

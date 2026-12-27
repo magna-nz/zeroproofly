@@ -105,6 +105,7 @@ done
 # start <app> <settings>: runs a web app, and sets $address to where it is.
 start() {
   local app=$1; shift
+  : > "$work/$app.log" # Before the app starts, because the loop may read it first.
   (cd "$work/$app" && exec dotnet "bin/Debug/net10.0/$app.dll" --environment Development --urls http://127.0.0.1:0 "$@") > "$work/$app.log" 2>&1 &
   started+=($!)
   for _ in $(seq 60); do

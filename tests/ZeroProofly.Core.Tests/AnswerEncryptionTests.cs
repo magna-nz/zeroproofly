@@ -32,7 +32,8 @@ public class AnswerEncryptionTests
     public void The_check_for_health_pages_passes_when_encryption_works() => AnswerEncryption.CheckWorks();
 
     /// <summary>Encrypts by hand with any header, so that only the header can be the reason for a refusal.</summary>
-    private static string Seal(Action<JsonObject> change, string? encryptedKey = null, int nonceSize = 12, int tagSize = 16)
+    /// <param name="changeText">Changes the header's text, for what a JsonObject cannot hold. It is encrypted with the changed text too.</param>
+    private static string Seal(Action<JsonObject> change, string? encryptedKey = null, int nonceSize = 12, int tagSize = 16, Func<string, string>? changeText = null)
     {
         using var ephemeral = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         var q = ephemeral.ExportParameters(false).Q;
@@ -42,7 +43,8 @@ public class AnswerEncryptionTests
             ["epk"] = new JsonObject { ["kty"] = "EC", ["crv"] = "P-256", ["x"] = Base64Url.Encode(q.X), ["y"] = Base64Url.Encode(q.Y) },
         };
         change(header);
-        var headerPart = Base64Url.Encode(Encoding.UTF8.GetBytes(header.ToJsonString()));
+        var headerText = header.ToJsonString();
+        var headerPart = Base64Url.Encode(Encoding.UTF8.GetBytes(changeText is null ? headerText : changeText(headerText)));
 
         using var recipient = ECDiffieHellman.Create();
         recipient.ImportPkcs8PrivateKey(Key.PrivateKeyPkcs8, out _);
@@ -369,10 +371,20 @@ public class AnswerEncryptionTests
     [Fact]
     public void Applies_the_json_rules_to_the_header()
     {
-        var parts = Seal(_ => { }).Split('.');
-        var header = Encoding.UTF8.GetString(Base64Url.Decode(parts[0]));
-        foreach (var bad in new[] { header.Replace("""{"alg":""", """{"alg":"ECDH-ES","alg":"""), header + " {}", "[]", "" })
-            AssertRefused($"{Base64Url.Encode(Encoding.UTF8.GetBytes(bad))}..{parts[2]}.{parts[3]}.{parts[4]}");
+        static string With(string field) => Seal(_ => { }, changeText: header => header[..^1] + $",{field}}}");
+        static string Nested(int levels) => $"\"x\":{new string('[', levels)}{new string(']', levels)}";
+
+        // The controls: an unknown field does no harm, and the text may be written in another way.
+        Assert.Equal(Plaintext, Decrypt(With(Nested(15))));
+        Assert.Equal(Plaintext, Decrypt(Seal(_ => { }, changeText: header => $" {header} ")));
+
+        AssertRefused(With(Nested(16)));
+        AssertRefused(With("\"alg\":\"ECDH-ES\"")); // The same value, twice.
+        AssertRefused(With("\"\\u0061lg\":\"ECDH-ES\""));
+        AssertRefused(With("\"x\":1,\"x\":1"));
+        AssertRefused(With("\"x\":\"\\ud800\""));
+        foreach (var bad in new Func<string, string>[] { header => header + " {}", header => header + "x", header => $"[{header}]", _ => "[]", _ => "" })
+            AssertRefused(Seal(_ => { }, changeText: bad));
     }
 
     [Fact]

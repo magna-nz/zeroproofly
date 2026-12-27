@@ -234,6 +234,8 @@ public sealed class OpenIdVerifier
         }
     }
 
+    internal static ProtocolReply UnknownAnswer => Error(400, "invalid_request");
+
     /// <summary>For use before the body is read, as for <see cref="RefuseUnknownAnswerAsync"/>.</summary>
     internal async Task<ProtocolReply?> RefuseUnknownBrowserAnswerAsync(string sessionId, CancellationToken ct = default)
     {

@@ -1,0 +1,128 @@
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using ZeroProofly.Testing;
+using Jint;
+using Jint.Native;
+
+namespace ZeroProofly.AspNetCore.Tests.Support;
+
+/// <summary>
+/// A pretend page in a browser, which runs the real check.js against the real server. It has only the parts of a browser that the script uses. Real browsers
+/// are checked by hand.
+/// </summary>
+internal sealed class Page
+{
+    /// <summary>What was sent as a form, by the browser itself or by the script.</summary>
+    public sealed record Sent(bool ByBrowser, string Method, string Action, IReadOnlyDictionary<string, string> Fields);
+
+    private const string Browser = """
+        const listeners = [], sent = [];
+        class HTMLFormElement {
+          constructor(attributes) { this.attributes = attributes ?? {}; this.children = []; this.help = { hidden: true }; }
+          hasAttribute(name) { return name in this.attributes; }
+          getAttribute(name) { return this.attributes[name] ?? null; }
+          querySelectorAll(selector) { return selector === "[data-zeroproofly-retry]" ? [this.help] : []; }
+          append(child) { this.children.push(child); }
+          submit() { send(this, false); }
+        }
+        const send = (form, byBrowser) => sent.push({ byBrowser, method: form.method ?? "post", action: form.action ?? form.getAttribute("action"), fields: Object.fromEntries(form.children.map(c => [c.name, c.value])) });
+        class URL {
+          constructor(address, base) { const [origin, pathname] = host.Resolve(address, base); this.origin = origin; this.pathname = pathname; }
+        }
+        const location = { origin: "https://shop.example" };
+        const document = {
+          baseURI: "https://shop.example/wine?page=1",
+          body: { append() {} },
+          addEventListener: (name, listener) => { if (name === "submit") listeners.push(listener); },
+          createElement: name => name === "form" ? new HTMLFormElement() : {},
+        };
+        const fetch = async (url, options) => {
+          const reply = host.Fetch(options.method, url, options.headers["Content-Type"], options.body);
+          return { ok: reply.Status >= 200 && reply.Status < 300, status: reply.Status, json: async () => JSON.parse(reply.Body) };
+        };
+        const navigator = { credentials: { get: async options => {
+          if (options.mediation !== "required") throw new Error("mediation");
+          return { type: "digital", ...JSON.parse(host.Ask(JSON.stringify(options.digital))) };
+        } } };
+        class DigitalCredential { static userAgentAllowsProtocol(name) { return host.Allows(name); } }
+        const press = form => {
+          const event = { target: form, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+          for (const listener of listeners) listener(event);
+          if (!event.defaultPrevented) send(form, true);
+        };
+        """;
+
+    private readonly Engine _engine = new(o => o.CatchClrExceptions(e => e is InvalidOperationException or WalletRefusedException));
+    private readonly HttpClient _client;
+
+    /// <summary>Stands in for the browser's own window and the wallet: gets what the page asked, and gives the answer. Throw to refuse.</summary>
+    public Func<string, string> Wallet { get; set; } = _ => throw new InvalidOperationException("No wallet.");
+    public string[] Protocols { get; set; } = ["org-iso-mdoc", "openid4vp-v1-signed", "openid4vp-v1-unsigned"];
+    public List<string> Fetched { get; } = [];
+    /// <summary>Set to change what the server receives or replies.</summary>
+    public Func<string, (int Status, string Body)?>? Intercept { get; set; }
+
+    /// <param name="change">Runs before the page's script, to take something away from the browser.</param>
+    private Page(HttpClient client, string script, string change)
+    {
+        _client = client;
+        _engine.SetValue("host", new Host(this));
+        _engine.Execute(Browser).Execute(change).Execute(script);
+    }
+
+    public static async Task<Page> OpenAsync(HttpClient client, string change = "") => new(client, await client.GetStringAsync("/zeroproofly/check.js"), change);
+
+    public JsValue NewForm(string attributes) => _engine.Evaluate($"new HTMLFormElement({attributes})");
+
+    /// <summary>Sends the form, and waits for the script.</summary>
+    public void Press(JsValue form)
+    {
+        _engine.Invoke(_engine.Evaluate("press"), form);
+        _engine.Advanced.ProcessTasks();
+    }
+
+    public bool ShowsHelp(JsValue form) => !form.Get("help").Get("hidden").AsBoolean();
+
+    public void Run(string script)
+    {
+        _engine.Execute(script);
+        _engine.Advanced.ProcessTasks();
+    }
+
+    public IReadOnlyList<Sent> Forms => [.. JsonDocument.Parse(_engine.Evaluate("JSON.stringify(sent)").AsString()).RootElement.EnumerateArray().Select(f => new Sent(
+        f.GetProperty("byBrowser").GetBoolean(), f.GetProperty("method").GetString()!, f.GetProperty("action").GetString()!,
+        f.GetProperty("fields").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!)))];
+
+    /// <summary>Follows the last form that was sent.</summary>
+    public async Task<string> FollowAsync()
+    {
+        using var reply = await _client.PostAsync(Forms[^1].Action, new FormUrlEncodedContent(Forms[^1].Fields));
+        return await reply.Content.ReadAsStringAsync();
+    }
+
+    public sealed record Reply(int Status, string Body);
+
+    private sealed class Host(Page page)
+    {
+        public string[] Resolve(string address, string basis)
+        {
+            var uri = new Uri(new Uri(basis), address);
+            return [uri.GetLeftPart(UriPartial.Authority), uri.AbsolutePath];
+        }
+
+        public bool Allows(string protocol) => page.Protocols.Contains(protocol);
+
+        public string Ask(string digital) => page.Wallet(digital);
+
+        public Reply Fetch(string method, string url, string type, string body)
+        {
+            page.Fetched.Add(new Uri(url).AbsolutePath);
+            if (page.Intercept?.Invoke(new Uri(url).AbsolutePath) is { } instead) return new(instead.Status, instead.Body);
+            using var request = new HttpRequestMessage(new(method), url) { Content = new StringContent(body, Encoding.UTF8, new MediaTypeHeaderValue(type)), Headers = { { "Sec-Fetch-Site", "same-origin" } } };
+            using var reply = page._client.Send(request);
+            using var reader = new StreamReader(reply.Content.ReadAsStream());
+            return new((int)reply.StatusCode, reader.ReadToEnd());
+        }
+    }
+}

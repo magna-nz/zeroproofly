@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>A pretend wallet and pretend proofs, for testing ZeroProofly issuers and verifiers without a phone. Not for real use: anyone can make a pretend proof.</Description>
+    <Description>A pretend wallet and pretend proofs, for testing ZeroProofly issuers and verifiers without a phone. Not for real use: a pretend proof holds the whole credential, so it hides nothing.</Description>
     <PackageTags>$(PackageTags);testing</PackageTags>
   </PropertyGroup>
   <ItemGroup>

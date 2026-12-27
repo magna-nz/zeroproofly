@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Standards · ZeroProofly</title>
+<meta name="description" content="The standards that ZeroProofly uses, what it supports of each, and which wallets work.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#standards">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html" aria-current="page">Standards</a><ul class="sub-nav"><li><a href="#standards">Standards</a></li><li><a href="#ours">What is not standard</a></li><li><a href="#wallets">Wallets</a></li></ul></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="standards">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Reference</div>
+<h1>Standards <a class="anchor" href="#standards" aria-label="Link to this section">#</a></h1>
+<p class="lede">ZeroProofly joins existing standards together. It is not a protocol of its own.</p>
+<div class="table-wrap"><table><thead><tr><th>Part</th><th>Standard</th><th>What is supported</th></tr></thead><tbody>
+<tr><td>Credentials</td><td><a href="https://www.iso.org/standard/69084.html">ISO/IEC 18013-5</a> (mdoc), also used for mobile driving licences</td><td>One fact in each credential, always "true"</td></tr>
+<tr><td>Collecting them</td><td><a href="https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html">OpenID4VCI 1.0</a></td><td>The pre-authorized code flow, with batches and refresh tokens. Not the authorization code flow</td></tr>
+<tr><td>Asking for proofs</td><td><a href="https://openid.net/specs/openid-4-verifiable-presentations-1_0.html">OpenID4VP 1.0</a></td><td>Signed requests, with the answer sent straight to the site. Not the browser's Digital Credentials API</td></tr>
+<tr><td>Tokens tied to a key</td><td><a href="https://www.rfc-editor.org/rfc/rfc9449">RFC 9449</a> (DPoP)</td><td>Always required from wallets that collect</td></tr>
+<tr><td>Signatures</td><td>ES256: P-256 with SHA-256</td><td>Nothing else. The proofs work only with this</td></tr>
+<tr><td>Zero-knowledge proofs</td><td><a href="https://github.com/google/longfellow-zk">Longfellow</a>, <code>longfellow-libzk-v1</code></td><td>One fact in each proof, two proofs in each answer</td></tr>
+</tbody></table></div>
+<p>The text of ISO 18013-5 is not free. We followed what the OpenID standards and the Multipaz source say about it. Nobody has certified or approved ZeroProofly.</p>
+</div>
+</div>
+</section>
+<section class="section" id="ours">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Our own choices</div>
+<h2>What is not standard <a class="anchor" href="#ours" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong>How a site asks for these proofs has no final standard.</strong> We use the names that the Multipaz library reads: <code>mso_mdoc_zk</code> and <code>zk_system_type</code>. They may change, and then we would have to change too.</li>
+<li><strong>An issuer's certificate names its document type.</strong> This rule is ours. It guards against <a href="facts.html#second-issuer">mixing up two types</a>.</li>
+<li><strong>Trust is by exact certificate</strong>, not by a chain of certificates.</li>
+<li><strong>The signed <a href="trust.html">trust list</a></strong> is our own format.</li>
+<li><strong><code>zeroproofly_rule</code></strong>, a field in the issuer's metadata, is ours. Others can ignore it.</li>
+</ul>
+<p><a href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">SPEC.md</a> has every choice in exact words.</p>
+</div>
+</div>
+</section>
+<section class="section" id="wallets">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Who can use it</div>
+<h2>Wallets <a class="anchor" href="#wallets" aria-label="Link to this section">#</a></h2>
+<p><strong>We know of no wallet app that works with ZeroProofly today.</strong></p>
+<p>What we have tested is a library for making wallets: <a href="https://github.com/openwallet-foundation/multipaz">Multipaz</a> 0.103.0, on desktop Java. It collects credentials and makes proofs that our sites accept. Nobody has tried it in an app on a phone.</p>
+<p>A wallet needs all of this:</p>
+<ul>
+<li>ISO mdoc credentials with P-256 keys</li>
+<li>OpenID4VCI with a pre-authorized code, and DPoP</li>
+<li>OpenID4VP with a signed request, and an encrypted answer sent to the site</li>
+<li>Longfellow proofs, with the names above.</li>
+</ul>
+<p>The EU's age verification app does not work with it. For zero-knowledge proofs that app needs the browser's Digital Credentials API, which we do not support. We use the same document type for ages, <code>eu.europa.ec.av.1</code>, but the EU has nothing to do with this project.</p>
+<p>An issuer can also build a wallet into an app that its customers already have.</p>
+</div>
+<div class="rail"><p class="rail-note">If you make a wallet and want to try it, <a href="https://github.com/magna-nz/zeroproofly/issues">open an issue</a>. We would like to help.</p></div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="security.html"><span>Previous</span>Security and limits</a><a class="next" href="status.html"><span>Next</span>Status</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

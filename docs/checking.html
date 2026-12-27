@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checking the proofs · ZeroProofly</title>
+<meta name="description" content="A site brings its own library to check Longfellow proofs. Here is the class to write.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#choose">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html" aria-current="page">Checking the proofs</a><ul class="sub-nav"><li><a href="#choose">Your own checker</a></li><li><a href="#connect">Connect it</a></li><li><a href="#capacity">Time and memory</a></li><li><a href="#own">Another library</a></li></ul></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="choose">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Site guide</div>
+<h1>Checking the proofs <a class="anchor" href="#choose" aria-label="Link to this section">#</a></h1>
+<p class="lede">ZeroProofly does not check the mathematics of a proof. You choose a library that does, and connect it with one small class.</p>
+<p>ZeroProofly checks everything around the proof: the request, the issuer, the time, and that an answer is used once. The class gets exactly what the proof must show, and says whether it holds.</p>
+<p>We know of one .NET library that checks these proofs: <a href="https://www.nuget.org/packages/Tessio.Verifier.Core.Mdoc.Zk"><code>Tessio.Verifier.Core.Mdoc.Zk</code></a>, under the Apache 2.0 licence. It wraps Google's Longfellow code. We did not write it, and we have not reviewed it. A ready-made ZeroProofly package may come later.</p>
+<div class="note"><p><strong>It runs on Linux x64 only.</strong> Not on Windows, macOS, Arm or Alpine Linux. On those, develop with <code>PretendProofs</code> and check real proofs in a Linux x64 container or server.</p></div>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Copy this class</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/LongfellowProofs.cs">using Tessio.Verifier.Core.Mdoc;
+using Tessio.Verifier.Core.Mdoc.Zk;
+using ZeroProofly.Verifier.OpenId;
+// ...
+public sealed class LongfellowProofs : IZeroKnowledgeProofs, IDisposable
+{
+    private static readonly byte[] True = [0xf5]; // "true" in CBOR.
+
+    // Each check that runs at the same time can need 200 MB. The others wait.
+    private readonly LongfellowProofVerifier _verifier = new(maxConcurrentProofs: 2);
+
+    public LongfellowProofs() =&gt; SystemIds = [.. _verifier.SystemIds.Reverse()]; // Newest first.
+
+    public IReadOnlyList&lt;string&gt; SystemIds { get; }
+
+    public Task&lt;bool&gt; VerifyAsync(ZeroKnowledgeProof proof, CancellationToken ct = default) =&gt;
+        _verifier.VerifyAsync(new ZkProofRequest
+        {
+            ZkSystemId = proof.SystemId,
+            CircuitHash = proof.SystemId[(proof.SystemId.LastIndexOf('_') + 1)..],
+            DocType = proof.Claim.DocType,
+            Timestamp = proof.Timestamp,
+            SessionTranscript = proof.SessionTranscript,
+            IssuerKeyX = proof.IssuerKey[..32],
+            IssuerKeyY = proof.IssuerKey[32..],
+            Disclosures = [new ZkDisclosure(proof.Claim.Namespace, proof.Claim.Element, True)],
+            Proof = proof.Proof,
+        }, ct);
+
+    public void Dispose() =&gt; _verifier.Dispose();
+}</code></pre></div><p class="rail-note">We ran it once by hand with real proofs, on 27 December 2026, with version 0.49.0. We put it in our <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">interop test</a> in place of the test's own code, and all 34 checks passed. The test in the repository does not use this class.</p></div>
+</div>
+</section>
+<section class="section" id="connect">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Set up</div>
+<h2>Connect it <a class="anchor" href="#connect" aria-label="Link to this section">#</a></h2>
+<ol>
+<li>Add the package. Unlike ours, it is on NuGet.</li>
+<li>Copy the class into your app.</li>
+<li>Set <code>Proofs</code> where you add the site.</li>
+</ol>
+<p>The class loads a native library. On a system that it does not support, it fails as soon as it is made, and your app does not start.</p>
+<h3>What the server needs</h3>
+<ul>
+<li>Linux x64 with glibc 2.32 or later. The Ubuntu images of .NET 10, such as <code>10.0-noble</code>, work.</li>
+<li>OpenSSL 3, zlib, zstd, and libstdc++ from GCC 11 or later.</li>
+</ul>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Add the package</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet add package Tessio.Verifier.Core.Mdoc.Zk --version 0.49.0</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Use it outside development</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">if (builder.Environment.IsDevelopment())
+{
+    site.Proofs = _ =&gt; new PretendProofs(); // Works only with the test wallet.
+    site.UseDevelopmentDefaults();
+}
+else
+{
+    site.Proofs = _ =&gt; new LongfellowProofs(); // Your class: see "Checking the proofs".
+}</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="capacity">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Running it</div>
+<h2>Time and memory <a class="anchor" href="#capacity" aria-label="Link to this section">#</a></h2>
+<p>In our test a check took about 0.3 seconds, in an emulated container on a laptop. Measure it on your own server.</p>
+<p><strong>One check can need 200 MB of memory.</strong> Strangers can send you bad proofs, and each one costs the same as a good one. So limit how many run at once, as the class does with <code>maxConcurrentProofs</code>. Choose a number that fits your server's memory and processors.</p>
+<p>A check that is not done after 10 seconds counts as <code>CheckUnavailable</code>. If you see that in the log, the server is too busy or the library is failing. The <a href="going-live.html#watching">health check</a> does not notice it.</p>
+</div>
+</div>
+</section>
+<section class="section" id="own">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Interface</div>
+<h2>Using another library <a class="anchor" href="#own" aria-label="Link to this section">#</a></h2>
+<p>Implement <code>IZeroKnowledgeProofs</code>. Three rules matter:</p>
+<ul>
+<li><strong>Check every value that you are given.</strong> If you skip one, such as the time or the session transcript, old or copied proofs could pass.</li>
+<li>Return <code>false</code> for a bad proof. Throw only when you could not check it.</li>
+<li><code>SystemIds</code> lists the circuits that you support, best first. Your site offers these to wallets, so list only what you can check.</li>
+</ul>
+<p>Test it with proofs that must fail as well as ones that must pass: another fact, another time, another issuer, another request, and one changed bit.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">What you are given</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="src/ZeroProofly.Verifier/OpenId/ZeroKnowledge.cs">public sealed record ZeroKnowledgeProof(string SystemId, MdocClaim Claim, string Timestamp, byte[] IssuerKey, byte[] SessionTranscript, byte[] Proof);</code></pre></div></div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="site.html"><span>Previous</span>Asking for a proof</a><a class="next" href="facts.html"><span>Next</span>Facts of your own</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

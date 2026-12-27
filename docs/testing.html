@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testing without a phone · ZeroProofly</title>
+<meta name="description" content="Test your issuer or site from start to finish with a pretend wallet and pretend proofs.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#pretend">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><a href="testing.html" aria-current="page">Testing without a phone</a><ul class="sub-nav"><li><a href="#pretend">The pretend wallet</a></li><li><a href="#copy">Copy the tests</a></li><li><a href="#real">With real proofs</a></li></ul></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="pretend">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Getting started</div>
+<h1>Testing without a phone <a class="anchor" href="#pretend" aria-label="Link to this section">#</a></h1>
+<p class="lede"><code>ZeroProofly.Testing</code> has a pretend wallet and pretend proofs, so that your tests can go through every step.</p>
+<p><code>TestWallet</code> does what a phone would do. It collects credentials from an issuer, checks a site's request, asks for consent, and answers. It speaks the same protocols over HTTPS as a real wallet.</p>
+<p><code>PretendProofs</code> takes the place of the proof checker in your site. Its proofs are not zero-knowledge ones, and hide nothing. They work only with <code>TestWallet</code>.</p>
+<div class="note"><p><strong>Never use <code>PretendProofs</code> outside development and tests.</strong> The sample sets it only when the environment is Development.</p></div>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">An adult gets in</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Website.Tests/WineShopTests.cs">public async Task An_adult_gets_in()
+{
+    await using var world = await World.StartAsync();
+    var (link, code) = await world.OfferAsync("alice");
+    Assert.Equal(1, await world.Wallet.CollectAsync(link!, code, count: 1));
+    using var browser = world.Browser("https://shop.example");
+
+    // The visitor presses the button, which opens their wallet.
+    using var start = await browser.PostAsync("/age-check", null);
+    var next = await world.Wallet.PresentAsync(start.Headers.Location!.OriginalString, ask =&gt;
+    {
+        Assert.Equal("shop.example", ask.Host);
+        Assert.Equal("age_over_18", ask.Facts.Single().Claim.Element);
+        return true; // The visitor agrees.
+    });
+
+    // A real browser does this step by itself.
+    using var finish = await browser.PostAsync("/age-check/finish", World.Code(next));
+    Assert.Equal("/wine", finish.Headers.Location?.OriginalString);
+    Assert.Contains("Welcome", await browser.GetStringAsync("/wine"));
+}</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="copy">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Set up</div>
+<h2>Copy the sample tests <a class="anchor" href="#copy" aria-label="Link to this section">#</a></h2>
+<p><a href="https://github.com/magna-nz/zeroproofly/tree/main/samples/Website.Tests"><code>samples/Website.Tests</code></a> runs the sample bank and the sample shop in real web servers, on your computer.</p>
+<p><code>World.cs</code> does the set-up: a throwaway HTTPS certificate, a pretend browser, and a wallet that can reach both apps by name. Copy it, and put your own app in place of ours.</p>
+<h3>Worth testing in your app</h3>
+<ul>
+<li>Someone who can prove the fact gets in.</li>
+<li>Someone who says no in their wallet does not.</li>
+<li>Someone your issuer cannot say yes to gets no offer.</li>
+<li>A proof for one page does not open another page.</li>
+<li>Your rate limits work. See <a href="going-live.html#limits">Going live</a>.</li>
+</ul>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Run them</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet test samples/Website.Tests</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Someone says no</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Website.Tests/WineShopTests.cs">public async Task Someone_who_says_no_stays_out()
+{
+    await using var world = await World.StartAsync();
+    var (link, code) = await world.OfferAsync("alice");
+    await world.Wallet.CollectAsync(link!, code, count: 1);
+    using var browser = world.Browser("https://shop.example");
+
+    using var start = await browser.PostAsync("/age-check", null);
+    var next = await world.Wallet.PresentAsync(start.Headers.Location!.OriginalString, _ =&gt; false);
+    using var finish = await browser.PostAsync("/age-check/finish", World.Code(next));
+
+    Assert.Equal("/sorry", finish.Headers.Location?.OriginalString);
+    using var wine = await browser.GetAsync("/wine");
+    Assert.Equal(HttpStatusCode.Redirect, wine.StatusCode);
+}</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="real">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Beyond pretend</div>
+<h2>With real proofs <a class="anchor" href="#real" aria-label="Link to this section">#</a></h2>
+<p>Pretend proofs test your app. They say nothing about whether your <a href="checking.html">proof checker</a> works, or whether a real wallet understands your site.</p>
+<p>Our <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">interop test</a> does that for these libraries. The published Multipaz wallet library, on desktop Java, collects from our issuers and proves to our sites, with real Longfellow proofs. You can copy how it does this. It needs Docker, Gradle and Java 21.</p>
+<p>Nobody has tried it with a phone yet.</p>
+</div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="install.html"><span>Previous</span>Your first proof</a><a class="next" href="going-live.html"><span>Next</span>Going live</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

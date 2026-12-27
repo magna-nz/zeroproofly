@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Status · ZeroProofly</title>
+<meta name="description" content="What works today, and what is still missing.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#status">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html" aria-current="page">Status</a><ul class="sub-nav"><li><a href="#status">Status</a></li><li><a href="#bareproof">Bareproof</a></li></ul></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="status">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Reference</div>
+<h1>Status <a class="anchor" href="#status" aria-label="Link to this section">#</a></h1>
+<p class="lede">ZeroProofly is a preview. The parts work together in our tests, but nobody outside the project has reviewed it.</p>
+<h3>Works</h3>
+<ul>
+<li>An issuer for ages, or for facts of your own, with refills</li>
+<li>A site that asks for one fact or two, on the same device or with a QR code</li>
+<li>Real proofs, from the Multipaz wallet library to our sites</li>
+<li>Shared storage with Redis or Valkey</li>
+<li>Signed trust lists</li>
+<li>Tests without a phone, with a pretend wallet</li>
+</ul>
+<h3>Missing</h3>
+<ul>
+<li>Packages on NuGet. The first version will be <code>0.1.0-preview.1</code></li>
+<li>A ready-made package that <a href="checking.html">checks the proofs</a></li>
+<li>A test on a real phone, and a <a href="standards.html#wallets">wallet app</a> that people can use</li>
+<li>An outside security review</li>
+</ul>
+<h3>Not planned for now</h3>
+<ul>
+<li>The browser's Digital Credentials API</li>
+<li>Checking which wallet app collects a credential</li>
+<li>Protection from quantum computers. The proofs work only with P-256</li>
+</ul>
+<p>Anything may still change between versions, names and settings included.</p>
+</div>
+<div class="rail"><p class="rail-note"><a href="https://github.com/magna-nz/zeroproofly/blob/main/STATUS.md">STATUS.md</a> has the details, and changes with the code. If the two disagree, believe that one.</p></div>
+</div>
+</section>
+<section class="section" id="bareproof">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">History</div>
+<h2>Where it came from <a class="anchor" href="#bareproof" aria-label="Link to this section">#</a></h2>
+<p>The code began as a copy of <a href="https://github.com/magna-nz/bareproof">Bareproof</a>, by the same author. The two make different trades:</p>
+<div class="table-wrap"><table><thead><tr><th></th><th>ZeroProofly</th><th>Bareproof</th></tr></thead><tbody>
+<tr><td><strong>What a site sees</strong></td><td>A proof. The credential stays hidden</td><td>The whole credential, which is used once</td></tr>
+<tr><td><strong>Signatures</strong></td><td>ES256, which a large quantum computer could break</td><td>ML-DSA-65, designed to resist quantum computers</td></tr>
+<tr><td><strong>Size of an answer</strong></td><td>About 630 KB for each fact</td><td>Much smaller</td></tr>
+<tr><td><strong>Checking</strong></td><td>Needs a library for Linux x64</td><td>Built in</td></tr>
+</tbody></table></div>
+</div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="standards.html"><span>Previous</span>Standards</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

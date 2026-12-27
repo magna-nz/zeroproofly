@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Facts of your own · ZeroProofly</title>
+<meta name="description" content="Define a fact of your own, with a rule over what you know about your users.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#define">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><a href="facts.html" aria-current="page">Facts of your own</a><ul class="sub-nav"><li><a href="#define">Define a fact</a></li><li><a href="#second-issuer">A second issuer</a></li><li><a href="#rules">Rules</a></li><li><a href="#unknown">Only a clear yes</a></li><li><a href="#json">Rules as JSON</a></li></ul></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="define">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Your own facts</div>
+<h1>Facts of your own <a class="anchor" href="#define" aria-label="Link to this section">#</a></h1>
+<p class="lede">A fact does not have to be an age. It can be any yes/no question that you can answer from your own records.</p>
+<p>A fact has a name, a version, a document type and a rule.</p>
+<ul>
+<li><strong>The name and version</strong> make the element, here <code>member_v1</code>. It can have 30 characters at most. When you change a rule, use a new version. Otherwise sites would trust a yes that now means something else.</li>
+<li><strong>The document type</strong> is a name that is yours, such as <code>example.club.facts.1</code>. Names under <code>eu.europa.ec.av</code> are only for ages.</li>
+<li><strong>The rule</strong> reads values that you set for each user.</li>
+</ul>
+<p>Keep facts broad. "Lives in Auckland" fits many people. A fact that is true of only a few people nearly names them, whatever the proof hides.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">A club member</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Club.cs">public static readonly Fact Member = Fact.Define(
+    id: "member",
+    version: 1,
+    docType: "example.club.facts.1",
+    name: "Club member",
+    Rule.All(
+        Rule.IsTrue("has_paid"),
+        Rule.StillValid("membership_ends")));</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">What you know about them</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Club.cs">return Task.FromResult&lt;UserAttributes?&gt;(new UserAttributes()
+    .Set("has_paid", userId == "alice")
+    .Set("membership_ends", DateOnly.FromDateTime(DateTime.UtcNow).AddYears(1)));</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="second-issuer">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">One type each</div>
+<h2>Why it needs a second issuer <a class="anchor" href="#second-issuer" aria-label="Link to this section">#</a></h2>
+<p><strong>One issuer can state facts of one document type only.</strong> "Over 18" has the type <code>eu.europa.ec.av.1</code>. Your own fact has another. So if you want both, you need two issuers: two apps, each with its own address, key and store.</p>
+<p>This is a limit of the proofs. A proof shows that a certain key signed the fact. The document type is only what the wallet says it is. If one key signed two types, a dishonest wallet could pass one fact off as the other.</p>
+<p>The library enforces it. An issuer with two types does not start. An issuer remembers in its store which type each key has signed, and refuses another. A site refuses an issuer that it trusts for two types.</p>
+<p>A site can ask for facts from both issuers in one go. See <a href="site.html#several">Several facts</a>.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">The club has an app of its own</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Club.cs">builder.Services.AddZeroProoflyIssuer&lt;ClubRecords&gt;("https://club.example", issuer =&gt;
+{
+    issuer.Facts.Add(Member);
+    if (builder.Environment.IsDevelopment())
+    {
+        issuer.UseDevelopmentDefaults();
+    }
+});</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Two keys, one for each type</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Keys.cs">// For an issuer: its name, and the document type of its facts.
+Console.WriteLine(await NewKey.ForIssuerAsync("Example Bank", "eu.europa.ec.av.1"));
+Console.WriteLine(await NewKey.ForIssuerAsync("Example Club", "example.club.facts.1"));</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">A site that trusts both</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">site.Trust("ExampleBank", MdocClaim.AgeOver18);
+site.Trust("ExampleClub", Member);</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="rules">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Rules</div>
+<h2>Rules <a class="anchor" href="#rules" aria-label="Link to this section">#</a></h2>
+<p>Rules combine simple questions. The names are yours, and must match what your <a href="issuer.html#users">user records</a> set.</p>
+<div class="table-wrap"><table><thead><tr><th>Rule</th><th>True when</th></tr></thead><tbody>
+<tr><td><code>AgeAtLeast</code>, <code>AgeUnder</code></td><td>The date of birth gives that age</td></tr>
+<tr><td><code>IsTrue</code></td><td>The value is true</td></tr>
+<tr><td><code>Equal</code>, <code>OneOf</code></td><td>The text is exactly the same, capitals included</td></tr>
+<tr><td><code>AtLeast</code>, <code>AtMost</code></td><td>The whole number is in range</td></tr>
+<tr><td><code>OnOrAfter</code>, <code>OnOrBefore</code></td><td>The date is in range</td></tr>
+<tr><td><code>StillValid</code></td><td>The last valid day has not ended when the credential expires</td></tr>
+<tr><td><code>All</code>, <code>Any</code>, <code>Not</code></td><td>Combines others: up to 8 levels and 64 rules</td></tr>
+</tbody></table></div>
+<h3>Anything else</h3>
+<p>For a question that these cannot ask, work it out in your own code and set the answer as a value. The last example does this.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">A teenager</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="tests/ZeroProofly.Core.Tests/Rules/DocsRuleTests.cs">var teenager = Rule.All(
+    Rule.AgeAtLeast("birth_date", 13),
+    Rule.AgeUnder("birth_date", 20));</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">May drive</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="tests/ZeroProofly.Core.Tests/Rules/DocsRuleTests.cs">var canDrive = Rule.All(
+    Rule.OneOf("licence_class", "car", "truck"),
+    Rule.StillValid("licence_ends"),
+    Rule.Not(Rule.IsTrue("is_suspended")));</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">A discount</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="tests/ZeroProofly.Core.Tests/Rules/DocsRuleTests.cs">var getsDiscount = Rule.Any(
+    Rule.AgeAtLeast("birth_date", 65),
+    Rule.All(
+        Rule.IsTrue("is_student"),
+        Rule.StillValid("course_ends")));</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">A gold member</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="tests/ZeroProofly.Core.Tests/Rules/DocsRuleTests.cs">var goldMember = Rule.All(
+    Rule.AtLeast("points", 5_000),
+    Rule.OnOrBefore("joined", new DateOnly(2024, 12, 31)),
+    Rule.Not(Rule.Equal("status", "closed")));</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Values that you work out</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="tests/ZeroProofly.Core.Tests/Rules/DocsRuleTests.cs">var attributes = new UserAttributes()
+    .Set("owes_nothing", balance &lt;= 0)
+    .Set("late_days", lateDays)
+    .Set("has_home_in_auckland", homes.Contains("Auckland"));
+
+var goodTenant = Rule.All(
+    Rule.IsTrue("owes_nothing"),
+    Rule.AtMost("late_days", 5),
+    Rule.IsTrue("has_home_in_auckland"));</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="unknown">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Rules</div>
+<h2>Only a clear yes counts <a class="anchor" href="#unknown" aria-label="Link to this section">#</a></h2>
+<p>A rule gives <code>True</code>, <code>False</code> or <code>Unknown</code>. Only <code>True</code> gives a credential.</p>
+<ul>
+<li><strong>A missing value is unknown.</strong> <code>Not</code> of unknown is still unknown. If nobody recorded whether a driver is suspended, "not suspended" is not a yes.</li>
+<li><strong>The answer must hold for as long as the credential lasts</strong>, not only today. Someone who turns 20 next week gets no "teenager" credential now.</li>
+<li><strong>Doubt counts against the user.</strong> A birthday counts once it has begun everywhere on Earth.</li>
+<li><strong>Dates that mean "none" are unknown</strong>, such as 1900-01-01, which some software stores when a date is missing.</li>
+</ul>
+<p>Test your rules like any other code.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Try a rule</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="tests/ZeroProofly.Core.Tests/Rules/DocsRuleTests.cs">var user = new UserAttributes()
+    .Set("birth_date", new DateOnly(1990, 4, 12));
+var now = DateTimeOffset.UtcNow;
+
+// Over the three weeks that a credential may last.
+var answer = Rule.AgeAtLeast("birth_date", 18)
+    .Evaluate(user, now, now.AddDays(21));</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="json">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Rules</div>
+<h2>Rules as JSON <a class="anchor" href="#json" aria-label="Link to this section">#</a></h2>
+<p>A rule can be read from JSON and written to it. Each issuer publishes the rules of its facts, so that anyone can see what a yes means. The exact names are in <a href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md#8-rules-defining-your-own-facts">the specification</a>.</p>
+<p>The published rule shows your thresholds and lists, so put nothing secret in it.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Read a rule</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="tests/ZeroProofly.Core.Tests/Rules/DocsRuleTests.cs">const string text = """
+    { "rule": "all", "rules": [
+      { "rule": "age_at_least", "attribute": "birth_date", "years": 18 },
+      { "rule": "one_of", "attribute": "city", "values": ["Auckland", "Wellington"] } ] }
+    """;
+
+using var json = JsonDocument.Parse(text);
+var rule = Rule.FromJson(json.RootElement);</code></pre></div></div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="checking.html"><span>Previous</span>Checking the proofs</a><a class="next" href="trust.html"><span>Next</span>Trust lists</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

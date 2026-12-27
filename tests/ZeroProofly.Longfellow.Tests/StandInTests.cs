@@ -112,11 +112,12 @@ public class StandInTests
     {
         var clock = new Clock();
         var start = Task.Factory.StartNew(() => Create(clock: clock, never: new TaskCompletionSource<bool>().Task), TaskCreationOptions.LongRunning);
-        while (!start.IsCompleted)
+        for (var i = 0; i < 10_000 && !start.IsCompleted; i++)
         {
             clock.Pass(TimeSpan.FromSeconds(1)); // It may not have begun to wait yet.
             await Task.Delay(1, TestContext.Current.CancellationToken);
         }
+        Assert.True(start.IsCompleted, "It waits for ever.");
         Assert.Contains("in a minute", (await Assert.ThrowsAsync<InvalidOperationException>(() => start)).Message);
     }
 }

@@ -64,7 +64,15 @@ internal sealed class Site : ITrustSource, IKeyRing
         return new(key, Certificates.CreateIssuerAsync(key, "Test", docType, TestKeys.NotBefore, TestKeys.NotAfter).Result);
     }
 
-    ValueTask<TrustSnapshot> ITrustSource.GetAsync(CancellationToken ct) => TrustFailure is null ? ValueTask.FromResult(Trust) : throw TrustFailure;
+    /// <summary>Every read of the trust source, the failed ones too.</summary>
+    public int TrustReads => _trustReads;
+    private int _trustReads;
+
+    ValueTask<TrustSnapshot> ITrustSource.GetAsync(CancellationToken ct)
+    {
+        Interlocked.Increment(ref _trustReads);
+        return TrustFailure is null ? ValueTask.FromResult(Trust) : throw TrustFailure;
+    }
     ValueTask<KeySet> IKeyRing.GetAsync(CancellationToken ct) => ValueTask.FromResult(Keys);
 
     /// <summary>Starts a request, and reads it as a wallet would.</summary>

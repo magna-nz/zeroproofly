@@ -154,7 +154,8 @@ public sealed class OpenIdVerifier
     public async Task<ProofRequest> CreateEuAgeRequestAsync(string sessionId, ProofPolicy policy, ProofFlow flow, CancellationToken ct = default)
     {
         RequireLinkArguments(sessionId, policy, flow);
-        if (policy.Groups is not [[var claim]] || !FromAuthorities(await TryGetTrustAsync(ct).ConfigureAwait(false), [claim]))
+        // Decided before the trust source is read, so that other policies never depend on it.
+        if (CanUseEuLink(policy) is not { } claim || !FromAuthorities(await TryGetTrustAsync(ct).ConfigureAwait(false), [claim]))
             throw new InvalidOperationException("The EU's way of asking is only for one age_over_NN fact that an issuer with an authority, such as one of the EU's, is trusted for.");
         return await CreateEuAgeLinkAsync(sessionId, policy, flow, claim, ct).ConfigureAwait(false);
     }
@@ -166,10 +167,14 @@ public sealed class OpenIdVerifier
     internal async Task<ProofRequest> CreateLinkRequestAsync(string sessionId, ProofPolicy policy, ProofFlow flow, CancellationToken ct = default)
     {
         RequireLinkArguments(sessionId, policy, flow);
-        return PrefersEuAge(await TryGetTrustAsync(ct).ConfigureAwait(false), policy) && policy.Groups is [[var claim]]
+        // Only a policy that could use the EU's link reads the trust source here.
+        return CanUseEuLink(policy) is { } claim && PrefersEuAge(await TryGetTrustAsync(ct).ConfigureAwait(false), policy)
             ? await CreateEuAgeLinkAsync(sessionId, policy, flow, claim, ct).ConfigureAwait(false)
             : await CreateRequestAsync(sessionId, policy, flow, ct).ConfigureAwait(false);
     }
+
+    /// <summary>The policy's one fact, if it is one <c>age_over_NN</c> fact, the only kind that the EU's link asks for. Null otherwise.</summary>
+    private static MdocClaim? CanUseEuLink(ProofPolicy policy) => policy.Groups is [[var claim]] && AuthorityTrust.IsEuAge(claim) ? claim : null;
 
     private static void RequireLinkArguments(string sessionId, ProofPolicy policy, ProofFlow flow)
     {
@@ -204,15 +209,22 @@ public sealed class OpenIdVerifier
     /// Whether a link for this policy should use the EU's profile: it is one <c>age_over_NN</c> fact that an issuer with an authority is trusted for, and
     /// none of our own issuers is. False if the trust source fails.
     /// </summary>
-    internal async Task<bool> PrefersEuAgeAsync(ProofPolicy policy, CancellationToken ct) => PrefersEuAge(await TryGetTrustAsync(ct).ConfigureAwait(false), policy);
+    internal async Task<bool> PrefersEuAgeAsync(ProofPolicy policy, CancellationToken ct) =>
+        CanUseEuLink(policy) is not null && PrefersEuAge(await TryGetTrustAsync(ct).ConfigureAwait(false), policy);
 
     /// <param name="trusted">Null if the trust source failed.</param>
+    /// <remarks>
+    /// False for a snapshot with a part missing or broken, such as no list of our own issuers or an entry of it that cannot be read, because then nobody can say
+    /// that none of our own issuers could answer. Our signed link is used, which a proof answers.
+    /// </remarks>
     private static bool PrefersEuAge(TrustSnapshot? trusted, ProofPolicy policy)
     {
-        if (policy.Groups is not [[var claim]] || !FromAuthorities(trusted, [claim])) return false;
+        if (CanUseEuLink(policy) is not { } claim || !FromAuthorities(trusted, [claim])) return false;
         try
         {
-            return !(trusted!.Issuers ?? []).Any(i => ZeroKnowledgeChecker.IsComplete(i) && ZeroKnowledgeChecker.Allows(i.AllowedClaims, claim));
+            if (trusted!.Issuers is not { } own || !own.All(ZeroKnowledgeChecker.IsComplete)) return false;
+            if (trusted.AuthorityIssuers.Any(i => i is not { IssuerId: not null, AllowedClaims: not null, Anchors: not null } || i.Anchors.Any(a => a is null))) return false;
+            return !own.Any(i => ZeroKnowledgeChecker.Allows(i.AllowedClaims, claim));
         }
         catch (Exception)
         {

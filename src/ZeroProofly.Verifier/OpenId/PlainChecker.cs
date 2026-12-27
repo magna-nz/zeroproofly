@@ -70,32 +70,38 @@ internal static class PlainChecker
         // Only after every check, as for a proof, so that only certificates that really signed a credential are counted. A certificate is counted once,
         // however often it is seen, so a credential that is then refused as used costs nothing.
         await ZeroKnowledgeChecker.CountAsync(checks, issuer, signer, now, ct).ConfigureAwait(false);
-        return (new ProvedFact(asked, issuer.IssuerId), Mark(credential, signer, validity));
+        return (new ProvedFact(asked, issuer.IssuerId), Mark(credential, validity));
     }
 
     /// <summary>
     /// Marks every credential of an answer used, the last step, once every fact of it has passed: a credential is not used up by an answer that was refused.
-    /// The same credential twice in one answer, for two of its elements, is one use.
+    /// The same credential twice in one answer, for two of its elements, is one use. All of them are looked for first, so that an answer with one used
+    /// credential uses up none of its others. Two answers at the same moment for the same credentials can still each use one up, because the store is
+    /// atomic for one key only.
     /// </summary>
-    /// <exception cref="FailedException">Any one was used before, or a mark could not be made. Marks already made then stay, which refuses no more than a
-    /// second use.</exception>
+    /// <exception cref="FailedException">Any one was used before, or a mark could not be made.</exception>
     public static async Task MarkUsedAsync(UsedCredentials? used, IReadOnlyCollection<UsedMark> marks, CancellationToken ct)
     {
         if (marks.Count == 0) return;
         if (used is null) throw new FailedException(ProofFailure.CheckUnavailable);
-        foreach (var mark in marks.DistinctBy(m => m.Credential))
+        // By the bytes that the issuer signed, whichever certificate came with them, and kept for the longest of their times.
+        var distinct = marks.GroupBy(m => m.Credential, StringComparer.Ordinal).Select(g => new UsedMark(g.Key, g.Max(m => m.Until))).ToList();
+        byte[] Key(UsedMark mark, string kind) => StoreKey.Hash("zeroproofly-verifier", used.Scope, kind, mark.Credential);
+        try
         {
-            var key = StoreKey.Hash("zeroproofly-verifier", used.Scope, "used-credential", mark.Credential);
-            bool isNew;
-            try
+            // A mark cannot be read, so a readable copy is kept next to it.
+            foreach (var mark in distinct)
+                if (await used.Store.GetAsync(Key(mark, "used-credential-seen"), ct).ConfigureAwait(false) is not null) throw new FailedException(ProofFailure.AlreadyUsed);
+            foreach (var mark in distinct)
             {
-                isNew = await used.Store.TryMarkUsedAsync(key, mark.Until, ct).ConfigureAwait(false);
+                if (!await used.Store.TryMarkUsedAsync(Key(mark, "used-credential"), mark.Until, ct).ConfigureAwait(false)) throw new FailedException(ProofFailure.AlreadyUsed);
+                var seen = Key(mark, "used-credential-seen");
+                await used.Store.TryAddAsync(seen, seen, [1], mark.Until, ownerLimit: 1, ct).ConfigureAwait(false);
             }
-            catch (Exception) when (!ct.IsCancellationRequested)
-            {
-                throw new FailedException(ProofFailure.CheckUnavailable); // Without the mark, a second use could not be noticed.
-            }
-            if (!isNew) throw new FailedException(ProofFailure.AlreadyUsed);
+        }
+        catch (Exception e) when (e is not FailedException && !ct.IsCancellationRequested)
+        {
+            throw new FailedException(ProofFailure.CheckUnavailable); // Without the mark, a second use could not be noticed.
         }
     }
 
@@ -115,12 +121,13 @@ internal static class PlainChecker
 
     /// <summary>
     /// A second use of the same credential is refused. It is known by the bytes that its issuer signed, which differ for every credential, and are kept only as a
-    /// hash until it ends, or its certificate does if that is sooner.
+    /// hash. The mark lasts well past the last moment that the credential could be accepted, even by a server whose clock is behind, or by a check whose mark
+    /// comes late: its end, plus the clock allowance, plus a day.
     /// </summary>
-    private static UsedMark Mark(IssuerSigned credential, AuthorityCertificate signer, ValidityPeriod validity)
+    private static UsedMark Mark(IssuerSigned credential, ValidityPeriod validity)
     {
-        var end = validity.ValidUntil < signer.NotAfter ? validity.ValidUntil : signer.NotAfter;
-        var until = end > DateTimeOffset.MaxValue - ZeroKnowledgeChecker.ClockAllowance ? DateTimeOffset.MaxValue : end + ZeroKnowledgeChecker.ClockAllowance;
+        var keep = ZeroKnowledgeChecker.ClockAllowance + TimeSpan.FromDays(1);
+        var until = validity.ValidUntil > DateTimeOffset.MaxValue - keep ? DateTimeOffset.MaxValue : validity.ValidUntil + keep;
         return new UsedMark(Convert.ToHexString(SHA256.HashData(credential.SignedPayload)), until);
     }
 }

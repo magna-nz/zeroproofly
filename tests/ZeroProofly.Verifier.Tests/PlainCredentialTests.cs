@@ -53,6 +53,7 @@ public class PlainCredentialTests
         public List<string> Warnings { get; } = [];
         public TrustSnapshot Trust { get; set; }
         public bool WithStore { get; init; } = true;
+        public IZeroKnowledgeProofs Proofs { get; init; } = new PretendProofs();
 
         public Setup(bool storeFails = false, RevocationStatus revocation = RevocationStatus.NotRevoked)
         {
@@ -65,7 +66,7 @@ public class PlainCredentialTests
         }
 
         public Task<ProofResult> CheckAsync(byte[] response, ProofPolicy? policy = null, byte[]? transcript = null, bool allowPlain = true) =>
-            new AnswerChecker(new StaticTrustSource(Trust), Clock, new PretendProofs(), WithStore ? new UsedCredentials(Used, "shop.example") : null)
+            new AnswerChecker(new StaticTrustSource(Trust), Clock, Proofs, WithStore ? new UsedCredentials(Used, "shop.example") : null)
                 .CheckIsoAsync(policy ?? Site.Over18, transcript ?? Transcript, response, relayProtected: true, TestContext.Current.CancellationToken, allowPlain);
     }
 
@@ -237,7 +238,7 @@ public class PlainCredentialTests
         var response = await ValidAsync();
         Accepted(await setup.CheckAsync(response));
         var (key, expiresAt) = Assert.Single(setup.Used.Marks);
-        Assert.Equal((32, Dates.ValidUntil.AddMinutes(5)), (key.Length, expiresAt));
+        Assert.Equal((32, Dates.ValidUntil.AddMinutes(5).AddDays(1)), (key.Length, expiresAt));
         Assert.True(response.AsSpan().IndexOf(key) < 0);
     }
 
@@ -343,6 +344,95 @@ public class PlainCredentialTests
         var fresh = await AuthorityCredentials.CreateDocumentAsync(Eu.CreateCredential(MdocClaim.AgeOver18, a.PublicKey, Dates), a, Transcript);
         var result = await setup.CheckAsync(AuthorityCredentials.WriteResponse([fresh, used]), both);
         Assert.Equal((ProofFailure.AlreadyUsed, 0), (result.Failure, result.Facts.Count));
+        // Looked for before any was marked, so the fresh one is still unused.
+        Accepted(await setup.CheckAsync(AuthorityCredentials.WriteResponse([fresh])));
+    }
+
+    /// <summary>A zero-knowledge proof of our own issuer's, for another fact in the same answer.</summary>
+    private static async Task<byte[]> ProveMemberAsync(DateTimeOffset now, byte[]? transcript = null)
+    {
+        var device = NewDevice();
+        var credential = await IssuerSigned.CreateAsync(Site.Club, Site.Member, device.PublicKey, ValidityPeriod.For(TestKeys.Now, 2));
+        var proof = await DeviceResponse.CreateAsync(credential, device, PretendProofs.Bind(transcript ?? Transcript, PretendProofs.Format(now), Site.Member.DocType));
+        return PretendProofs.WriteDocument(proof, Site.Member, Site.Club.CertificateDer, now, requestId: 1);
+    }
+
+    private static readonly ProofPolicy AgeAndMember = ProofPolicy.AllOf(MdocClaim.AgeOver18, Site.Member);
+
+    private static Setup WithMembers(IZeroKnowledgeProofs? proofs = null)
+    {
+        var setup = proofs is null ? new Setup() : new Setup { Proofs = proofs };
+        setup.Trust = setup.Trust with { Issuers = [Site.Issuer(Site.ClubId, [Site.Club.CertificateDer], Site.Member)] };
+        return setup;
+    }
+
+    [Fact]
+    public async Task Uses_up_no_credential_of_an_answer_whose_proof_fails()
+    {
+        var setup = WithMembers();
+        var device = NewDevice();
+        var plain = await AuthorityCredentials.CreateDocumentAsync(Eu.CreateCredential(MdocClaim.AgeOver18, device.PublicKey, Dates), device, Transcript);
+        var badProof = await ProveMemberAsync(setup.Clock.Now, SessionTranscript.ForIsoBrowserApi("https://evil.example", "info"));
+        Assert.NotEqual(ProofFailure.None, (await setup.CheckAsync(AuthorityCredentials.WriteResponse([plain], [badProof]), AgeAndMember)).Failure);
+        Assert.Empty(setup.Used.Marks);
+        var result = await setup.CheckAsync(AuthorityCredentials.WriteResponse([plain], [await ProveMemberAsync(setup.Clock.Now)]), AgeAndMember);
+        Assert.Equal(ProofFailure.None, result.Failure);
+        Assert.Equal([MdocClaim.AgeOver18, Site.Member], result.Facts.Select(f => f.Claim));
+        Assert.Equal(ProofFailure.AlreadyUsed, (await setup.CheckAsync(AuthorityCredentials.WriteResponse([plain]))).Failure);
+    }
+
+    /// <summary>At the last moment that it is accepted, a credential is still marked, so that a second use at that moment is refused.</summary>
+    [Fact]
+    public async Task Refuses_a_second_use_at_the_last_moment_it_is_accepted()
+    {
+        var setup = new Setup();
+        var device = NewDevice();
+        var credential = Eu.CreateCredential(MdocClaim.AgeOver18, device.PublicKey, new(TestKeys.Now.AddDays(-1), TestKeys.Now.AddDays(-1), TestKeys.Now.AddMinutes(-5)));
+        Accepted(await setup.CheckAsync(await ShowAsync(credential, device)));
+        Assert.Equal(ProofFailure.AlreadyUsed, (await setup.CheckAsync(await ShowAsync(credential, device))).Failure);
+    }
+
+    /// <summary>Takes a while, as a real proof can, so that the credential beside it is marked later than it was checked.</summary>
+    private sealed class SlowProofs(TimeSpan delay) : IZeroKnowledgeProofs
+    {
+        private readonly PretendProofs _inner = new();
+        public TestClock? Clock { get; set; }
+        public IReadOnlyList<string> SystemIds => _inner.SystemIds;
+
+        public Task<bool> VerifyAsync(ZeroKnowledgeProof proof, CancellationToken ct = default)
+        {
+            Clock!.Now += delay;
+            return _inner.VerifyAsync(proof, ct);
+        }
+    }
+
+    [Fact]
+    public async Task A_late_mark_still_outlasts_every_time_the_credential_is_accepted()
+    {
+        var slow = new SlowProofs(TimeSpan.FromSeconds(9)); // Within the time that a proof is given.
+        var setup = WithMembers(slow);
+        slow.Clock = setup.Clock;
+        var device = NewDevice();
+        // Accepted for 5 more seconds, and checked in time, but marked after that.
+        var validUntil = TestKeys.Now.AddMinutes(-5).AddSeconds(5);
+        var credential = Eu.CreateCredential(MdocClaim.AgeOver18, device.PublicKey, new(TestKeys.Now.AddDays(-1), TestKeys.Now.AddDays(-1), validUntil));
+        var plain = await AuthorityCredentials.CreateDocumentAsync(credential, device, Transcript);
+        var start = setup.Clock.Now;
+        Assert.Equal(ProofFailure.None, (await setup.CheckAsync(AuthorityCredentials.WriteResponse([plain], [await ProveMemberAsync(start)]), AgeAndMember)).Failure);
+        Assert.Equal(start.AddSeconds(9), setup.Clock.Now); // (control) Marked late.
+        Assert.Equal(validUntil.AddMinutes(5).AddDays(1), Assert.Single(setup.Used.Marks).ExpiresAt);
+        setup.Clock.Now = start; // Another server, whose clock is behind.
+        Assert.Equal(ProofFailure.AlreadyUsed, (await setup.CheckAsync(AuthorityCredentials.WriteResponse([plain]))).Failure);
+    }
+
+    /// <summary>One credential, known by the bytes that its issuer signed, is marked once, for the longest of its times.</summary>
+    [Fact]
+    public async Task Marks_one_credential_once_for_the_longest_time()
+    {
+        var setup = new Setup();
+        var used = new UsedCredentials(setup.Used, "shop.example");
+        await PlainChecker.MarkUsedAsync(used, [new UsedMark("AB", TestKeys.Now.AddDays(1)), new UsedMark("AB", TestKeys.Now.AddDays(3)), new UsedMark("CD", TestKeys.Now.AddDays(2))], default);
+        Assert.Equal([TestKeys.Now.AddDays(3), TestKeys.Now.AddDays(2)], setup.Used.Marks.Select(m => m.ExpiresAt));
     }
 
     /// <summary>One credential shown for two of its elements, in one answer, is one use.</summary>

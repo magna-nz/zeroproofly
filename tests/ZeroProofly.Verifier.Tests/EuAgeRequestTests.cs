@@ -230,4 +230,33 @@ public class EuAgeRequestTests
         Assert.False(await EuSite(ownAgeIssuer: false).Verifier.PrefersEuAgeAsync(ProofPolicy.Require(Site.Member), default));
         Assert.False(await new Site().Verifier.PrefersEuAgeAsync(Site.Over18, default));
     }
+
+    /// <summary>Then nobody can say that none of our own issuers could answer, so our signed link is used, which a proof answers.</summary>
+    [Fact]
+    public async Task A_link_uses_our_signed_link_where_the_trust_is_incomplete()
+    {
+        var site = EuSite(ownAgeIssuer: false);
+        Assert.StartsWith("av://", (await site.Verifier.CreateLinkRequestAsync(Site.Session, Site.Over18, ProofFlow.SameDevice)).Link); // (control)
+        var whole = site.Trust;
+        site.Trust = whole with { Issuers = null! };
+        Assert.StartsWith("openid4vp://", (await site.Verifier.CreateLinkRequestAsync(Site.Session, Site.Over18, ProofFlow.SameDevice)).Link);
+        site.Trust = whole with { Issuers = [.. whole.Issuers, new Core.TrustedIssuer(null!, new HashSet<MdocClaim> { MdocClaim.AgeOver18 })] };
+        Assert.StartsWith("openid4vp://", (await site.Verifier.CreateLinkRequestAsync(Site.Session, Site.Over18, ProofFlow.SameDevice)).Link);
+        site.Trust = whole with { AuthorityIssuers = [.. whole.AuthorityIssuers, null!] };
+        Assert.StartsWith("openid4vp://", (await site.Verifier.CreateLinkRequestAsync(Site.Session, Site.Over18, ProofFlow.SameDevice)).Link);
+    }
+
+    /// <summary>Only one <c>age_over_NN</c> fact can use the EU's link, so other policies never wait for or depend on the trust source to get a link.</summary>
+    [Fact]
+    public async Task Other_policies_never_read_the_trust_source_for_a_link()
+    {
+        var site = EuSite(ownAgeIssuer: false);
+        site.TrustFailure = new TrustUnavailableException("down");
+        foreach (var policy in new[] { ProofPolicy.Require(Site.Member), ProofPolicy.AllOf(MdocClaim.AgeOver18, Site.Member), ProofPolicy.AnyOf(ProofPolicy.Require(MdocClaim.AgeOver18), ProofPolicy.Require(Site.Member)) })
+        {
+            Assert.StartsWith("openid4vp://", (await site.Verifier.CreateLinkRequestAsync(Site.Session, policy, ProofFlow.SameDevice)).Link);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => site.Verifier.CreateEuAgeRequestAsync(Site.Session, policy, ProofFlow.SameDevice));
+        }
+        Assert.Equal(0, site.TrustReads);
+    }
 }

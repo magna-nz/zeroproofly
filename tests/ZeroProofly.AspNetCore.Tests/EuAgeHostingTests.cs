@@ -30,10 +30,14 @@ public class EuAgeHostingTests
         public WebApplication? App { get; set; }
         /// <summary>How many more reads succeed, and then each fails. Null for all of them.</summary>
         public int? ReadsLeft { get; set; }
+        /// <summary>Every call, the failed ones too.</summary>
+        public int Reads => _reads;
+        private int _reads;
         private readonly AuthorityChecks _checks = new() { Store = new InMemoryTransactionStore(), Warn = _ => { } };
 
         public async ValueTask<TrustSnapshot> GetAsync(CancellationToken ct = default)
         {
+            Interlocked.Increment(ref _reads);
             if (ReadsLeft is { } left)
             {
                 if (left <= 0) throw new TrustUnavailableException("down");
@@ -98,15 +102,17 @@ public class EuAgeHostingTests
         await using var app = await StartAsync(eu, trust: trust);
         using var browser = app.Browser();
         trust.ReadsLeft = 1;
+        var before = trust.Reads;
         using var start = await browser.PostAsync("/age-check", null);
         Assert.Equal(HttpStatusCode.SeeOther, start.StatusCode);
         Assert.StartsWith("av://?", start.Headers.Location!.OriginalString);
-        Assert.Equal(0, trust.ReadsLeft);
+        Assert.Equal(before + 1, trust.Reads);
 
-        // If it fails, our signed link, which needs no trust to make.
+        // If it fails, our signed link, which needs no trust to make. The failed read is the only one.
         using var signed = await browser.PostAsync("/age-check", null);
         Assert.Equal(HttpStatusCode.SeeOther, signed.StatusCode);
         Assert.StartsWith("openid4vp://?", signed.Headers.Location!.OriginalString);
+        Assert.Equal(before + 2, trust.Reads);
     }
 
     [Fact]

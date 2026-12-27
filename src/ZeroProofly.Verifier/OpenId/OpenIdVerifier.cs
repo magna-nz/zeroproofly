@@ -118,7 +118,7 @@ public sealed class OpenIdVerifier
             var privateKey = P256.GeneratePrivateKey();
             var info = IsoEncryption.CreateInfo(RandomNumberGenerator.GetBytes(SecretSize), P256.GetPublicKey(privateKey));
             // The EU's profile says that a site must also take the credential itself from a phone that cannot make a proof. Only its issuers may send one.
-            var allowsPlain = await FromAuthoritiesAsync(claims, ct).ConfigureAwait(false);
+            var allowsPlain = FromAuthorities(await TryGetTrustAsync(ct).ConfigureAwait(false), claims);
             Offer(IsoEncryption.Protocol, new JsonObject { ["deviceRequest"] = Base64Url.Encode(IsoRequest.Create(claims, _proofs.SystemIds, zkRequired: !allowsPlain)), ["encryptionInfo"] = info },
                 new SavedProtocol(null, privateKey, SessionTranscript.ForIsoBrowserApi(origin, info), allowsPlain));
         }
@@ -153,12 +153,34 @@ public sealed class OpenIdVerifier
     /// <exception cref="InvalidOperationException">The policy is not one <c>age_over_NN</c> fact that an issuer with an authority, such as one of the EU's, is trusted for.</exception>
     public async Task<ProofRequest> CreateEuAgeRequestAsync(string sessionId, ProofPolicy policy, ProofFlow flow, CancellationToken ct = default)
     {
+        RequireLinkArguments(sessionId, policy, flow);
+        if (policy.Groups is not [[var claim]] || !FromAuthorities(await TryGetTrustAsync(ct).ConfigureAwait(false), [claim]))
+            throw new InvalidOperationException("The EU's way of asking is only for one age_over_NN fact that an issuer with an authority, such as one of the EU's, is trusted for.");
+        return await CreateEuAgeLinkAsync(sessionId, policy, flow, claim, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The EU's link for a policy that only issuers with an authority can meet, and <see cref="CreateRequestAsync"/>'s otherwise, or if the trust source fails.
+    /// The trust source is read once, so that it cannot say one thing and then another.
+    /// </summary>
+    internal async Task<ProofRequest> CreateLinkRequestAsync(string sessionId, ProofPolicy policy, ProofFlow flow, CancellationToken ct = default)
+    {
+        RequireLinkArguments(sessionId, policy, flow);
+        return PrefersEuAge(await TryGetTrustAsync(ct).ConfigureAwait(false), policy) && policy.Groups is [[var claim]]
+            ? await CreateEuAgeLinkAsync(sessionId, policy, flow, claim, ct).ConfigureAwait(false)
+            : await CreateRequestAsync(sessionId, policy, flow, ct).ConfigureAwait(false);
+    }
+
+    private static void RequireLinkArguments(string sessionId, ProofPolicy policy, ProofFlow flow)
+    {
         RequireSessionId(sessionId);
         ArgumentNullException.ThrowIfNull(policy);
         if (!Enum.IsDefined(flow)) throw new ArgumentOutOfRangeException(nameof(flow));
-        if (policy.Groups is not [[var claim]] || !await FromAuthoritiesAsync([claim], ct).ConfigureAwait(false))
-            throw new InvalidOperationException("The EU's way of asking is only for one age_over_NN fact that an issuer with an authority, such as one of the EU's, is trusted for.");
+    }
 
+    /// <param name="claim">The policy's one fact, already found to be from issuers with an authority.</param>
+    private async Task<ProofRequest> CreateEuAgeLinkAsync(string sessionId, ProofPolicy policy, ProofFlow flow, MdocClaim claim, CancellationToken ct)
+    {
         var (_, expiresAt) = NewLifetime();
         var (id, answerId, state, nonce) = (NewSecret(), NewSecret(), NewSecret(), NewSecret());
         var responseUri = $"{_options.ResponseUriBase}/{answerId}";
@@ -182,32 +204,47 @@ public sealed class OpenIdVerifier
     /// Whether a link for this policy should use the EU's profile: it is one <c>age_over_NN</c> fact that an issuer with an authority is trusted for, and
     /// none of our own issuers is. False if the trust source fails.
     /// </summary>
-    internal async Task<bool> PrefersEuAgeAsync(ProofPolicy policy, CancellationToken ct)
+    internal async Task<bool> PrefersEuAgeAsync(ProofPolicy policy, CancellationToken ct) => PrefersEuAge(await TryGetTrustAsync(ct).ConfigureAwait(false), policy);
+
+    /// <param name="trusted">Null if the trust source failed.</param>
+    private static bool PrefersEuAge(TrustSnapshot? trusted, ProofPolicy policy)
     {
-        if (policy.Groups is not [[var claim]] || !await FromAuthoritiesAsync([claim], ct).ConfigureAwait(false)) return false;
+        if (policy.Groups is not [[var claim]] || !FromAuthorities(trusted, [claim])) return false;
         try
         {
-            var trusted = await _trust.GetAsync(ct).ConfigureAwait(false);
-            return !(trusted.Issuers ?? []).Any(i => ZeroKnowledgeChecker.IsComplete(i) && ZeroKnowledgeChecker.Allows(i.AllowedClaims, claim));
+            return !(trusted!.Issuers ?? []).Any(i => ZeroKnowledgeChecker.IsComplete(i) && ZeroKnowledgeChecker.Allows(i.AllowedClaims, claim));
         }
-        catch (Exception) when (!ct.IsCancellationRequested)
+        catch (Exception)
+        {
+            return false; // An app's own trust source may give anything.
+        }
+    }
+
+    /// <summary>Whether issuers with an authority are trusted for each of these facts, which must all be <c>age_over_NN</c>. False if the trust source failed, so that a proof is required.</summary>
+    /// <param name="trusted">Null if the trust source failed.</param>
+    private static bool FromAuthorities(TrustSnapshot? trusted, IReadOnlyList<MdocClaim> claims)
+    {
+        try
+        {
+            if (trusted is not { AuthorityIssuers: { Count: > 0 } issuers, AuthorityChecks: not null }) return false;
+            return claims.All(c => AuthorityTrust.IsEuAge(c) && issuers.Any(i => i is { IssuerId: not null, AllowedClaims: not null, Anchors: not null } && ZeroKnowledgeChecker.Allows(i.AllowedClaims, c)));
+        }
+        catch (Exception)
         {
             return false;
         }
     }
 
-    /// <summary>Whether issuers with an authority are trusted for each of these facts, which must all be <c>age_over_NN</c>. False if the trust source fails, so that a proof is required.</summary>
-    private async Task<bool> FromAuthoritiesAsync(IReadOnlyList<MdocClaim> claims, CancellationToken ct)
+    /// <summary>One read of the trust source, to decide a request from. Null if it fails.</summary>
+    private async Task<TrustSnapshot?> TryGetTrustAsync(CancellationToken ct)
     {
         try
         {
-            var trusted = await _trust.GetAsync(ct).ConfigureAwait(false);
-            if (trusted is not { AuthorityIssuers: { Count: > 0 } issuers, AuthorityChecks: not null }) return false;
-            return claims.All(c => AuthorityTrust.IsEuAge(c) && issuers.Any(i => i is { IssuerId: not null, AllowedClaims: not null, Anchors: not null } && ZeroKnowledgeChecker.Allows(i.AllowedClaims, c)));
+            return await _trust.GetAsync(ct).ConfigureAwait(false);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
-            return false;
+            return null;
         }
     }
 

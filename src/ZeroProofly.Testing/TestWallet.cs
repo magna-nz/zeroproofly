@@ -168,17 +168,18 @@ public sealed class TestWallet
         if (name == IsoEncryption.Protocol)
         {
             var request = BrowserRequests.ReadIso(data, origin);
-            // A request that would take a credential itself is answered only with one from an issuer with an authority, which cannot make pretend proofs.
-            // ZeroProofly's own issuers' credentials are never shown, so for them such a request is refused, and they always prove.
-            bool CanAnswer(WalletCredential c) => c.FromAuthority ? !request.ZkRequired : request.ZkRequired && CanProve(c);
+            // A proof whenever it can make one. Only when it cannot, and the request allows it (zkRequired false), is a credential shown itself, and only one
+            // from an issuer with an authority, which cannot make pretend proofs. ZeroProofly's own issuers' credentials are never shown.
+            bool Proves(WalletCredential c) => CanProve(c) && request.AcceptsPretendProofs;
+            bool CanAnswer(WalletCredential c) => Proves(c) || (c.FromAuthority && !request.ZkRequired);
             lock (_lock)
                 Json.Require(request.ZkRequired || request.Facts.All(f => Usable(f.Claim).Any(CanAnswer)),
-                    "zkRequired must be true. This wallet never shows a credential itself, except one from an issuer with an authority.");
-            if (Agree([request.Facts], page.Host, DateTimeOffset.MaxValue, consent, CanAnswer) is not { } agreed) return null;
+                    "zkRequired is false, and this wallet cannot make a proof for every fact. It never shows a credential itself, except one from an issuer with an authority.");
+            if (Agree([request.Facts], page.Host, DateTimeOffset.MaxValue, consent, CanAnswer, Proves) is not { } agreed) return null;
             var (proofs, plain) = (new List<byte[]>(), new List<byte[]>());
             foreach (var (credential, i) in agreed.Chosen.Select((c, i) => (c, i)))
             {
-                if (!credential.FromAuthority)
+                if (Proves(credential))
                     proofs.Add(await PretendProofs.CreateDocumentAsync(credential, request.Transcript, _clock.GetUtcNow(), requestId: i, ct).ConfigureAwait(false));
                 else
                     plain.Add(await AuthorityCredentials.CreateDocumentAsync(credential.IssuerSigned, credential.Key, request.Transcript, ct: ct).ConfigureAwait(false));
@@ -219,13 +220,15 @@ public sealed class TestWallet
 
     /// <summary>Chooses credentials for the first group it can, asks the user, and forgets them. Null if the user says no.</summary>
     /// <param name="canUse">Which credentials can answer this request.</param>
-    private Agreed? Agree(IReadOnlyList<AskedFact[]> groups, string host, DateTimeOffset expiresAt, Func<ConsentRequest, bool> consent, Func<WalletCredential, bool> canUse)
+    /// <param name="prefer">Chosen first, where there is a choice.</param>
+    private Agreed? Agree(IReadOnlyList<AskedFact[]> groups, string host, DateTimeOffset expiresAt, Func<ConsentRequest, bool> consent, Func<WalletCredential, bool> canUse,
+        Func<WalletCredential, bool>? prefer = null)
     {
         AskedFact[] asked;
         WalletCredential[] chosen;
         lock (_lock)
         {
-            (asked, chosen) = groups.Select(group => (group, Choose(group, canUse))).FirstOrDefault(c => c.Item2 is not null) is ({ } group, { } found)
+            (asked, chosen) = groups.Select(group => (group, Choose(group, canUse, prefer))).FirstOrDefault(c => c.Item2 is not null) is ({ } group, { } found)
                 ? (group, found) : throw Json.Refuse("There are not enough unused credentials for this request.");
         }
 
@@ -268,12 +271,13 @@ public sealed class TestWallet
     }
 
     /// <summary>A different credential for every fact, or null if there are not enough. Call inside the lock.</summary>
-    private WalletCredential[]? Choose(AskedFact[] group, Func<WalletCredential, bool> canUse)
+    private WalletCredential[]? Choose(AskedFact[] group, Func<WalletCredential, bool> canUse, Func<WalletCredential, bool>? prefer)
     {
         var chosen = new List<WalletCredential>();
         foreach (var fact in group)
         {
-            if (Usable(fact.Claim).FirstOrDefault(c => canUse(c) && !chosen.Contains(c)) is not { } credential) return null;
+            var usable = Usable(fact.Claim).Where(c => canUse(c) && !chosen.Contains(c));
+            if ((prefer is null ? usable : usable.OrderByDescending(prefer)).FirstOrDefault() is not { } credential) return null;
             chosen.Add(credential);
         }
         return [.. chosen];

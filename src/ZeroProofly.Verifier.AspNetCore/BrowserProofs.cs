@@ -41,8 +41,11 @@ public sealed class BrowserProofs(OpenIdVerifier verifier, ILogger<BrowserProofs
     }
 
     /// <summary>The EU's way for a policy that only issuers with an authority can meet, and the signed link otherwise.</summary>
-    internal async Task<ProofRequest> StartLinkAsync(HttpContext context, ProofPolicy policy, ProofFlow flow, CancellationToken ct) =>
-        await verifier.PrefersEuAgeAsync(policy, ct) ? await StartEuAgeAsync(context, policy, flow, ct) : await StartAsync(context, policy, flow, ct);
+    internal Task<ProofRequest> StartLinkAsync(HttpContext context, ProofPolicy policy, ProofFlow flow, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return verifier.CreateLinkRequestAsync(OpenSession(context), policy, flow, ct);
+    }
 
     /// <summary>
     /// The same through the browser's Digital Credentials API, for a page with a script of your own. Needs <see cref="OpenIdVerifierOptions.Origin"/>.

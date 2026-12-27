@@ -28,10 +28,17 @@ public class EuAgeHostingTests
     private sealed class Trust(TestAgeAuthority eu, bool ownToo) : ITrustSource
     {
         public WebApplication? App { get; set; }
+        /// <summary>How many more reads succeed, and then each fails. Null for all of them.</summary>
+        public int? ReadsLeft { get; set; }
         private readonly AuthorityChecks _checks = new() { Store = new InMemoryTransactionStore(), Warn = _ => { } };
 
         public async ValueTask<TrustSnapshot> GetAsync(CancellationToken ct = default)
         {
+            if (ReadsLeft is { } left)
+            {
+                if (left <= 0) throw new TrustUnavailableException("down");
+                ReadsLeft = left - 1;
+            }
             var own = ownToo && App is not null
                 ? [new TrustedIssuer(await App.Services.GetRequiredService<OpenIdIssuer>().GetDescriptionAsync(ct), new HashSet<MdocClaim> { MdocClaim.AgeOver18 })]
                 : new List<TrustedIssuer>();
@@ -39,12 +46,12 @@ public class EuAgeHostingTests
         }
     }
 
-    private static async Task<LiveApp> StartAsync(TestAgeAuthority eu, bool ownToo = false)
+    private static async Task<LiveApp> StartAsync(TestAgeAuthority eu, bool ownToo = false, Trust? trust = null)
     {
         var (builder, logs) = LiveApp.CreateBuilder("Production");
         builder.Configuration.AddInMemoryCollection(SetupTests.Good().Where(s => !s.Key.StartsWith("ZeroProofly:Site:Issuers:", StringComparison.Ordinal)));
         builder.Services.AddSingleton<ITransactionStore>(new InMemoryTransactionStore());
-        var trust = new Trust(eu, ownToo);
+        trust ??= new Trust(eu, ownToo);
         builder.Services.AddSingleton<ITrustSource>(trust);
         builder.Services.AddZeroProoflyIssuer<Users>("https://id.example", setup => setup.Facts.Add(Fact.AgeAtLeast(18)));
         builder.Services.AddZeroProoflyVerifier("https://shop.example", setup => setup.Proofs = _ => new PretendProofs());
@@ -80,6 +87,26 @@ public class EuAgeHostingTests
         Assert.Null(HttpUtility.ParseQueryString(new Uri(link).Query)["request_uri"]);
         Assert.Equal($"Welcome {eu.IssuerId}", await FinishAsync(browser, (await wallet.PresentAsync(link, _ => true))!));
         Assert.Equal(0, wallet.CredentialsLeft(MdocClaim.AgeOver18));
+    }
+
+    /// <summary>The trust source is read once for the button, so that it cannot say one thing and then another, or fail half way.</summary>
+    [Fact]
+    public async Task The_button_decides_from_one_read_of_the_trust_source()
+    {
+        using var eu = new TestAgeAuthority();
+        var trust = new Trust(eu, ownToo: false);
+        await using var app = await StartAsync(eu, trust: trust);
+        using var browser = app.Browser();
+        trust.ReadsLeft = 1;
+        using var start = await browser.PostAsync("/age-check", null);
+        Assert.Equal(HttpStatusCode.SeeOther, start.StatusCode);
+        Assert.StartsWith("av://?", start.Headers.Location!.OriginalString);
+        Assert.Equal(0, trust.ReadsLeft);
+
+        // If it fails, our signed link, which needs no trust to make.
+        using var signed = await browser.PostAsync("/age-check", null);
+        Assert.Equal(HttpStatusCode.SeeOther, signed.StatusCode);
+        Assert.StartsWith("openid4vp://?", signed.Headers.Location!.OriginalString);
     }
 
     [Fact]

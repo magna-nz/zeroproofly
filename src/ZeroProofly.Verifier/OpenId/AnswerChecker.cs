@@ -37,10 +37,12 @@ internal sealed class AnswerChecker(ITrustSource trust, TimeProvider clock, IZer
             var answers = read();
             var trusted = await GetTrustAsync(ct).ConfigureAwait(false);
             // Together, so that two facts take no longer than one before they are given up.
-            var facts = await Task.WhenAll(answers.Select(a => a.Proof is { } proof
-                ? ZeroKnowledgeChecker.CheckAsync(proofs, proof, trusted, transcript, clock, ct)
-                : PlainChecker.CheckAsync(a.Plain!, a.Claim, trusted, transcript, clock, used, ct))).ConfigureAwait(false);
-            return new ProofResult(ProofFailure.None, facts, relayProtected);
+            var checkedFacts = await Task.WhenAll(answers.Select(a => a.Proof is { } proof
+                ? ProveAsync(proof, trusted, transcript, ct)
+                : PlainChecker.CheckAsync(a.Plain!, a.Claim, trusted, transcript, clock, ct))).ConfigureAwait(false);
+            // Last, once every fact has passed, so that a refused answer uses up no credential.
+            await PlainChecker.MarkUsedAsync(used, [.. checkedFacts.Select(f => f.Mark).OfType<UsedMark>()], ct).ConfigureAwait(false);
+            return new ProofResult(ProofFailure.None, [.. checkedFacts.Select(f => f.Fact)], relayProtected);
         }
         catch (FailedException e)
         {
@@ -51,6 +53,9 @@ internal sealed class AnswerChecker(ITrustSource trust, TimeProvider clock, IZer
             return new ProofResult(ProofFailure.Malformed, [], relayProtected); // Whatever went wrong, it is not a proof.
         }
     }
+
+    private async Task<(ProvedFact Fact, UsedMark? Mark)> ProveAsync(ZeroKnowledgeResponse proof, TrustSnapshot trusted, byte[] transcript, CancellationToken ct) =>
+        (await ZeroKnowledgeChecker.CheckAsync(proofs, proof, trusted, transcript, clock, ct).ConfigureAwait(false), null);
 
     /// <summary>One proof for each fact that was asked for, in the same order.</summary>
     private static List<AnsweredFact> ReadToken(ProofPolicy policy, JsonElement? vpToken, bool plainOnly)

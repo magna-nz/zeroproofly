@@ -57,7 +57,8 @@ internal static class AuthorityCredentials
         }
         foreach (var item in hidden ?? []) digests.Add((item.Namespace, item.DigestId, SHA256.HashData(EncodeItem(item))));
 
-        var payload = StrictCbor.Embed(EncodeMso(docType, digests, devicePublicKey, validity, version, digestAlgorithm));
+        // By digest ID, as an issuer writes them, so that the same credential is written the same whichever element is shown.
+        var payload = StrictCbor.Embed(EncodeMso(docType, [.. digests.OrderBy(d => d.DigestId)], devicePublicKey, validity, version, digestAlgorithm));
         var protectedHeaders = StrictCbor.Writer();
         protectedHeaders.WriteStartMap(1);
         protectedHeaders.WriteInt32(CoseSign1.AlgorithmLabel);

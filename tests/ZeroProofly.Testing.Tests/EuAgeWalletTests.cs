@@ -137,6 +137,48 @@ public class EuAgeWalletTests
         Assert.Equal(1, net.Wallet.CredentialsLeft(Over18));
     }
 
+    /// <summary>A site that trusts both our own issuer and the authority for over 18, so its request has zkRequired false.</summary>
+    private static (Net Net, TestAgeAuthority Eu) SetupBoth()
+    {
+        var (net, eu) = Setup();
+        net.Trust = net.Trust with { Issuers = Net.Trusting(Core.Tests.Support.TestKeys.IssuerCertificate, Net.Over18.Claim, Net.Over21.Claim).Issuers };
+        return (net, eu);
+    }
+
+    private static async Task<ProofResult> AnswerIsoAsync(Net net, TestWallet wallet)
+    {
+        var answer = (await wallet.AnswerBrowserAsync((await net.Site.CreateBrowserRequestAsync(Net.Session, Net.Policy)).Json, Origin, _ => true))!;
+        var reply = await net.Site.ReceiveBrowserAnswerAsync(Net.Session, "application/json", Encoding.UTF8.GetBytes(answer));
+        return await net.Site.CompleteAsync(Net.Session, Net.Policy, (string)JsonNode.Parse(reply.Body)!["response_code"]!);
+    }
+
+    [Fact]
+    public async Task Proves_with_our_own_credential_where_a_shown_one_would_also_do()
+    {
+        var (net, eu) = SetupBoth();
+        await net.CollectAsync(1);
+        var result = await AnswerIsoAsync(net, net.Wallet);
+        Assert.Equal(ProofFailure.None, result.Failure);
+        Assert.NotEqual(eu.IssuerId, Assert.Single(result.Facts).IssuerId);
+        Assert.Equal(0, net.Wallet.CredentialsLeft(Over18));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Shows_the_authoritys_credential_only_when_it_cannot_prove(bool canMakeProofs)
+    {
+        var (net, eu) = SetupBoth();
+        var wallet = Wallet(net, canMakeProofs);
+        eu.IssueTo(wallet, Over18, 1); // First, so that order does not choose.
+        var offer = await net.OfferAsync(Net.Over18);
+        Assert.Equal(1, await wallet.CollectAsync(offer.Link, offer.TransactionCode, 1));
+        var result = await AnswerIsoAsync(net, wallet);
+        Assert.Equal(ProofFailure.None, result.Failure);
+        Assert.Equal(canMakeProofs, Assert.Single(result.Facts).IssuerId != eu.IssuerId);
+        Assert.Equal(1, wallet.CredentialsLeft(Over18));
+    }
+
     [Fact]
     public void Its_credentials_are_trusted_through_its_authority_only()
     {

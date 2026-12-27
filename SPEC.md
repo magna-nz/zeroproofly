@@ -160,7 +160,7 @@ A check starts on its own thread, and is given up after 10 seconds with `CheckUn
 
 ### The EU's profile of OpenID4VP
 
-The EU's age verification profile (Annex A, section A.6) has its own way of asking over OpenID4VP, for its app and others built like it. That app reads no other kind of link. `CreateEuAgeRequestAsync` makes one, **only** for one `age_over_NN` fact that an `AuthorityIssuer` (section 4) is trusted for. The signed link above stays for our own issuers. `MapZeroProoflyCheck` gives this link only when no issuer of ours is trusted for the fact, and `BrowserProofs.StartEuAgeAsync` gives it in any case.
+The EU's age verification profile (Annex A, section A.6) has its own way of asking over OpenID4VP, for its app and others built like it. That app reads no other kind of link. `CreateEuAgeRequestAsync` makes one, **only** for one `age_over_NN` fact that an `AuthorityIssuer` (section 4) is trusted for. The signed link above stays for our own issuers. `MapZeroProoflyCheck` gives this link only when no issuer of ours is trusted for the fact, deciding from one read of the trust source, and gives the signed link if that read fails. `BrowserProofs.StartEuAgeAsync` gives it in any case.
 
 ```
 av://?response_type=vp_token&response_mode=direct_post&client_id=redirect_uri%3A<response_uri>&response_uri=<response_uri>
@@ -188,14 +188,14 @@ DeviceAuthentication = 24([ "DeviceAuthentication", SessionTranscript, docType, 
 
 `IssuerSigned` is as in section 3, except that its dates, its `random` and its other digests are the issuer's own. The site **must** check, and refuses at the first that fails:
 
-1. Every field is one shown here, or in section 3's MSO: version `1.0`, digest algorithm `SHA-256`, ES256, and a P-256 device key. Anything else is `ProfileViolation`, as is a `deviceMac`, which needs a key that neither of the EU's ways of asking gives, and any element that the device signs itself.
+1. Every field is one shown here, or in section 3's MSO: version `1.0`, digest algorithm `SHA-256`, ES256 for both the issuer and the device, a P-256 device key, and a device signature whose payload is left out (null). Anything else is `ProfileViolation`, as is a `deviceMac`, which needs a key that neither of the EU's ways of asking gives, and any element that the device signs itself.
 2. Exactly one element is shown, in exactly one namespace, and it is the fact that was asked for, with the document type, as `true`. Its `random` has at least 16 bytes. The MSO may hold digests of other elements, such as other ages, which stay hidden.
 3. No issuer of ours lists the certificate in `x5chain` (header 33, one certificate). Then the authority rules of section 4, as for a proof: the issuer that vouches for it, the fact, and revocation.
 4. `validFrom <= now <= validUntil`, with 5 minutes allowed either side.
 5. The issuer's signature over the MSO, and the digest of the shown element, over the received bytes.
 6. The device's signature, by the MSO's device key, over `DeviceAuthentication` with the transcript of **our saved** request.
-7. The credential has not been shown to this site before. The EU calls these credentials single-use. The site remembers each one by the SHA-256 of the MSO bytes that its issuer signed, in its store, until it ends, or its certificate ends if that is sooner, plus 5 minutes. A second use is `AlreadyUsed`. If the store fails, it is `CheckUnavailable`.
-8. The new certificate is counted, as for a proof (section 4).
+7. The new certificate is counted, as for a proof (section 4). A certificate is counted once, however often it is seen.
+8. Last, once **every** fact of the answer has passed, its proofs included: each credential has not been shown to this site before, and is then marked used. The EU calls these credentials single-use. The site remembers each one by the SHA-256 of the MSO bytes that its issuer signed, in its store, until it ends, or its certificate ends if that is sooner, plus 5 minutes. A refused answer uses up none of its credentials. One credential shown for two of its elements in one answer is one use. A second use is `AlreadyUsed`, and fails the whole answer. If the store fails, it is `CheckUnavailable`, and fails the whole answer too. A mark already made for another credential of that answer then stays, which refuses nothing but a second use.
 
 The result is the same `ProvedFact` as for a proof: the fact and the issuer's ID. The credential, its certificate, its dates and its keys are never kept, logged or given to the app.
 

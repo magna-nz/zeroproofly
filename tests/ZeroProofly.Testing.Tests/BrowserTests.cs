@@ -159,11 +159,8 @@ public class BrowserTests
         await RefusesAsync(bytes => [.. bytes[..^1], (byte)(bytes[^1] ^ 1)]); // Not on the curve.
     }
 
-    /// <summary>Such a site would get the credential itself from a wallet that cannot make a proof.</summary>
-    [Fact]
-    public async Task Refuses_an_iso_request_that_would_take_a_shown_credential()
+    private static async Task<string> AskWithoutZkRequiredAsync(Net net)
     {
-        using var net = new Net();
         var requests = JsonNode.Parse(await AskAsync(net))!;
         var data = Data(requests, Iso);
         var bytes = Base64Url.Decode((string)data["deviceRequest"]!);
@@ -171,7 +168,31 @@ public class BrowserTests
         Assert.Equal(0xf5, bytes[at]); // True.
         bytes[at] = 0xf4;
         data["deviceRequest"] = Base64Url.Encode(bytes);
-        await AssertRefusedAsync(net, requests.ToJsonString(), "never shows a credential", Iso);
+        return requests.ToJsonString();
+    }
+
+    /// <summary>Such a site would get the credential itself from a wallet that cannot make a proof. Our own issuers' credentials are never shown.</summary>
+    [Fact]
+    public async Task Refuses_an_iso_request_that_would_take_a_shown_credential_when_it_cannot_prove()
+    {
+        using var net = new Net();
+        var wallet = new TestWallet(net, net, net.Clock) { CanMakeProofs = false };
+        var offer = await net.OfferAsync(Net.Over18);
+        Assert.Equal(1, await wallet.CollectAsync(offer.Link, offer.TransactionCode, 1));
+        var e = await Assert.ThrowsAsync<WalletRefusedException>(async () => await wallet.AnswerBrowserAsync(await AskWithoutZkRequiredAsync(net), Origin, _ => throw new InvalidOperationException("The user was asked.")));
+        Assert.Contains("never shows a credential", e.Message);
+        Assert.Equal(1, wallet.CredentialsLeft(Net.Over18.Claim));
+    }
+
+    /// <summary>zkRequired false allows a credential without a proof, and does not forbid a proof.</summary>
+    [Fact]
+    public async Task Proves_where_the_iso_request_would_also_take_a_shown_credential()
+    {
+        using var net = new Net();
+        await net.CollectAsync(1);
+        var answer = (await net.Wallet.AnswerBrowserAsync(await AskWithoutZkRequiredAsync(net), Origin, _ => true, Iso))!;
+        Assert.Equal(Net.Over18.Claim, Assert.Single((await SendAsync(net, answer)).Facts).Claim);
+        Assert.Equal(0, net.Wallet.CredentialsLeft(Net.Over18.Claim));
     }
 
     [Fact]

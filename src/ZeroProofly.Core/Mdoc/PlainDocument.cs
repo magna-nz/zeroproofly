@@ -45,6 +45,8 @@ internal sealed class PlainDocument
     public bool UsesMac { get; }
     /// <summary>The device signed no elements of its own, as <c>24({})</c> exactly.</summary>
     public bool HasNoDeviceElements => _deviceNamespaces.Span.SequenceEqual(NoDeviceElements);
+    /// <summary>The device signed with ES256, over a payload that it left out (detached), as ISO 18013-5 says. Anything else is refused.</summary>
+    public bool HasDetachedEs256Signature => _deviceSignature is { Payload: null, Algorithm: Crypto.P256.CoseAlgorithm };
     /// <summary>Also those of the credential.</summary>
     public IReadOnlyList<string> UnknownFields => [.. _unknown, .. IssuerSigned.UnknownFields];
 

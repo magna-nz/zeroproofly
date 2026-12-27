@@ -293,6 +293,90 @@ public class PlainCredentialTests
         Assert.Equal(ProofFailure.ProfileViolation, (await new Setup().CheckAsync(await ShowAsync(credential.Encode(), device))).Failure);
     }
 
+    /// <summary>For a count that cannot be made, which is refused with <see cref="AuthorityChecks.BlockAboveLimit"/>.</summary>
+    private sealed class BrokenStore : ITransactionStore
+    {
+        public Task<bool> TryAddAsync(byte[] owner, byte[] key, byte[] value, DateTimeOffset expiresAt, int ownerLimit = 5, CancellationToken ct = default) => throw new StoreFullException();
+        public Task RemoveOwnerAsync(byte[] owner, CancellationToken ct = default) => throw new StoreFullException();
+        public Task<byte[]?> GetAsync(byte[] key, CancellationToken ct = default) => throw new StoreFullException();
+        public Task<byte[]?> TakeAsync(byte[] key, CancellationToken ct = default) => throw new StoreFullException();
+        public Task<bool> TryMarkUsedAsync(byte[] key, DateTimeOffset expiresAt, CancellationToken ct = default) => throw new StoreFullException();
+    }
+
+    /// <summary>The mark is the last step, so a credential that the count refused can be used once it no longer does.</summary>
+    [Fact]
+    public async Task Is_not_used_up_when_the_count_refuses_it()
+    {
+        var setup = new Setup();
+        var working = setup.Trust.AuthorityChecks!;
+        setup.Trust = setup.Trust with { AuthorityChecks = new AuthorityChecks { Store = new BrokenStore(), BlockAboveLimit = true, Warn = setup.Warnings.Add } };
+        var response = await ValidAsync();
+        Assert.Equal(ProofFailure.TrustUnavailable, (await setup.CheckAsync(response)).Failure);
+        Assert.Empty(setup.Used.Marks);
+        setup.Trust = setup.Trust with { AuthorityChecks = working };
+        Accepted(await setup.CheckAsync(response));
+    }
+
+    /// <summary>Every fact first, then the marks, so that a refused answer uses up none of its credentials.</summary>
+    [Fact]
+    public async Task Uses_up_no_credential_of_an_answer_with_another_fact_refused()
+    {
+        var setup = new Setup();
+        var both = ProofPolicy.AllOf(MdocClaim.AgeOver18, Over21);
+        var (a, b) = (NewDevice(), NewDevice());
+        var good = await AuthorityCredentials.CreateDocumentAsync(Eu.CreateCredential(MdocClaim.AgeOver18, a.PublicKey, Dates), a, Transcript);
+        var bad = await AuthorityCredentials.CreateDocumentAsync(Eu.CreateCredential(Over21, b.PublicKey, Dates), b, SessionTranscript.ForIsoBrowserApi("https://evil.example", "info"));
+        Assert.Equal(ProofFailure.InvalidProof, (await setup.CheckAsync(AuthorityCredentials.WriteResponse([good, bad]), both)).Failure);
+        Assert.Empty(setup.Used.Marks);
+        Accepted(await setup.CheckAsync(AuthorityCredentials.WriteResponse([good])));
+    }
+
+    /// <summary>Also where the other fact is a proof: one that fails uses up nothing either.</summary>
+    [Fact]
+    public async Task Fails_the_whole_answer_if_any_mark_fails()
+    {
+        var setup = new Setup();
+        var both = ProofPolicy.AllOf(MdocClaim.AgeOver18, Over21);
+        var (a, b) = (NewDevice(), NewDevice());
+        var used = await AuthorityCredentials.CreateDocumentAsync(Eu.CreateCredential(Over21, b.PublicKey, Dates), b, Transcript);
+        Accepted(await setup.CheckAsync(AuthorityCredentials.WriteResponse([used]), ProofPolicy.Require(Over21)), Over21);
+        var fresh = await AuthorityCredentials.CreateDocumentAsync(Eu.CreateCredential(MdocClaim.AgeOver18, a.PublicKey, Dates), a, Transcript);
+        var result = await setup.CheckAsync(AuthorityCredentials.WriteResponse([fresh, used]), both);
+        Assert.Equal((ProofFailure.AlreadyUsed, 0), (result.Failure, result.Facts.Count));
+    }
+
+    /// <summary>One credential shown for two of its elements, in one answer, is one use.</summary>
+    [Fact]
+    public async Task Counts_one_credential_for_two_facts_of_one_answer_as_one_use()
+    {
+        var setup = new Setup();
+        var device = NewDevice();
+        var (over18, over21) = (new Item(Ns, "age_over_18", Random: new byte[16]), new Item(Ns, "age_over_21", DigestId: 1, Random: Enumerable.Repeat((byte)1, 16).ToArray()));
+        var first = AuthorityCredentials.CreateIssuerSigned(Key(), Eu.SignerCertificate, Ns, [over18], device.PublicKey, Dates, hidden: [over21]);
+        var second = AuthorityCredentials.CreateIssuerSigned(Key(), Eu.SignerCertificate, Ns, [over21], device.PublicKey, Dates, hidden: [over18]);
+        Assert.Equal(IssuerSigned.Parse(first).SignedPayload.ToArray(), IssuerSigned.Parse(second).SignedPayload.ToArray()); // (control) The same credential.
+        var documents = new[] { await AuthorityCredentials.CreateDocumentAsync(first, device, Transcript), await AuthorityCredentials.CreateDocumentAsync(second, device, Transcript) };
+        Accepted(await setup.CheckAsync(AuthorityCredentials.WriteResponse(documents), ProofPolicy.AllOf(MdocClaim.AgeOver18, Over21)), MdocClaim.AgeOver18, Over21);
+        Assert.Single(setup.Used.Marks);
+        Assert.Equal(ProofFailure.AlreadyUsed, (await setup.CheckAsync(await ShowAsync(first, device))).Failure);
+    }
+
+    public static TheoryData<string> DeviceSignatures => ["an attached payload", "ES384"];
+
+    /// <summary>ISO 18013-5 says that the payload is left out, and the EU's profile allows ES256 only.</summary>
+    [Theory, MemberData(nameof(DeviceSignatures))]
+    public async Task Refuses_a_device_signature_that_breaks_the_profile(string problem)
+    {
+        var device = NewDevice();
+        var node = CborNode.Decode(await AuthorityCredentials.CreateDocumentAsync(Eu.CreateCredential(MdocClaim.AgeOver18, device.PublicKey, Dates), device, Transcript));
+        var signature = node.All().Single(n => n.Path == "/deviceSigned/deviceAuth/deviceSignature");
+        if (problem == "ES384") signature.Children[0].Become([0x44, 0xa1, 0x01, 0x38, 0x22]);
+        else signature.Children[2].Become([0x41, 0x00]);
+        var setup = new Setup();
+        Assert.Equal(ProofFailure.ProfileViolation, (await setup.CheckAsync(AuthorityCredentials.WriteResponse([node.Encode()]))).Failure);
+        Assert.Empty(setup.Used.Marks);
+    }
+
     [Fact]
     public async Task Refuses_a_document_with_a_field_of_its_own()
     {

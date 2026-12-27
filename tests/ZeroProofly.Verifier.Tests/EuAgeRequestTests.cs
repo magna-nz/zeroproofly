@@ -157,24 +157,36 @@ public class EuAgeRequestTests
         Assert.Equal(ProofFailure.Malformed, result.Failure);
     }
 
-    private static bool ZkRequired(BrowserAsked asked)
+    /// <summary>Every entry of <c>docRequests</c>, in order, and whether it requires a proof.</summary>
+    private static bool[] ZkRequired(BrowserAsked asked)
     {
-        var bytes = Base64Url.Decode(asked.Data(BrowserAsked.Iso).GetProperty("deviceRequest").GetString()!);
-        var at = bytes.AsSpan().IndexOf("zkRequired"u8) + "zkRequired".Length;
-        return bytes[at] switch { 0xf5 => true, 0xf4 => false, _ => throw new InvalidOperationException() };
+        var request = CborNode.Decode(Base64Url.Decode(asked.Data(BrowserAsked.Iso).GetProperty("deviceRequest").GetString()!));
+        var entries = request.Children[request.Keys.FindIndex(k => k.AsSpan().SequenceEqual(Cbor.Text("docRequests")))];
+        return [.. entries.Children.Select(entry => entry.All().Single(n => n.Path.EndsWith("/zkRequest/zkRequired", StringComparison.Ordinal)).Encode() switch
+        {
+            [0xf5] => true,
+            [0xf4] => false,
+            _ => throw new InvalidOperationException(),
+        })];
     }
 
     [Fact]
     public async Task The_browsers_request_allows_a_credential_only_for_facts_that_an_authority_is_trusted_for()
     {
         var site = EuSite();
-        Assert.False(ZkRequired(await BrowserAsked.AskAsync(site)));
-        Assert.True(ZkRequired(await BrowserAsked.AskAsync(site, ProofPolicy.Require(Site.Member))));
-        Assert.True(ZkRequired(await BrowserAsked.AskAsync(site, ProofPolicy.AllOf(MdocClaim.AgeOver18, Site.Member))));
+        var over21 = MdocClaim.AgeOver18 with { Element = "age_over_21" };
+        Assert.Equal((bool[])[false], ZkRequired(await BrowserAsked.AskAsync(site)));
+        Assert.Equal((bool[])[true], ZkRequired(await BrowserAsked.AskAsync(site, ProofPolicy.Require(Site.Member))));
+        Assert.Equal((bool[])[true, true], ZkRequired(await BrowserAsked.AskAsync(site, ProofPolicy.AllOf(MdocClaim.AgeOver18, Site.Member))));
+        // Two ages, the authority trusted for one of them only, and then for both.
+        Assert.Equal((bool[])[true, true], ZkRequired(await BrowserAsked.AskAsync(site, ProofPolicy.AllOf(MdocClaim.AgeOver18, over21))));
+        site.Trust = site.Trust with { AuthorityIssuers = [Eu.Issuer(MdocClaim.AgeOver18, over21)] };
+        Assert.Equal((bool[])[false, false], ZkRequired(await BrowserAsked.AskAsync(site, ProofPolicy.AllOf(MdocClaim.AgeOver18, over21))));
+        Assert.Equal((bool[])[false, false], ZkRequired(await BrowserAsked.AskAsync(site, ProofPolicy.AllOf(over21, MdocClaim.AgeOver18))));
         var plain = new Site { Options = site.Options };
-        Assert.True(ZkRequired(await BrowserAsked.AskAsync(plain)));
+        Assert.Equal((bool[])[true], ZkRequired(await BrowserAsked.AskAsync(plain)));
         site.TrustFailure = new TrustUnavailableException("down");
-        Assert.True(ZkRequired(await BrowserAsked.AskAsync(site)));
+        Assert.Equal((bool[])[true], ZkRequired(await BrowserAsked.AskAsync(site)));
     }
 
     [Fact]

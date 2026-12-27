@@ -192,10 +192,12 @@ public class RuleAnswerTests
     [Fact]
     public void Changing_an_array_afterwards_does_not_change_the_rule()
     {
-        Rule[] parts = [False, True];
+        Rule[] allParts = [False, True], anyParts = [False, True];
         string[] cities = ["Auckland", "Wellington"];
-        var (all, any, oneOf) = (Rule.All(parts), Rule.Any([Unknown, .. parts]), Rule.OneOf("a", cities));
-        parts[0] = True;
+        var (all, any, oneOf) = (Rule.All(allParts), Rule.Any(anyParts), Rule.OneOf("a", cities));
+        // Each change would turn the answer around.
+        allParts[0] = True;
+        anyParts[1] = False;
         cities[0] = "Paris";
         Assert.Equal(Truth.False, all.Now3Weeks(YesAndNo));
         Assert.Equal(Truth.True, any.Now3Weeks(YesAndNo));

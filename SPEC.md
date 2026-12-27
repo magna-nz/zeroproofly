@@ -171,6 +171,7 @@ An issuer writes rules over what it knows about a user. Only a yes is put in a c
 - Every signature is checked before it is used, so a key service that is set up wrongly cannot hand out bad credentials or requests. Credentials and requests are checked against the certificate that goes with them.
 - Keys rotate without a restart. The old certificate stays published until its credentials have expired.
 - Storage (`ITransactionStore`) **must** be atomic across servers. `ZeroProofly.Redis` works with Redis 6.2 or later and with Valkey. It **must** have the `noeviction` policy, which the store checks.
+- Servers and the store **must** have the right time. A server says when each entry ends, and the store ends it by its own clock. If a site's server is more than 2 minutes behind the store, its results have ended before anyone can read them, and even a good proof gives `NotAnswered`.
 - **An issuer's storage must survive a restart.** It remembers which document type each key has signed. If it is lost, or an old backup is restored, make new keys before you change the issuer's facts to another type.
 - An issuer and a site should have separate stores.
 - Codes, tokens and sessions are stored only as hashes. Codes, tokens, attributes, device keys and credentials are never logged.

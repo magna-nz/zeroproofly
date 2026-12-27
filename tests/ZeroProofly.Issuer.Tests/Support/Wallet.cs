@@ -115,11 +115,15 @@ internal sealed class Jwt(string type, JsonObject claims)
     /// <summary>The key to put in the header. Null for the signer's own.</summary>
     public JsonNode? Jwk { get; set; }
     public bool LeaveOutKey { get; set; }
+    /// <summary>Changes how the signer's own key is written, so that the signature still fits it.</summary>
+    public Action<JsonObject>? ChangeOwnKey { get; set; }
     public Func<string, string>? Change { get; set; }
 
     public async Task<string> SignAsync(ISigningKey key)
     {
-        var header = LeaveOutKey ? new JsonObject() : new JsonObject { ["jwk"] = Jwk ?? Core.Jose.Jwk.FromPublicKey(key.PublicKey) };
+        var own = Core.Jose.Jwk.FromPublicKey(key.PublicKey);
+        ChangeOwnKey?.Invoke(own);
+        var header = LeaveOutKey ? new JsonObject() : new JsonObject { ["jwk"] = Jwk ?? own };
         var text = await SignedJwt.CreateAsync(key, Type, header, Claims);
         return Change is null ? text : Change(text);
     }

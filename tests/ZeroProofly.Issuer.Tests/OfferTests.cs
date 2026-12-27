@@ -214,6 +214,19 @@ public class OptionsAndMetadataTests
         Assert.Equal("example.club.facts.1", fact.GetProperty("doctype").GetString());
     }
 
+    /// <summary>What anyone reads from an issuer must be the same rule, also with text that JSON writes in several ways.</summary>
+    [Fact]
+    public void A_published_rule_can_be_read_back_from_the_metadata()
+    {
+        const string text = "caf\u00e9 <\"\\> \u6771\u4eac \U0001f600";
+        var fact = Fact.Define("local", 1, "example.club.facts.1", "Local", Rule.Any(Rule.Equal("place", text), Rule.Not(Rule.AtMost("points", -5))));
+        var published = World.For(Wallet.NewKey(), [fact]).Issuer.GetIssuerMetadata().AssertOk()
+            .GetProperty("credential_configurations_supported").GetProperty("local_v1").GetProperty("zeroproofly_rule").GetString()!;
+        const string escaped = "caf\u00e9 <\\\"\\\\> \u6771\u4eac \U0001f600";
+        Assert.Equal($$$"""{"rule":"any","rules":[{"rule":"equal","attribute":"place","value":"{{{escaped}}}"},{"rule":"not","of":{"rule":"at_most","attribute":"points","maximum":-5}}]}""", published);
+        Assert.Equal(fact.Rule.Fingerprint(), Rule.FromJson(JsonElement.Parse(published)).Fingerprint());
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using ZeroProofly.Core;
@@ -18,7 +20,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace ZeroProofly.Interop;
 
 /// <summary>Our own issuer and site libraries in real web servers.</summary>
-internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls) : IAsyncDisposable
+/// <param name="portsInAddresses">For a wallet that connects by itself, such as a phone. Otherwise the wallet must be told where each host is.</param>
+internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls, bool portsInAddresses = false) : IAsyncDisposable
 {
     private sealed class Users : IAttributeSource
     {
@@ -45,7 +48,7 @@ internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls) : IAsync
 
     public ConcurrentDictionary<string, int> Ports { get; } = [];
     /// <summary>Every answer as it arrived, with the headers that could tell wallets apart.</summary>
-    public ConcurrentQueue<(string Host, byte[] Body, string Headers)> Answers { get; } = [];
+    public ConcurrentQueue<(string Address, byte[] Body, string Headers)> Answers { get; } = [];
 
     public static async Task<CertifiedKey> NewIssuerKeyAsync(string docType)
     {
@@ -56,12 +59,13 @@ internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls) : IAsync
     public async Task<OpenIdIssuer> StartIssuerAsync(string host, CertifiedKey key, params Fact[] facts)
     {
         // One credential for each fact, so that every proof must come from the same one.
-        var options = new OpenIdIssuerOptions { IssuerId = $"https://{host}", Facts = facts, MaxBatchSize = 1 };
+        var (origin, port) = Address(host);
+        var options = new OpenIdIssuerOptions { IssuerId = origin, Facts = facts, MaxBatchSize = 1 };
         var app = await WebServers.StartAsync(tls, b =>
         {
             b.Services.AddSingleton<ISecretSource>(new StaticSecretSource(new Dictionary<string, IReadOnlyList<byte[]>> { ["zeroproofly-nonce-keys"] = [RandomNumberGenerator.GetBytes(32)] }));
             b.Services.AddZeroProoflyIssuer<Users>(options, _ => new StaticKeyRing(key));
-        }, a => a.MapZeroProoflyIssuer());
+        }, a => a.MapZeroProoflyIssuer(), port);
         Add(host, app);
         return app.Services.GetRequiredService<OpenIdIssuer>();
     }
@@ -70,9 +74,10 @@ internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls) : IAsync
     {
         var key = new SoftwareSigningKey(RandomNumberGenerator.GetBytes(32));
         var certified = new CertifiedKey(key, await Certificates.CreateSiteAsync(key, host, Monday, Monday.AddYears(1)));
+        var (origin, port) = Address(host);
         var options = new OpenIdVerifierOptions
         {
-            Host = host, RequestUriBase = $"https://{host}/zeroproofly/request", ResponseUriBase = $"https://{host}/zeroproofly/response", ReturnUri = $"https://{host}/back",
+            Host = host, RequestUriBase = $"{origin}/zeroproofly/request", ResponseUriBase = $"{origin}/zeroproofly/response", ReturnUri = $"{origin}/back",
             EncryptAnswers = encrypt, Proofs = onlySystem is null ? proofs : new OneSystem(proofs, onlySystem), RequestLifetime = TimeSpan.FromMinutes(15),
         };
         var app = await WebServers.StartAsync(tls, b =>
@@ -84,7 +89,7 @@ internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls) : IAsync
         {
             a.Use(RecordAsync);
             a.MapZeroProoflyVerifier();
-        });
+        }, port);
         Add(host, app);
         return app.Services.GetRequiredService<OpenIdVerifier>();
     }
@@ -97,9 +102,18 @@ internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls) : IAsync
             using var copy = new MemoryStream();
             await context.Request.Body.CopyToAsync(copy);
             context.Request.Body.Position = 0;
-            Answers.Enqueue((context.Request.Host.Host, copy.ToArray(), string.Join('\n', context.Request.Headers.Where(h => h.Key != "Content-Length").Select(h => $"{h.Key}: {h.Value}"))));
+            Answers.Enqueue(($"https://{context.Request.Host}{context.Request.Path}", copy.ToArray(), string.Join('\n', context.Request.Headers.Where(h => h.Key != "Content-Length").Select(h => $"{h.Key}: {h.Value}"))));
         }
         await next(context);
+    }
+
+    private (string Origin, int Port) Address(string host)
+    {
+        if (!portsInAddresses) return ($"https://{host}", 0);
+        using var free = new TcpListener(IPAddress.Loopback, 0);
+        free.Start();
+        var port = ((IPEndPoint)free.LocalEndpoint).Port;
+        return ($"https://{host}:{port}", port);
     }
 
     private void Add(string host, WebApplication app)

@@ -1,0 +1,6 @@
+.gradle/
+build/
+.kotlin/
+local.properties
+# Made on each computer by ./run. Only the test build has it.
+src/debug/res/raw/test_ca.pem

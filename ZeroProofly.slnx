@@ -9,6 +9,7 @@
     <Project Path="src/ZeroProofly.Core/ZeroProofly.Core.csproj" />
     <Project Path="src/ZeroProofly.Issuer.AspNetCore/ZeroProofly.Issuer.AspNetCore.csproj" />
     <Project Path="src/ZeroProofly.Issuer/ZeroProofly.Issuer.csproj" />
+    <Project Path="src/ZeroProofly.Longfellow/ZeroProofly.Longfellow.csproj" />
     <Project Path="src/ZeroProofly.Redis/ZeroProofly.Redis.csproj" />
     <Project Path="src/ZeroProofly.Testing/ZeroProofly.Testing.csproj" />
     <Project Path="src/ZeroProofly.Verifier.AspNetCore/ZeroProofly.Verifier.AspNetCore.csproj" />
@@ -19,6 +20,7 @@
     <Project Path="tests/ZeroProofly.Attacks.Tests/ZeroProofly.Attacks.Tests.csproj" />
     <Project Path="tests/ZeroProofly.Core.Tests/ZeroProofly.Core.Tests.csproj" />
     <Project Path="tests/ZeroProofly.Issuer.Tests/ZeroProofly.Issuer.Tests.csproj" />
+    <Project Path="tests/ZeroProofly.Longfellow.Tests/ZeroProofly.Longfellow.Tests.csproj" />
     <Project Path="tests/ZeroProofly.Redis.Tests/ZeroProofly.Redis.Tests.csproj" />
     <Project Path="tests/ZeroProofly.Testing.Tests/ZeroProofly.Testing.Tests.csproj" />
     <Project Path="tests/ZeroProofly.Verifier.Tests/ZeroProofly.Verifier.Tests.csproj" />

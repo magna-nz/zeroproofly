@@ -1,0 +1,111 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Tessio.Verifier.Core.Mdoc;
+using Tessio.Verifier.Core.Mdoc.Zk;
+using ZeroProofly.Verifier.OpenId;
+
+namespace ZeroProofly.Longfellow;
+
+/// <summary>
+/// Checks real proofs, on Linux x64. Google's Longfellow code does the mathematics, through the package Tessio.Verifier.Core.Mdoc.Zk. We have not reviewed
+/// either. Make one for the whole app.
+/// </summary>
+/// <remarks>If the server has no memory left during a check, that code ends the whole app.</remarks>
+public sealed class LongfellowProofs : IZeroKnowledgeProofs
+{
+    /// <summary>A check needed up to 170 MB when we measured it.</summary>
+    private const long MemoryForEach = 200_000_000;
+    /// <summary>As much as a site reads in one answer. A real proof has about 360 KB.</summary>
+    private const int MaxProofSize = 512 * 1024;
+
+    private static readonly byte[] True = [0xf5]; // In CBOR.
+
+    private readonly LongfellowProofVerifier _library;
+
+    /// <summary>Also checks a stored proof, so that a server that cannot check any fails now. That took 4 seconds when we measured it, on a slow system.</summary>
+    /// <param name="maxAtOnce">
+    /// How many proofs are checked at the same time. The others wait. Each one needs up to 200 MB of memory and keeps one processor busy. If not set, checks use
+    /// at most half of the memory, and leave one processor free.
+    /// </param>
+    /// <exception cref="PlatformNotSupportedException">This is not Linux x64, or something that the library needs is missing. The message says what to do.</exception>
+    /// <exception cref="InvalidOperationException">The library gives wrong answers on this server.</exception>
+    public LongfellowProofs(int? maxAtOnce = null)
+    {
+        if (maxAtOnce is { } most) ArgumentOutOfRangeException.ThrowIfLessThan(most, 1, nameof(maxAtOnce));
+        if (WhyUnsupported(OperatingSystem.IsLinux(), RuntimeInformation.ProcessArchitecture, RuntimeInformation.RuntimeIdentifier) is { } reason) throw new PlatformNotSupportedException(reason);
+        MaxAtOnce = maxAtOnce ?? DefaultAtOnce(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes, Environment.ProcessorCount);
+        try
+        {
+            _library = new LongfellowProofVerifier(MaxAtOnce);
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        {
+            throw new PlatformNotSupportedException(CannotLoad, e);
+        }
+        SystemIds = Array.AsReadOnly(_library.SystemIds.Reverse().ToArray()); // Newest first.
+        Working = new WorkingCheck(() => VerifyAsync(StoredProof), TimeProvider.System);
+
+        // A proof that holds, and the same one for another time, which does not.
+        var another = StoredProof with { Timestamp = "2000-01-01T00:00:00Z" };
+        if (!VerifyAsync(StoredProof).GetAwaiter().GetResult() || VerifyAsync(another).GetAwaiter().GetResult())
+            throw new InvalidOperationException("The proof library gave a wrong answer about a stored proof, so it cannot be trusted on this server.");
+    }
+
+    public IReadOnlyList<string> SystemIds { get; }
+
+    internal int MaxAtOnce { get; }
+    internal WorkingCheck Working { get; }
+
+    /// <summary>Real, from the Multipaz wallet library and the newest circuit. Its keys were made for one run of our interop test, and nobody uses them.</summary>
+    internal static ZeroKnowledgeProof StoredProof { get; } = ReadStoredProof();
+
+    public async Task<bool> VerifyAsync(ZeroKnowledgeProof proof, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(proof);
+        if (!SystemIds.Contains(proof.SystemId, StringComparer.Ordinal) || !IsReadable(proof)) return false;
+        var holds = await _library.VerifyAsync(new ZkProofRequest
+        {
+            ZkSystemId = proof.SystemId,
+            CircuitHash = proof.SystemId[(proof.SystemId.LastIndexOf('_') + 1)..],
+            DocType = proof.Claim.DocType,
+            Timestamp = proof.Timestamp,
+            SessionTranscript = proof.SessionTranscript,
+            IssuerKeyX = proof.IssuerKey.AsMemory(0, 32),
+            IssuerKeyY = proof.IssuerKey.AsMemory(32),
+            Disclosures = [new ZkDisclosure(proof.Claim.Namespace, proof.Claim.Element, True)],
+            Proof = proof.Proof,
+        }, ct).ConfigureAwait(false);
+        Working.Answered(holds);
+        return holds;
+    }
+
+    /// <summary>
+    /// The library passes two texts to C code without their length. That code reads 20 characters of the time, however long it is, and stops at the first zero in
+    /// the document type, so it would accept another type that only starts the same.
+    /// </summary>
+    internal static bool IsReadable(ZeroKnowledgeProof proof) =>
+        proof.IssuerKey.Length == 64 && proof.Proof.Length <= MaxProofSize && !proof.Claim.DocType.Contains('\0')
+        && DateTimeOffset.TryParseExact(proof.Timestamp, "yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _);
+
+    /// <param name="memory">In a container, .NET says 75% of its limit.</param>
+    internal static int DefaultAtOnce(long memory, int processors) => (int)Math.Clamp(memory / 2 / MemoryForEach, 1, Math.Max(1, processors - 1));
+
+    private const string WhatToDo =
+        "In development, use PretendProofs from the package ZeroProofly.Testing instead. For real proofs, run the site on Linux x64, for example in the image mcr.microsoft.com/dotnet/aspnet:10.0-noble.";
+
+    internal const string CannotLoad =
+        "The library that checks proofs could not be loaded. It needs glibc 2.32, OpenSSL 3, zlib, zstd, and libstdc++ from GCC 11, or later ones. " +
+        "On Ubuntu 24.04, install libssl3t64, zlib1g, libzstd1 and libstdc++6. The image mcr.microsoft.com/dotnet/aspnet:10.0-noble has them all, but its small \"chiseled\" variant does not.";
+
+    internal static string? WhyUnsupported(bool isLinux, Architecture processor, string runtime) =>
+        !isLinux || processor != Architecture.X64 ? $"Real proofs can be checked on Linux x64 only, and this is {runtime}. {WhatToDo}"
+        : runtime.Contains("musl", StringComparison.Ordinal) || runtime.StartsWith("alpine", StringComparison.Ordinal) ? $"Real proofs can be checked only on a Linux with glibc. Alpine Linux has musl instead. {WhatToDo}"
+        : null;
+
+    private static ZeroKnowledgeProof ReadStoredProof()
+    {
+        using var file = typeof(LongfellowProofs).Assembly.GetManifestResourceStream("StoredProof.json")!;
+        return JsonSerializer.Deserialize<ZeroKnowledgeProof>(file)!;
+    }
+}

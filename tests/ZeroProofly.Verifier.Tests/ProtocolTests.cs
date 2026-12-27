@@ -316,16 +316,66 @@ public class ProtocolTests
         }
     }
 
+    /// <summary>A second request runs from start to end just before each store call of the first in turn.</summary>
     [Fact]
     public async Task Two_requests_started_together_leave_one_that_works()
     {
-        for (var round = 0; round < 20; round++)
+        foreach (var flow in new[] { ProofFlow.SameDevice, ProofFlow.OtherDevice })
         {
-            var requests = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => _site.NewVerifier().CreateRequestAsync(Site.Session, Site.Over18, ProofFlow.SameDevice))));
-            Assert.Equal(4, requests.Distinct().Count());
+            for (var at = 1; at <= 4; at++) // Remove the old, then add the session, the answer and the request.
+            {
+                ProofRequest? inner = null;
+                _site.Store.Reset();
+                _site.Store.Before = async call =>
+                {
+                    if (call != at) return;
+                    _site.Store.Before = null;
+                    inner = await _site.NewVerifier().CreateRequestAsync(Site.Session, Site.Over18, flow);
+                };
+                var outer = await _site.Verifier.CreateRequestAsync(Site.Session, Site.Over18, flow);
+                Assert.NotNull(inner);
+                Assert.Equal(1, await CountUsableAsync([outer, inner], flow));
+            }
         }
-        var last = await _site.AskAsync();
-        Assert.True((await _site.CompleteAsync(Asked.Code(await last.SendAsync(await last.ProveAsync())))).IsValid);
+    }
+
+    /// <summary>All of them reach the store before any may go on, so they really do overlap.</summary>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    public async Task Many_requests_started_together_leave_one_that_works(int count)
+    {
+        for (var round = 0; round < 10; round++)
+        {
+            var arrived = 0;
+            var everyone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _site.Store.Reset();
+            _site.Store.Before = call =>
+            {
+                if (Interlocked.Increment(ref arrived) == count) everyone.SetResult();
+                return everyone.Task.WaitAsync(TimeSpan.FromSeconds(30)); // Fails if they come one after another.
+            };
+            var requests = await Task.WhenAll(Enumerable.Range(0, count).Select(_ => Task.Run(() => _site.NewVerifier().CreateRequestAsync(Site.Session, Site.Over18, ProofFlow.SameDevice))));
+            _site.Store.Reset();
+            Assert.Equal(count, requests.Select(r => r.Link).Distinct().Count());
+            Assert.Equal(1, await CountUsableAsync(requests, ProofFlow.SameDevice));
+        }
+    }
+
+    /// <summary>Answers each request that still can be answered, and counts how many give this browser a result.</summary>
+    private async Task<int> CountUsableAsync(ProofRequest[] requests, ProofFlow flow)
+    {
+        var usable = 0;
+        foreach (var request in requests)
+        {
+            var requestId = System.Web.HttpUtility.ParseQueryString(new Uri(request.Link).Query)["request_uri"]!.Split('/')[^1];
+            if ((await _site.Verifier.GetRequestObjectAsync(requestId)).Status == 404) continue; // Replaced by another.
+            var asked = await _site.ReadAsync(request);
+            var reply = await asked.SendAsync(await asked.ProveAsync());
+            if (reply.Status != 200) continue;
+            if ((await _site.CompleteAsync(flow == ProofFlow.SameDevice ? Asked.Code(reply) : null)).IsValid) usable++;
+        }
+        return usable;
     }
 
     [Fact]

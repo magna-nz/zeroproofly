@@ -186,12 +186,19 @@ public class StrictCborTests
     }
 
     [Theory]
-    [InlineData(1951)]
-    [InlineData(1953)]
-    public void A_device_key_has_one_size(int size)
+    [InlineData(31, 32)]
+    [InlineData(33, 32)]
+    [InlineData(32, 31)]
+    [InlineData(32, 33)]
+    [InlineData(31, 33)] // Together these are as long as a good key.
+    [InlineData(33, 31)]
+    [InlineData(0, 64)]
+    public void Each_part_of_a_device_key_has_one_size(int x, int y)
     {
         var builder = new CredentialBuilder();
-        builder.DeviceKey.Set(-1, Bytes(new byte[size]));
+        builder.DeviceKey.Set(-2, Bytes(new byte[32])).Set(-3, Bytes(new byte[32]));
+        IssuerSigned.Parse(builder.Build()); // The control: only the size matters here.
+        builder.DeviceKey.Set(-2, Bytes(new byte[x])).Set(-3, Bytes(new byte[y]));
         Assert.Throws<MalformedMdocException>(() => IssuerSigned.Parse(builder.Build()));
     }
 

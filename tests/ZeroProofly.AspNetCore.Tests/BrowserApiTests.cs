@@ -512,6 +512,7 @@ public class BrowserApiTests
         page.Stalled = "/browser/answer";
         page.IsStillWaiting = true;
         page.Press(form);
+        Assert.Equal(3, page.Asked);
         page.Wait(60_000); // The wallet is done, so there is nothing to give up.
         page.Press(form);
         Assert.Equal((3, 2), (page.Asked, page.Forms.Count));

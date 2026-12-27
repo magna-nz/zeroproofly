@@ -23,6 +23,9 @@ public sealed class OpenIdVerifier
     private const int MaxEntriesPerSession = 30;
     private const int MaxReplaceAttempts = 10;
     private const string ClientIdPrefix = "x509_san_dns:";
+    /// <summary>For the EU's profile, whose requests are not signed (OpenID4VP 1.0, section 5.9.3).</summary>
+    private const string RedirectPrefix = "redirect_uri:";
+    private const string EuAgeScheme = "av://";
     private const string BrowserProtocol = "openid4vp-v1-signed";
     // A 360 KB proof grows by a third in base64, and again when it is encrypted.
     private const int MaxBytesPerFact = 768 * 1024;
@@ -59,7 +62,7 @@ public sealed class OpenIdVerifier
         _proofs = new CheckedProofs(options.Proofs);
         Validate(options, _proofs.SystemIds);
         (_options, _siteKeys, _trust, _store, _clock) = (options, siteKeys, trust, store, clock ?? TimeProvider.System);
-        _checker = new AnswerChecker(trust, _clock, _proofs);
+        _checker = new AnswerChecker(trust, _clock, _proofs, new UsedCredentials(store, options.Host));
         _trial = new TrialSigner(_clock);
     }
 
@@ -114,8 +117,10 @@ public sealed class OpenIdVerifier
         {
             var privateKey = P256.GeneratePrivateKey();
             var info = IsoEncryption.CreateInfo(RandomNumberGenerator.GetBytes(SecretSize), P256.GetPublicKey(privateKey));
-            Offer(IsoEncryption.Protocol, new JsonObject { ["deviceRequest"] = Base64Url.Encode(IsoRequest.Create(claims, _proofs.SystemIds)), ["encryptionInfo"] = info },
-                new SavedProtocol(null, privateKey, SessionTranscript.ForIsoBrowserApi(origin, info)));
+            // The EU's profile says that a site must also take the credential itself from a phone that cannot make a proof. Only its issuers may send one.
+            var allowsPlain = await FromAuthoritiesAsync(claims, ct).ConfigureAwait(false);
+            Offer(IsoEncryption.Protocol, new JsonObject { ["deviceRequest"] = Base64Url.Encode(IsoRequest.Create(claims, _proofs.SystemIds, zkRequired: !allowsPlain)), ["encryptionInfo"] = info },
+                new SavedProtocol(null, privateKey, SessionTranscript.ForIsoBrowserApi(origin, info), allowsPlain));
         }
 
         var (id, nonce) = (NewSecret(), NewSecret());
@@ -135,6 +140,74 @@ public sealed class OpenIdVerifier
         {
             requests.Add((JsonNode)new JsonObject { ["protocol"] = protocol, ["data"] = data });
             protocols.Add(protocol, saved);
+        }
+    }
+
+    /// <summary>
+    /// Starts a proof with the EU's profile of OpenID4VP, for its age verification app and others like it: an <c>av://</c> link that holds the whole request,
+    /// not signed, asking for the credential itself (<c>mso_mdoc</c>) and not for a proof, answered without encryption (SPEC.md section 7). It replaces the
+    /// session's earlier request of any kind, and is finished like <see cref="CreateRequestAsync"/>'s. The site then sees the credential: the fact, the
+    /// issuer's certificate, its dates and a device key. Each credential is accepted once.
+    /// </summary>
+    /// <param name="sessionId">As for <see cref="CreateRequestAsync"/>.</param>
+    /// <exception cref="InvalidOperationException">The policy is not one <c>age_over_NN</c> fact that an issuer with an authority, such as one of the EU's, is trusted for.</exception>
+    public async Task<ProofRequest> CreateEuAgeRequestAsync(string sessionId, ProofPolicy policy, ProofFlow flow, CancellationToken ct = default)
+    {
+        RequireSessionId(sessionId);
+        ArgumentNullException.ThrowIfNull(policy);
+        if (!Enum.IsDefined(flow)) throw new ArgumentOutOfRangeException(nameof(flow));
+        if (policy.Groups is not [[var claim]] || !await FromAuthoritiesAsync([claim], ct).ConfigureAwait(false))
+            throw new InvalidOperationException("The EU's way of asking is only for one age_over_NN fact that an issuer with an authority, such as one of the EU's, is trusted for.");
+
+        var (_, expiresAt) = NewLifetime();
+        var (id, answerId, state, nonce) = (NewSecret(), NewSecret(), NewSecret(), NewSecret());
+        var responseUri = $"{_options.ResponseUriBase}/{answerId}";
+        // Nothing is stored under the request key, because the link holds the whole request.
+        var saved = new SavedRequest(id, policy, flow, Convert.ToHexString(Key("state", state)), Convert.ToHexString(Key("request", NewSecret())),
+            RedirectPrefix + responseUri, nonce, responseUri, Key: null, EuAge: true);
+
+        var owner = Key("owner", sessionId);
+        await ReplaceSessionAsync(owner, sessionId, new SavedSession(id, policy, flow), expiresAt + MaxCheckTime + ResultLifetime, ct).ConfigureAwait(false);
+        await _store.TryAddAsync(owner, Key("answer", answerId), saved.ToBytes(), expiresAt, MaxEntriesPerSession, ct).ConfigureAwait(false);
+
+        (string Name, string Value)[] query =
+        [
+            ("response_type", "vp_token"), ("response_mode", "direct_post"), ("client_id", saved.ClientId), ("response_uri", responseUri),
+            ("dcql_query", RequestObject.CreatePlainQuery(claim).ToJsonString()), ("nonce", nonce), ("state", state),
+        ];
+        return new ProofRequest(EuAgeScheme + "?" + string.Join('&', query.Select(p => $"{p.Name}={Uri.EscapeDataString(p.Value)}")));
+    }
+
+    /// <summary>
+    /// Whether a link for this policy should use the EU's profile: it is one <c>age_over_NN</c> fact that an issuer with an authority is trusted for, and
+    /// none of our own issuers is. False if the trust source fails.
+    /// </summary>
+    internal async Task<bool> PrefersEuAgeAsync(ProofPolicy policy, CancellationToken ct)
+    {
+        if (policy.Groups is not [[var claim]] || !await FromAuthoritiesAsync([claim], ct).ConfigureAwait(false)) return false;
+        try
+        {
+            var trusted = await _trust.GetAsync(ct).ConfigureAwait(false);
+            return !(trusted.Issuers ?? []).Any(i => ZeroKnowledgeChecker.IsComplete(i) && ZeroKnowledgeChecker.Allows(i.AllowedClaims, claim));
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Whether issuers with an authority are trusted for each of these facts, which must all be <c>age_over_NN</c>. False if the trust source fails, so that a proof is required.</summary>
+    private async Task<bool> FromAuthoritiesAsync(IReadOnlyList<MdocClaim> claims, CancellationToken ct)
+    {
+        try
+        {
+            var trusted = await _trust.GetAsync(ct).ConfigureAwait(false);
+            if (trusted is not { AuthorityIssuers: { Count: > 0 } issuers, AuthorityChecks: not null }) return false;
+            return claims.All(c => AuthorityTrust.IsEuAge(c) && issuers.Any(i => i is { IssuerId: not null, AllowedClaims: not null, Anchors: not null } && ZeroKnowledgeChecker.Allows(i.AllowedClaims, c)));
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return false;
         }
     }
 
@@ -219,7 +292,7 @@ public sealed class OpenIdVerifier
             var isSameDevice = request.Flow == ProofFlow.SameDevice;
             var result = answer.IsError
                 ? new ProofResult(ProofFailure.Declined, [], isSameDevice)
-                : await _checker.CheckTokenAsync(request.Policy, request.SessionTranscript(), answer.VpToken, isSameDevice, ct).ConfigureAwait(false);
+                : await _checker.CheckTokenAsync(request.Policy, request.SessionTranscript(), answer.VpToken, isSameDevice, ct, plainOnly: request.EuAge).ConfigureAwait(false);
             var responseCode = isSameDevice ? NewSecret() : null;
             await SaveResultAsync(request.Id, responseCode, result, ct).ConfigureAwait(false);
 
@@ -350,7 +423,7 @@ public sealed class OpenIdVerifier
             {
                 if (encrypted is null) return null;
                 var response = IsoEncryption.Decrypt(saved.PrivateKey!, saved.Transcript, encrypted, maxBytes);
-                return () => _checker.CheckIsoAsync(request.Policy, saved.Transcript, response, relayProtected: true, CancellationToken.None);
+                return () => _checker.CheckIsoAsync(request.Policy, saved.Transcript, response, relayProtected: true, CancellationToken.None, saved.AllowsPlain);
             }
 
             if (encrypted is not null)

@@ -175,5 +175,5 @@ public class FlowTests
 
     [Fact]
     public void Only_the_contracts_types_are_public() =>
-        Assert.Equal(["ConsentFact", "ConsentRequest", "PretendProofs", "TestWallet", "WalletRefusedException"], typeof(TestWallet).Assembly.GetExportedTypes().Select(t => t.Name).Order());
+        Assert.Equal(["ConsentFact", "ConsentRequest", "PretendProofs", "TestAgeAuthority", "TestWallet", "WalletRefusedException"], typeof(TestWallet).Assembly.GetExportedTypes().Select(t => t.Name).Order());
 }

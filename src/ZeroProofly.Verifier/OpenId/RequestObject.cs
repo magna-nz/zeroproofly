@@ -77,6 +77,18 @@ internal static class RequestObject
         ["claims"] = new JsonArray(new JsonObject { ["path"] = new JsonArray(claim.Namespace, claim.Element), ["intent_to_retain"] = false }),
     };
 
+    /// <summary>The DCQL query of the EU's profile of OpenID4VP: the credential itself, for one fact (SPEC.md section 7).</summary>
+    public static JsonObject CreatePlainQuery(MdocClaim claim) => new()
+    {
+        ["credentials"] = new JsonArray(new JsonObject
+        {
+            ["id"] = SavedRequest.EntryIds(ProofPolicy.Require(claim))[0][0],
+            ["format"] = "mso_mdoc",
+            ["meta"] = new JsonObject { ["doctype_value"] = claim.DocType },
+            ["claims"] = new JsonArray(new JsonObject { ["path"] = new JsonArray(claim.Namespace, claim.Element), ["intent_to_retain"] = false }),
+        }),
+    };
+
     /// <summary>There is no standard for <c>zk_system_type</c> yet. These are the names that Multipaz reads.</summary>
     private static JsonObject CreateMeta(MdocClaim claim, IReadOnlyList<string> systemIds) =>
         new() { ["doctype_value"] = claim.DocType, ["zk_system_type"] = new JsonArray([.. systemIds.Select(Describe)]) };

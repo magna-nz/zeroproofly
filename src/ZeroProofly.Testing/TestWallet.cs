@@ -36,6 +36,12 @@ public sealed class TestWallet
         (_http, _trust, _clock) = (new WalletHttp(http), trust, clock ?? TimeProvider.System);
     }
 
+    /// <summary>
+    /// False for a phone that cannot make proofs. It then shows a credential itself, but only one from an issuer with an authority (<see cref="TestAgeAuthority"/>),
+    /// and only where the request allows that, as the EU's profile says. Credentials from ZeroProofly's own issuers are never shown.
+    /// </summary>
+    public bool CanMakeProofs { get; init; } = true;
+
     /// <summary>Unused and still valid.</summary>
     public int CredentialsLeft(MdocClaim claim)
     {
@@ -115,15 +121,26 @@ public sealed class TestWallet
         }
     }
 
-    /// <summary>Uses the first group it can satisfy. Returns the page to open next, if any.</summary>
+    /// <summary>From an issuer with an authority.</summary>
+    internal void Add(IEnumerable<WalletCredential> credentials)
+    {
+        lock (_lock) _credentials.AddRange(credentials);
+    }
+
+    /// <summary>
+    /// Uses the first group it can satisfy. Returns the page to open next, if any. An <c>openid4vp://</c> link is answered with proofs. An <c>av://</c> link,
+    /// the EU's profile, is answered with a credential itself, only from an issuer with an authority, and each such credential is used once.
+    /// </summary>
     /// <param name="consent">Called once every check has passed. Return false to decline, which uses up nothing.</param>
     /// <exception cref="WalletRefusedException">A check failed, or the request or a credential expired before the user agreed.</exception>
     public async Task<string?> PresentAsync(string requestLink, Func<ConsentRequest, bool> consent, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(consent);
+        ArgumentNullException.ThrowIfNull(requestLink);
+        if (requestLink.StartsWith(EuAgeRequest.Scheme + ":", StringComparison.Ordinal)) return await PresentEuAgeAsync(requestLink, consent, ct).ConfigureAwait(false);
         var request = await SiteRequest.FetchAsync(_http, requestLink, _clock, ct).ConfigureAwait(false);
         var reply = request.Reply!;
-        if (Agree(request.Groups, request.Host, request.ExpiresAt, consent) is not { } agreed)
+        if (Agree(request.Groups, request.Host, request.ExpiresAt, consent, CanProve) is not { } agreed)
             return await PostAsync(reply, new() { ["error"] = "access_denied", ["state"] = reply.State }, ct).ConfigureAwait(false);
 
         var token = await ProveAsync(agreed, request, ct).ConfigureAwait(false);
@@ -151,16 +168,28 @@ public sealed class TestWallet
         if (name == IsoEncryption.Protocol)
         {
             var request = BrowserRequests.ReadIso(data, origin);
-            if (Agree([request.Facts], page.Host, DateTimeOffset.MaxValue, consent) is not { } agreed) return null;
-            var documents = new List<byte[]>();
+            // A request that would take a credential itself is answered only with one from an issuer with an authority, which cannot make pretend proofs.
+            // ZeroProofly's own issuers' credentials are never shown, so for them such a request is refused, and they always prove.
+            bool CanAnswer(WalletCredential c) => c.FromAuthority ? !request.ZkRequired : request.ZkRequired && CanProve(c);
+            lock (_lock)
+                Json.Require(request.ZkRequired || request.Facts.All(f => Usable(f.Claim).Any(CanAnswer)),
+                    "zkRequired must be true. This wallet never shows a credential itself, except one from an issuer with an authority.");
+            if (Agree([request.Facts], page.Host, DateTimeOffset.MaxValue, consent, CanAnswer) is not { } agreed) return null;
+            var (proofs, plain) = (new List<byte[]>(), new List<byte[]>());
             foreach (var (credential, i) in agreed.Chosen.Select((c, i) => (c, i)))
-                documents.Add(await PretendProofs.CreateDocumentAsync(credential, request.Transcript, _clock.GetUtcNow(), requestId: i, ct).ConfigureAwait(false));
-            answer["response"] = IsoEncryption.Encrypt(request.EncryptionInfo, request.Transcript, PretendProofs.WriteResponse(documents));
+            {
+                if (!credential.FromAuthority)
+                    proofs.Add(await PretendProofs.CreateDocumentAsync(credential, request.Transcript, _clock.GetUtcNow(), requestId: i, ct).ConfigureAwait(false));
+                else
+                    plain.Add(await AuthorityCredentials.CreateDocumentAsync(credential.IssuerSigned, credential.Key, request.Transcript, ct: ct).ConfigureAwait(false));
+            }
+            var response = plain.Count == 0 ? PretendProofs.WriteResponse(proofs) : AuthorityCredentials.WriteResponse(plain, proofs);
+            answer["response"] = IsoEncryption.Encrypt(request.EncryptionInfo, request.Transcript, response);
         }
         else
         {
             var request = SiteRequest.ReadFromBrowser(data.RequiredText("request", "The request"), origin, _clock);
-            if (Agree(request.Groups, page.Host, request.ExpiresAt, consent) is not { } agreed) return null;
+            if (Agree(request.Groups, page.Host, request.ExpiresAt, consent, CanProve) is not { } agreed) return null;
             var token = await ProveAsync(agreed, request, ct).ConfigureAwait(false);
             if (request.EncryptionKey is { } key) answer["response"] = Encrypt(key, new() { ["vp_token"] = token });
             else answer["vp_token"] = token;
@@ -170,14 +199,33 @@ public sealed class TestWallet
 
     private sealed record Agreed(AskedFact[] Asked, WalletCredential[] Chosen);
 
+    /// <summary>Only ZeroProofly's own issuers' credentials work with <see cref="PretendProofs"/>.</summary>
+    private bool CanProve(WalletCredential credential) => CanMakeProofs && !credential.FromAuthority;
+
+    /// <summary>The EU's profile of OpenID4VP: the credential itself, from an issuer with an authority.</summary>
+    private async Task<string?> PresentEuAgeAsync(string requestLink, Func<ConsentRequest, bool> consent, CancellationToken ct)
+    {
+        var request = EuAgeRequest.Read(requestLink);
+        var reply = new SiteReply(request.ResponseUri, request.State ?? "");
+        Dictionary<string, string> Form(string name, string value) => request.State is null ? new() { [name] = value } : new() { [name] = value, ["state"] = request.State };
+        if (Agree([[request.Fact]], request.Host, DateTimeOffset.MaxValue, consent, c => c.FromAuthority) is not { } agreed)
+            return await PostAsync(reply, Form("error", "access_denied"), ct).ConfigureAwait(false);
+
+        var credential = agreed.Chosen[0];
+        var document = await AuthorityCredentials.CreateDocumentAsync(credential.IssuerSigned, credential.Key, request.SessionTranscript(), ct: ct).ConfigureAwait(false);
+        var token = new JsonObject { [request.Fact.Id] = new JsonArray(Base64Url.Encode(AuthorityCredentials.WriteResponse([document]))) };
+        return await PostAsync(reply, Form("vp_token", token.ToJsonString()), ct).ConfigureAwait(false);
+    }
+
     /// <summary>Chooses credentials for the first group it can, asks the user, and forgets them. Null if the user says no.</summary>
-    private Agreed? Agree(IReadOnlyList<AskedFact[]> groups, string host, DateTimeOffset expiresAt, Func<ConsentRequest, bool> consent)
+    /// <param name="canUse">Which credentials can answer this request.</param>
+    private Agreed? Agree(IReadOnlyList<AskedFact[]> groups, string host, DateTimeOffset expiresAt, Func<ConsentRequest, bool> consent, Func<WalletCredential, bool> canUse)
     {
         AskedFact[] asked;
         WalletCredential[] chosen;
         lock (_lock)
         {
-            (asked, chosen) = groups.Select(group => (group, Choose(group))).FirstOrDefault(c => c.Item2 is not null) is ({ } group, { } found)
+            (asked, chosen) = groups.Select(group => (group, Choose(group, canUse))).FirstOrDefault(c => c.Item2 is not null) is ({ } group, { } found)
                 ? (group, found) : throw Json.Refuse("There are not enough unused credentials for this request.");
         }
 
@@ -220,12 +268,12 @@ public sealed class TestWallet
     }
 
     /// <summary>A different credential for every fact, or null if there are not enough. Call inside the lock.</summary>
-    private WalletCredential[]? Choose(AskedFact[] group)
+    private WalletCredential[]? Choose(AskedFact[] group, Func<WalletCredential, bool> canUse)
     {
         var chosen = new List<WalletCredential>();
         foreach (var fact in group)
         {
-            if (Usable(fact.Claim).FirstOrDefault(c => !chosen.Contains(c)) is not { } credential) return null;
+            if (Usable(fact.Claim).FirstOrDefault(c => canUse(c) && !chosen.Contains(c)) is not { } credential) return null;
             chosen.Add(credential);
         }
         return [.. chosen];

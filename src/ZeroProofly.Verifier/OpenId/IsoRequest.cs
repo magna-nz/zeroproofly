@@ -9,7 +9,8 @@ namespace ZeroProofly.Verifier.OpenId;
 internal static class IsoRequest
 {
     /// <param name="claims">One request for each, because each is in a credential of its own.</param>
-    public static byte[] Create(IReadOnlyList<MdocClaim> claims, IReadOnlyList<string> systemIds)
+    /// <param name="zkRequired">False only where a credential shown without a proof is allowed: for the EU's issuers, as its profile says. A proof is still preferred.</param>
+    public static byte[] Create(IReadOnlyList<MdocClaim> claims, IReadOnlyList<string> systemIds, bool zkRequired = true)
     {
         var writer = StrictCbor.Writer();
         writer.WriteStartMap(2);
@@ -21,7 +22,7 @@ internal static class IsoRequest
         {
             writer.WriteStartMap(1);
             writer.WriteTextString("itemsRequest");
-            writer.WriteEncodedValue(StrictCbor.Embed(CreateItems(claim, systemIds)));
+            writer.WriteEncodedValue(StrictCbor.Embed(CreateItems(claim, systemIds, zkRequired)));
             writer.WriteEndMap();
         }
         writer.WriteEndArray();
@@ -29,7 +30,7 @@ internal static class IsoRequest
         return writer.Encode();
     }
 
-    private static byte[] CreateItems(MdocClaim claim, IReadOnlyList<string> systemIds)
+    private static byte[] CreateItems(MdocClaim claim, IReadOnlyList<string> systemIds, bool zkRequired)
     {
         var writer = StrictCbor.Writer();
         writer.WriteStartMap(3);
@@ -52,7 +53,7 @@ internal static class IsoRequest
         foreach (var systemId in systemIds) WriteSystem(writer, RequestObject.Describe(systemId));
         writer.WriteEndArray();
         writer.WriteTextString("zkRequired");
-        writer.WriteBoolean(true);
+        writer.WriteBoolean(zkRequired);
         writer.WriteEndMap();
         writer.WriteEndMap();
         writer.WriteEndMap();

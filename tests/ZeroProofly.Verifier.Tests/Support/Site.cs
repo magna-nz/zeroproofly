@@ -197,5 +197,10 @@ internal sealed class SpyStore(ITransactionStore inner) : ITransactionStore
         return Leave(await inner.TakeAsync(key), ct);
     }
 
-    public Task<bool> TryMarkUsedAsync(byte[] key, DateTimeOffset expiresAt, CancellationToken ct = default) => throw new NotSupportedException("The verifier needs no marks.");
+    /// <summary>Only for credentials shown without a proof, which are single-use.</summary>
+    public async Task<bool> TryMarkUsedAsync(byte[] key, DateTimeOffset expiresAt, CancellationToken ct = default)
+    {
+        await Enter(key);
+        return Leave(await inner.TryMarkUsedAsync(key, expiresAt), ct);
+    }
 }

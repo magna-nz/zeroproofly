@@ -29,6 +29,22 @@ public sealed class BrowserProofs(OpenIdVerifier verifier, ILogger<BrowserProofs
     }
 
     /// <summary>
+    /// The same with the EU's profile of OpenID4VP: an <c>av://</c> link, for the EU's age verification app and others like it when the browser's API cannot be
+    /// used. Only for one <c>age_over_NN</c> fact that an issuer with an authority, such as one of the EU's, is trusted for. The site then sees the credential
+    /// itself, as SPEC.md section 7 says. A Content-Security-Policy with form-action must allow <c>av:</c>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The policy is not such a fact.</exception>
+    public Task<ProofRequest> StartEuAgeAsync(HttpContext context, ProofPolicy policy, ProofFlow flow, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return verifier.CreateEuAgeRequestAsync(OpenSession(context), policy, flow, ct);
+    }
+
+    /// <summary>The EU's way for a policy that only issuers with an authority can meet, and the signed link otherwise.</summary>
+    internal async Task<ProofRequest> StartLinkAsync(HttpContext context, ProofPolicy policy, ProofFlow flow, CancellationToken ct) =>
+        await verifier.PrefersEuAgeAsync(policy, ct) ? await StartEuAgeAsync(context, policy, flow, ct) : await StartAsync(context, policy, flow, ct);
+
+    /// <summary>
     /// The same through the browser's Digital Credentials API, for a page with a script of your own. Needs <see cref="OpenIdVerifierOptions.Origin"/>.
     /// Your script gives the request to <c>navigator.credentials.get</c>, and posts the answer to an address that calls <see cref="ReceiveBrowserAnswerAsync"/>.
     /// <c>MapZeroProoflyCheck</c> does all of this with <c>browserApi: true</c>.

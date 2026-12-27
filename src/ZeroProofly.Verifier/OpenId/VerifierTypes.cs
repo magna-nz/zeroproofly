@@ -45,8 +45,13 @@ public enum ProofFailure
     None, NotAnswered, Declined, Malformed, ProfileViolation, WrongClaim, TrustUnavailable, UntrustedIssuer, NotValidNow,
     /// <summary>The proof does not hold. It does not say which part is wrong.</summary>
     InvalidProof,
-    /// <summary>Your <see cref="IZeroKnowledgeProofs"/> failed, so nothing is known about the proof.</summary>
+    /// <summary>
+    /// Your <see cref="IZeroKnowledgeProofs"/> failed, so nothing is known about the proof. For a credential shown without a proof, the store could not
+    /// remember that it was used.
+    /// </summary>
     CheckUnavailable,
+    /// <summary>A credential shown without a proof was shown before. The EU's profile makes each of them single-use.</summary>
+    AlreadyUsed,
 }
 
 /// <param name="Failure">Log it, but show users one general message.</param>

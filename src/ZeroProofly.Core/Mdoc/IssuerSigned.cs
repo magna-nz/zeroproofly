@@ -45,6 +45,16 @@ public sealed class IssuerSigned
     public byte[] CertificateDer => _issuerAuth.CertificateDer!;
     public IReadOnlyList<string> UnknownFields => _unknown;
 
+    /// <summary>How many namespaces were disclosed, counting empty ones.</summary>
+    internal int NamespaceCount => _namespaceCount;
+    internal string MsoVersion => _mso.Version;
+    internal string DigestAlgorithm => _mso.HashAlgorithm;
+    internal long IssuerAlgorithm => _issuerAuth.Algorithm;
+    internal long DeviceKeyType => _mso.DeviceKeyType;
+    internal long DeviceKeyCurve => _mso.DeviceKeyCurve;
+    /// <summary>The bytes that the issuer signed, as received: <c>24(MSO)</c>. Different for every credential.</summary>
+    internal ReadOnlySpan<byte> SignedPayload => _payload;
+
     /// <exception cref="MalformedMdocException"></exception>
     public static IssuerSigned Parse(ReadOnlyMemory<byte> cbor) => StrictCbor.Parse(cbor, bytes => new IssuerSigned(bytes));
 

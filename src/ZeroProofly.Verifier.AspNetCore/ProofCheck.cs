@@ -114,7 +114,8 @@ internal static class ProofCheck
     {
         Protect(context.Response);
         if (IsFromAnotherSite(context)) return;
-        var request = await proofs.StartAsync(context, policy, ProofFlow.SameDevice, context.RequestAborted);
+        // The EU's age app reads only its own kind of link, so a fact that only the EU's issuers can state is asked for in its way.
+        var request = await proofs.StartLinkAsync(context, policy, ProofFlow.SameDevice, context.RequestAborted);
         context.Response.Cookies.Append(CookieName, $"{Escape((context.Request.PathBase + context.Request.Path).Value!.TrimEnd('/'))}/finish", Cookie);
         context.Response.StatusCode = StatusCodes.Status303SeeOther;
         context.Response.Headers.Location = request.Link;

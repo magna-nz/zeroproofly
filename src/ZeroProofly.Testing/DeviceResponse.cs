@@ -113,7 +113,7 @@ internal sealed class DeviceResponse
     }
 
     /// <summary>Encodes <c>24(DeviceAuthentication)</c>, which the device signs.</summary>
-    private static byte[] DeviceAuthentication(ReadOnlyMemory<byte> sessionTranscript, string docType, ReadOnlyMemory<byte> deviceNamespaces)
+    internal static byte[] DeviceAuthentication(ReadOnlyMemory<byte> sessionTranscript, string docType, ReadOnlyMemory<byte> deviceNamespaces)
     {
         StrictCbor.Open(sessionTranscript);
         var writer = StrictCbor.Writer();

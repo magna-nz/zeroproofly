@@ -219,6 +219,7 @@ public class BrowserApiTests
             page.Wallet = requests => wallet.AnswerBrowserAsync(requests, Origin, _ => true, protocol).Result!;
             page.Fetched.Clear();
             page.Press(page.NewForm(attributes));
+            page.RunTimers();
             Assert.Equal(["/wine/browser", "/wine/browser/answer"], page.Fetched);
             var sent = page.Forms[^1];
             Assert.Equal((false, "post", Origin + "/wine/finish"), (sent.ByBrowser, sent.Method, sent.Action));
@@ -351,22 +352,20 @@ public class BrowserApiTests
         await using var app = await StartAsync();
         using var browser = app.Browser();
         var page = await Page.OpenAsync(browser);
-        var form = page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }""");
         page.Stalled = "/browser";
-        page.Press(form);
+        page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""));
         Assert.Equal((false, "/wine"), page.Forms.Select(f => (f.ByBrowser, f.Action)).Single());
         Assert.Equal(4000, page.Waited);
 
         page.Stalled = null;
         page.Run("navigator.userActivation.isActive = false;");
-        page.Press(form);
+        page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""));
         Assert.Equal((false, "/wine"), (page.Forms[^1].ByBrowser, page.Forms[^1].Action));
         Assert.Equal(2, page.Forms.Count);
-        Assert.False(page.ShowsHelp(form));
 
         page.Run("navigator.userActivation = undefined;"); // A browser that cannot say.
         Assert.Equal(0, page.Asked);
-        page.Press(form);
+        page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""));
         Assert.Equal(1, page.Asked);
     }
 
@@ -485,12 +484,76 @@ public class BrowserApiTests
         Assert.Single(page.Forms);
     }
 
+    /// <summary>The page stays until the site replies, which can take a while.</summary>
+    [Fact]
+    public async Task Nothing_new_starts_while_a_check_finishes()
+    {
+        await using var app = await StartAsync();
+        using var browser = app.Browser();
+        var wallet = await WalletAsync(app, 3);
+        var page = await Page.OpenAsync(browser);
+        page.Wallet = requests => wallet.AnswerBrowserAsync(requests, Origin, _ => true).Result!;
+        var form = page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }""");
+        page.Press(form);
+        page.Press(form);
+        Assert.Single(page.Forms);
+        Assert.Equal(1, page.Asked);
+        page.RunTimers(); // The site never replied, or the visitor came back.
+        page.Press(form);
+        Assert.Equal(2, page.Asked);
+        page.RunTimers();
+
+        page.Stalled = "/browser/answer";
+        page.IsStillWaiting = true;
+        page.Press(form);
+        page.Run("now = 60000;"); // The wallet is done, so there is nothing to give up.
+        page.Press(form);
+        Assert.Equal((3, 2), (page.Asked, page.Forms.Count));
+    }
+
+    [Fact]
+    public async Task After_a_failed_start_the_next_press_uses_the_link_too()
+    {
+        await using var app = await StartAsync();
+        using var browser = app.Browser();
+        var page = await Page.OpenAsync(browser);
+        page.Intercept = _ => (500, "");
+        var form = page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }""");
+        page.Press(form);
+        page.Intercept = null;
+        page.Press(form); // Asking a wallet now would spoil the link that is on its way.
+        Assert.Equal([false, true], page.Forms.Select(f => f.ByBrowser));
+        Assert.Equal(["/wine/browser"], page.Fetched);
+    }
+
+    [Fact]
+    public async Task The_link_is_used_even_if_the_page_replaced_the_button()
+    {
+        await using var app = await StartAsync();
+        using var browser = app.Browser();
+        var page = await Page.OpenAsync(browser, "listeners.push(event => event.submitter.form = null);");
+        page.Intercept = _ => (500, "");
+        page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""), "'method', 'qr'");
+        Assert.Equal((false, "/wine"), page.Forms.Select(f => (f.ByBrowser, f.Action)).Single());
+    }
+
+    [Fact]
+    public async Task A_form_with_no_address_goes_to_the_page_itself()
+    {
+        await using var app = await StartAsync();
+        using var browser = app.Browser();
+        var page = await Page.OpenAsync(browser, "document.baseURI = 'https://shop.example/elsewhere/';");
+        page.Press(page.NewForm("""{ "data-zeroproofly": "" }"""));
+        Assert.Equal(["/wine/browser"], page.Fetched);
+    }
+
     [Fact]
     public async Task A_form_that_the_app_stopped_is_left_alone()
     {
         await using var app = await StartAsync();
         using var browser = app.Browser();
-        var page = await Page.OpenAsync(browser, "listeners.push(event => event.preventDefault());");
+        var page = await Page.OpenAsync(browser);
+        page.Run("listeners.push(event => event.preventDefault());"); // Also if the app's script comes later.
         page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""));
         Assert.Empty(page.Fetched);
         Assert.Empty(page.Forms);

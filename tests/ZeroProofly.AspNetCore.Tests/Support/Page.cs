@@ -17,12 +17,12 @@ internal sealed class Page
     public sealed record Sent(bool ByBrowser, string Method, string Action, IReadOnlyDictionary<string, string> Fields);
 
     private const string Browser = """
-        const listeners = [], early = [], sent = [];
+        const listeners = [], early = [], late = [], timers = [], sent = [];
         let now = 0, firing = false;
         const Date = { now: () => now };
-        const setTimeout = later => Promise.resolve().then(later);
+        const setTimeout = (later, time) => time > 0 ? timers.push(later) : Promise.resolve().then(later);
         class AbortController { constructor() { this.signal = { aborted: false }; } abort() { this.signal.aborted = true; } }
-        const window = { addEventListener: (name, listener) => early.push(listener), removeEventListener: (name, listener) => early.splice(early.indexOf(listener), 1) };
+        const window = { addEventListener: (name, listener, isFirst) => (isFirst ? early : late).push(listener), removeEventListener: (name, listener) => early.splice(early.indexOf(listener), 1) };
         class HTMLFormElement {
           constructor(attributes) { this.attributes = attributes ?? {}; this.children = []; this.help = { hidden: true }; }
           hasAttribute(name) { return name in this.attributes; }
@@ -30,7 +30,10 @@ internal sealed class Page
           querySelectorAll(selector) { return selector === "[data-zeroproofly-retry]" ? [this.help] : []; }
           append(child) { this.children.push(child); }
           submit() { send(this, false); }
-          requestSubmit(button) { press(this, button ?? null, false); }
+          requestSubmit(button) {
+            if (button && button.form !== this) throw new Error("NotFoundError");
+            press(this, button ?? null, false);
+          }
         }
         const send = (form, byBrowser, button) => sent.push({ byBrowser, method: form.method ?? "post", action: button?.getAttribute("formaction") ?? form.action ?? form.getAttribute("action"),
           fields: Object.fromEntries([...form.children, ...(button?.name ? [button] : [])].map(c => [c.name, c.value])) });
@@ -62,10 +65,11 @@ internal sealed class Page
         } } };
         class DigitalCredential { static userAgentAllowsProtocol(name) { return host.Allows(name); } }
         const press = (form, submitter = null, byBrowser = true) => {
+          if (submitter) submitter.form ??= form;
           if (firing) return; // A form cannot be sent again from its own event.
           const event = { target: form, submitter, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopImmediatePropagation() { this.stopped = true; } };
           firing = true;
-          for (const listener of [...early, ...listeners]) if (!event.stopped) listener(event);
+          for (const listener of [...early, ...listeners, ...late]) if (!event.stopped) listener(event);
           firing = false;
           if (!event.defaultPrevented) send(form, byBrowser, submitter);
         };
@@ -83,6 +87,8 @@ internal sealed class Page
 
     /// <summary>The end of an address that never answers.</summary>
     public string? Stalled { get; set; }
+    /// <summary>The time limit is not over yet.</summary>
+    public bool IsStillWaiting { get; set; }
     /// <summary>How many milliseconds the script waited for it. 0 is for ever.</summary>
     public double Waited { get; private set; }
     public int Asked { get; private set; }
@@ -110,6 +116,9 @@ internal sealed class Page
         _engine.Invoke(_engine.Evaluate("press"), form, _engine.Evaluate(button is null ? "null" : $"newButton({button})"));
         _engine.Advanced.ProcessTasks();
     }
+
+    /// <summary>Much later.</summary>
+    public void RunTimers() => Run("for (const timer of timers.splice(0)) timer();");
 
     public bool ShowsHelp(JsValue form) => !form.Get("help").Get("hidden").AsBoolean();
 
@@ -149,7 +158,7 @@ internal sealed class Page
             return true;
         }
 
-        public bool GivesUp(string url, double time) => (page.Waited = time) > 0;
+        public bool GivesUp(string url, double time) => (page.Waited = time) > 0 && !page.IsStillWaiting;
 
         public string Ask(string digital)
         {

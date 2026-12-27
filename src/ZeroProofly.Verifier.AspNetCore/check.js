@@ -9,9 +9,10 @@
   const protocols = ["org-iso-mdoc", "openid4vp-v1-signed"];
   const startTime = 4000; // Browsers open a wallet only for about 5 seconds after a press.
   const answerTime = 120000; // Longer than the site takes at most.
+  const leaveTime = 10000; // For the site to reply to the last step. Until then the page is still there.
   let busy = false; // One at a time, because the site keeps only the newest request of each visitor.
   let giveUp = null; // Stops waiting for a wallet. False if it was only just asked.
-  const refused = new WeakSet(); // Forms whose last try gave nothing. The next one is sent as usual.
+  const refused = new WeakSet(); // Forms whose last try gave nothing. After that they are sent as usual.
 
   const isAllowed = protocol => typeof DigitalCredential.userAgentAllowsProtocol !== "function" || DigitalCredential.userAgentAllowsProtocol(protocol);
   const isSupported = () => typeof DigitalCredential === "function" && typeof navigator.credentials?.get === "function" && protocols.some(isAllowed);
@@ -19,11 +20,12 @@
   const post = (url, body, time) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(time) });
 
   const sendAsUsual = async (form, button) => {
+    refused.add(form); // Asking a wallet now would spoil the link that is on its way.
     await new Promise(done => setTimeout(done)); // A form cannot be sent from its own submit event, if that is not over yet.
     const stop = event => event.stopImmediatePropagation(); // The page's scripts have seen this press already.
     window.addEventListener("submit", stop, true);
     try {
-      HTMLFormElement.prototype.requestSubmit.call(form, button); // Not submit(), which forgets what the pressed button says.
+      HTMLFormElement.prototype.requestSubmit.call(form, button?.form === form ? button : null); // Not submit(), which forgets what the pressed button says.
     } finally {
       window.removeEventListener("submit", stop, true);
     }
@@ -88,9 +90,11 @@
       // Then the site says that it did not work.
     }
     finish(check, code);
+    await new Promise(done => setTimeout(done, leaveTime)); // Another check now would stop this one.
   };
 
-  document.addEventListener("submit", event => {
+  // On the window, so that the page's own scripts can stop the form first.
+  window.addEventListener("submit", event => {
     const form = event.target;
     if (event.defaultPrevented || !form.hasAttribute("data-zeroproofly") || !isSupported()) return;
     const action = event.submitter?.getAttribute("formaction") ?? form.getAttribute("action");

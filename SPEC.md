@@ -68,6 +68,20 @@ A wallet should refuse a credential with any other field, encoding or fixed valu
 - A proof hides the credential's dates, but shows that the credential is valid at the time in the answer: the circuit checks `validFrom <= time <= validUntil`. Whoever has an issuer's key can write any dates, though. So a site **must** accept a certificate only while a credential made on schedule could still be valid: it was current on the Monday of this week or of one of the last `lifetimeWeeks` weeks, and it covers that week's credentials. A stolen key then works for weeks, not for the life of its certificate. This also stops an issuer from marking people with certificates of their own.
 - An app can have its own `ITrustSource`. An issuer that it lists twice, or whose entry is broken, is refused with `TrustUnavailable`, and the others still work. A signed trust list, or a site's settings, with a broken entry is refused **as a whole**, so that the mistake is noticed.
 
+### Issuers with an authority
+
+An `AuthorityIssuer`, such as one on the EU's age verification list, has trust anchors in place of weekly certificates. Its credentials are signed with a document signing certificate that the wallet sends. A site tries these issuers only for a certificate that none of its own issuers lists, and **must** accept one only if:
+
+- It is a listed anchor exactly, and that anchor is not an authority. **Never** trust the issuer of such an anchor.
+- Or a listed authority (basicConstraints CA) signed it with ES256, checked over the received bytes, with **no** certificate between. The authority **must** be valid now, have a P-256 key, and allow `keyCertSign` if it limits its key. The certificate's issuer **must** be the authority's subject.
+- The certificate is strict DER, version 3, valid now, not a CA, has a P-256 key, and allows `digitalSignature` if it limits its key. An unknown critical extension, or a critical Extended Key Usage without mdoc signing, refuses it.
+- The fact is `age_over_NN` (two digits, not `00`) in document type and namespace `eu.europa.ec.av.1`, and the issuer is trusted for it. Such an issuer may be trusted for nothing else.
+- Exactly one issuer vouches for it, and its key is not one of our own issuers'. Otherwise it is refused with `TrustUnavailable`: the list is wrong, not the wallet.
+- It is not revoked. `IRevocationCheck` answers from lists fetched earlier, never while a visitor waits. Revoked is `UntrustedIssuer`. Unknown, such as a list that cannot be fetched, is accepted with a warning, as the EU says, or refused with `TrustUnavailable` if `RefuseUnknownRevocation` is set.
+- Then the time and the mathematics, as for any proof.
+
+These certificates last years, and an authority can make any number, so an issuer could mark people with certificates of their own. After the mathematics holds, a site records each new certificate for each issuer in its store, by hashes of the issuer and the certificate only, with times rounded up to a day. More than 3 new ones in 30 days logs a warning. With `BlockAboveLimit`, proofs with a certificate above the limit are refused with `UntrustedIssuer` until the window moves on. This does not stop an issuer and a site that work together.
+
 ## 5. JSON and JWT rules
 
 - Duplicate names, trailing content and nesting deeper than 16 are refused. Unknown JSON fields are ignored, as the standards require.

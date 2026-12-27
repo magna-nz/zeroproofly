@@ -16,6 +16,8 @@ namespace ZeroProofly.Verifier.Tests;
 /// through Chrome's Digital Credentials API, with <c>org-iso-mdoc</c>. Its credential came from the EU's test issuer, with no personal data.
 /// In vectors/eu-age-app, <c>response.cbor</c> is the answer after the site decrypted it, and <c>transcript.cbor</c> the session transcript of that request.
 /// ZeroProofly.Longfellow.Tests checks the same proof's mathematics, from <c>eu-age-app.json</c>. See design/eu-age-trust.md.
+/// <c>issuer-ca.der</c> is "Age Verification Issuer CA 01", the EU reference issuer's authority, from the service "Age Verification Reference Implementation"
+/// on the EU's test list, https://acceptance.trust.tech.ec.europa.eu/lists/age-verification/av-tl.xml (sequence 19), read on 28 December 2026.
 /// </summary>
 public class EuAgeAppTests
 {
@@ -26,6 +28,11 @@ public class EuAgeAppTests
 
     /// <summary>"Age Verification DS - 003", from the EU reference issuer, which is on the EU's test list of age issuers.</summary>
     private const string SignerSha256 = "73cef758f3486965cd84679380c5dc02a4b0cce4686fb46e8baf6fbc9ce60476";
+
+    /// <summary>"Age Verification Issuer CA 01", as the EU's test list has it.</summary>
+    private const string AuthoritySha256 = "edacf96827f6dfc280411792a00ab6d002becda099aa7f1e1ada019ba86a08c5";
+    private static readonly byte[] Authority = Read("issuer-ca.der");
+    private const string EuIssuerId = "eu-av:EU:reference";
 
     private static byte[] Read(string name) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "vectors", "eu-age-app", name));
 
@@ -95,17 +102,72 @@ public class EuAgeAppTests
              Convert.ToHexStringLower(SHA256.HashData(der))));
     }
 
-    public static TheoryData<string> Trusts => ["no issuer", "our own age issuer and others"];
+    [Fact]
+    public void The_authority_is_the_one_on_the_eus_test_list()
+    {
+        using var authority = X509CertificateLoader.LoadCertificate(Authority);
+        Assert.Equal(("Age Verification Issuer CA 01", AuthoritySha256), (authority.GetNameInfo(X509NameType.SimpleName, forIssuer: false), Convert.ToHexStringLower(SHA256.HashData(Authority))));
+        Assert.True(Assert.Single(authority.Extensions.OfType<X509BasicConstraintsExtension>()).CertificateAuthority);
+    }
 
-    /// <summary>
-    /// When ZeroProofly can trust the EU's issuers, this test must change. Until then, a site must refuse the answer before the mathematics, also when it
-    /// trusts another issuer for the same fact.
-    /// </summary>
+    private static TrustSnapshot TrustingTheEu(List<string>? warnings = null, MdocClaim? fact = null) => new TrustSnapshot([], [])
+    {
+        AuthorityIssuers = [new AuthorityIssuer(EuIssuerId, new HashSet<MdocClaim> { fact ?? MdocClaim.AgeOver18 }, [Authority])],
+        AuthorityChecks = new AuthorityChecks
+        {
+            Store = new InMemoryTransactionStore(new TestClock(AnsweredAt)),
+            Revocation = new NotRevoked(),
+            Warn = m => warnings?.Add(m),
+        },
+    };
+
+    private sealed class NotRevoked : IRevocationCheck
+    {
+        public Task<RevocationStatus> CheckAsync(byte[] certificate, byte[]? issuer, CancellationToken ct = default) => Task.FromResult(RevocationStatus.NotRevoked);
+    }
+
+    /// <summary>With the EU's test authority as an anchor, and a stand-in that says the mathematics holds, the whole answer is accepted.</summary>
+    [Fact]
+    public async Task A_site_that_trusts_the_eus_test_authority_accepts_it()
+    {
+        var circuits = new Circuits();
+        var warnings = new List<string>();
+        var checker = new AnswerChecker(new StaticTrustSource(TrustingTheEu(warnings)), new TestClock(AnsweredAt), circuits);
+        var result = await checker.CheckIsoAsync(Over18, Transcript, Response, relayProtected: true, TestContext.Current.CancellationToken);
+        Assert.Equal((ProofFailure.None, EuIssuerId, 1), (result.Failure, Assert.Single(result.Facts).IssuerId, circuits.Asked));
+        Assert.Equal(MdocClaim.AgeOver18, result.Facts[0].Claim);
+        Assert.Empty(warnings);
+    }
+
+    /// <summary>(control) The same, once the certificate has ended, or for a fact that the issuer is not trusted for.</summary>
+    [Fact]
+    public async Task A_site_that_trusts_the_eus_test_authority_still_refuses_it_after_its_certificate_ends_or_for_another_fact()
+    {
+        var circuits = new Circuits();
+        var later = DateTimeOffset.Parse("2027-12-24T15:19:53Z", CultureInfo.InvariantCulture); // A second after "DS - 003" ends.
+        var checker = new AnswerChecker(new StaticTrustSource(TrustingTheEu()), new TestClock(later), circuits);
+        Assert.Equal(ProofFailure.UntrustedIssuer, (await checker.CheckIsoAsync(Over18, Transcript, Response, relayProtected: true, TestContext.Current.CancellationToken)).Failure);
+        checker = new AnswerChecker(new StaticTrustSource(TrustingTheEu(fact: MdocClaim.AgeOver18 with { Element = "age_over_21" })), new TestClock(AnsweredAt), circuits);
+        Assert.Equal(ProofFailure.UntrustedIssuer, (await checker.CheckIsoAsync(Over18, Transcript, Response, relayProtected: true, TestContext.Current.CancellationToken)).Failure);
+        Assert.Equal(0, circuits.Asked);
+    }
+
+    public static TheoryData<string> Trusts => ["no issuer", "our own age issuer and others", "another authority", "its own certificate's issuer by another name"];
+
+    /// <summary>A site must refuse the answer before the mathematics unless it trusts the EU's authority, also when it trusts another issuer for the same fact.</summary>
     [Theory, MemberData(nameof(Trusts))]
     public async Task A_site_reads_all_of_it_and_refuses_it_because_it_does_not_trust_the_eus_issuers(string trusts)
     {
         var circuits = new Circuits();
-        var snapshot = trusts == "no issuer" ? new TrustSnapshot([], []) : new Site().Trust;
+        var eu = TrustingTheEu();
+        var snapshot = trusts switch
+        {
+            "no issuer" => new TrustSnapshot([], []),
+            "our own age issuer and others" => new Site().Trust,
+            "another authority" => eu with { AuthorityIssuers = [new AuthorityIssuer(EuIssuerId, new HashSet<MdocClaim> { MdocClaim.AgeOver18 }, [TestAuthority.Authority().Der()])] },
+            // An authority with the same name and another key.
+            _ => eu with { AuthorityIssuers = [new AuthorityIssuer(EuIssuerId, new HashSet<MdocClaim> { MdocClaim.AgeOver18 }, [TestAuthority.Authority("Age Verification Issuer CA 01, O=Age Verification Reference Implementation, C=EU").Der()])] },
+        };
         var checker = new AnswerChecker(new StaticTrustSource(snapshot), new TestClock(AnsweredAt), circuits);
         var result = await checker.CheckIsoAsync(Over18, Transcript, Response, relayProtected: true, TestContext.Current.CancellationToken);
         Assert.Equal((ProofFailure.UntrustedIssuer, false, 0, 0), (result.Failure, result.IsValid, result.Facts.Count, circuits.Asked));

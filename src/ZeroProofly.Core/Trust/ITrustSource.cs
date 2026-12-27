@@ -8,7 +8,15 @@ public sealed class TrustUnavailableException(string message, Exception? inner =
 public sealed record WalletAttester(string Name, byte[] PublicKey);
 
 /// <summary>Who is trusted, and for which facts. Anyone not in it is not trusted.</summary>
-public sealed record TrustSnapshot(IReadOnlyList<TrustedIssuer> Issuers, IReadOnlyList<WalletAttester> WalletAttesters);
+/// <param name="Issuers">Issuers with weekly certificates of their own (SPEC.md section 4).</param>
+public sealed record TrustSnapshot(IReadOnlyList<TrustedIssuer> Issuers, IReadOnlyList<WalletAttester> WalletAttesters)
+{
+    /// <summary>Issuers whose document signing certificates come from an authority. Tried only for a certificate that no issuer in <see cref="Issuers"/> lists.</summary>
+    public IReadOnlyList<AuthorityIssuer> AuthorityIssuers { get; init; } = [];
+
+    /// <summary>Needed when <see cref="AuthorityIssuers"/> has any.</summary>
+    public AuthorityChecks? AuthorityChecks { get; init; }
+}
 
 /// <summary>Ask again for every use, so that a removed issuer stops being trusted.</summary>
 /// <remarks>List each issuer once, with all its certificates and facts. Proofs from an issuer that is listed twice are refused.</remarks>
@@ -23,20 +31,34 @@ public sealed class StaticTrustSource : ITrustSource
 {
     private readonly TrustSnapshot _snapshot;
 
-    /// <exception cref="ArgumentException">An issuer is listed twice, or two issuers share a key.</exception>
-    /// <exception cref="FormatException">An issuer's certificate is not allowed, or an issuer has facts of two document types or namespaces.</exception>
+    /// <exception cref="ArgumentException">An issuer is listed twice, two issuers share a key, or there are authority issuers without <see cref="TrustSnapshot.AuthorityChecks"/>.</exception>
+    /// <exception cref="FormatException">An issuer's certificate is not allowed, an issuer has facts of two document types or namespaces, or an authority's issuer has a fact that it may not state.</exception>
     public StaticTrustSource(TrustSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         // A copy, so that a later change to the caller's lists cannot get past these checks.
         snapshot = new TrustSnapshot(
             Array.AsReadOnly(snapshot.Issuers.Select(i => new TrustedIssuer(i.Issuer with { Certificates = Array.AsReadOnly(i.Issuer.Certificates.ToArray()) }, i.AllowedClaims.ToFrozenSet())).ToArray()),
-            Array.AsReadOnly(snapshot.WalletAttesters.ToArray()));
+            Array.AsReadOnly(snapshot.WalletAttesters.ToArray()))
+        {
+            AuthorityIssuers = Array.AsReadOnly((snapshot.AuthorityIssuers ?? []).Select(i =>
+                new AuthorityIssuer(i.IssuerId, i.AllowedClaims.ToFrozenSet(), Array.AsReadOnly(i.Anchors.Select(a => (byte[])[.. a]).ToArray()))).ToArray()),
+            AuthorityChecks = snapshot.AuthorityChecks,
+        };
         // Which certificate is current can only be worked out from all of them together.
-        if (snapshot.Issuers.DistinctBy(i => i.Issuer.IssuerId).Count() != snapshot.Issuers.Count)
+        var ids = snapshot.Issuers.Select(i => i.Issuer.IssuerId).Concat(snapshot.AuthorityIssuers.Select(i => i.IssuerId)).ToArray();
+        if (ids.Distinct().Count() != ids.Length)
             throw new ArgumentException("An issuer is listed twice. Put all its certificates and facts in one entry.", nameof(snapshot));
         foreach (var issuer in snapshot.Issuers) TrustList.RequireProvable(issuer);
         if (TrustList.ShareKey(snapshot.Issuers)) throw new ArgumentException("Two issuers share a key.", nameof(snapshot));
+        if (snapshot.AuthorityIssuers.Count > 0)
+        {
+            if (snapshot.AuthorityChecks is null) throw new ArgumentException("Issuers with an authority need AuthorityChecks.", nameof(snapshot));
+            var anchorKeys = snapshot.AuthorityIssuers.SelectMany(i => AuthorityTrust.Keys(AuthorityTrust.RequireAllowed(i)));
+            var ownKeys = snapshot.Issuers.SelectMany(i => i.Issuer.Certificates.Select(c => Convert.ToHexString(Crypto.Certificates.Read(c).PublicKey)).Distinct());
+            var keys = anchorKeys.Concat(ownKeys).ToArray();
+            if (keys.Distinct().Count() != keys.Length) throw new ArgumentException("Two issuers share a key.", nameof(snapshot));
+        }
         _snapshot = snapshot;
     }
 

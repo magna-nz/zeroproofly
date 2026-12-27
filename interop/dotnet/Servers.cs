@@ -1,8 +1,13 @@
 using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json.Nodes;
 using ZeroProofly.Core;
 using ZeroProofly.Core.Crypto;
+using ZeroProofly.Core.Jose;
 using ZeroProofly.Core.Keys;
 using ZeroProofly.Core.Mdoc;
 using ZeroProofly.Core.Rules;
@@ -18,7 +23,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace ZeroProofly.Interop;
 
 /// <summary>Our own issuer and site libraries in real web servers.</summary>
-internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls) : IAsyncDisposable
+/// <param name="portsInAddresses">For a wallet that connects by itself, such as a phone. Otherwise the wallet must be told where each host is.</param>
+internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls, bool portsInAddresses = false) : IAsyncDisposable
 {
     private sealed class Users : IAttributeSource
     {
@@ -44,8 +50,10 @@ internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls) : IAsync
     private static readonly DateTimeOffset Monday = ValidityPeriod.For(DateTimeOffset.UtcNow, 2).ValidFrom;
 
     public ConcurrentDictionary<string, int> Ports { get; } = [];
+    /// <summary>The address of everything that was asked of any of these servers.</summary>
+    public ConcurrentQueue<string> Requests { get; } = [];
     /// <summary>Every answer as it arrived, with the headers that could tell wallets apart.</summary>
-    public ConcurrentQueue<(string Host, byte[] Body, string Headers)> Answers { get; } = [];
+    public ConcurrentQueue<(string Address, byte[] Body, string Headers)> Answers { get; } = [];
 
     public static async Task<CertifiedKey> NewIssuerKeyAsync(string docType)
     {
@@ -56,37 +64,71 @@ internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls) : IAsync
     public async Task<OpenIdIssuer> StartIssuerAsync(string host, CertifiedKey key, params Fact[] facts)
     {
         // One credential for each fact, so that every proof must come from the same one.
-        var options = new OpenIdIssuerOptions { IssuerId = $"https://{host}", Facts = facts, MaxBatchSize = 1 };
+        var (origin, port) = Address(host);
+        var options = new OpenIdIssuerOptions { IssuerId = origin, Facts = facts, MaxBatchSize = 1 };
         var app = await WebServers.StartAsync(tls, b =>
         {
             b.Services.AddSingleton<ISecretSource>(new StaticSecretSource(new Dictionary<string, IReadOnlyList<byte[]>> { ["zeroproofly-nonce-keys"] = [RandomNumberGenerator.GetBytes(32)] }));
             b.Services.AddZeroProoflyIssuer<Users>(options, _ => new StaticKeyRing(key));
-        }, a => a.MapZeroProoflyIssuer());
+        }, a =>
+        {
+            a.Use(CountAsync);
+            a.MapZeroProoflyIssuer();
+        }, port);
         Add(host, app);
         return app.Services.GetRequiredService<OpenIdIssuer>();
     }
 
-    public async Task<OpenIdVerifier> StartSiteAsync(string host, TrustSnapshot trust, bool encrypt = true, Clock? clock = null, string? onlySystem = null)
+    /// <param name="change">Changes the claims of each request before the site signs it, for what our library never asks. Also gets the site's certificate.</param>
+    public async Task<OpenIdVerifier> StartSiteAsync(string host, TrustSnapshot trust, bool encrypt = true, Clock? clock = null, string? onlySystem = null, Action<JsonObject, byte[]>? change = null)
     {
         var key = new SoftwareSigningKey(RandomNumberGenerator.GetBytes(32));
-        var certified = new CertifiedKey(key, await Certificates.CreateSiteAsync(key, host, Monday, Monday.AddYears(1)));
+        var certified = new CertifiedKey(key, await Certificates.CreateSiteAsync(key, host, Monday.AddDays(-7), Monday.AddYears(1))); // From last week, because a clock can be behind.
+        var (origin, port) = Address(host);
         var options = new OpenIdVerifierOptions
         {
-            Host = host, RequestUriBase = $"https://{host}/zeroproofly/request", ResponseUriBase = $"https://{host}/zeroproofly/response", ReturnUri = $"https://{host}/back",
+            Host = host, RequestUriBase = $"{origin}/zeroproofly/request", ResponseUriBase = $"{origin}/zeroproofly/response", ReturnUri = $"{origin}/back",
             EncryptAnswers = encrypt, Proofs = onlySystem is null ? proofs : new OneSystem(proofs, onlySystem), RequestLifetime = TimeSpan.FromMinutes(15),
         };
         var app = await WebServers.StartAsync(tls, b =>
         {
-            if (clock is not null) b.Services.AddSingleton<TimeProvider>(clock);
+            if (clock is not null) b.Services.AddSingleton<TimeProvider>(clock).AddSingleton<ITransactionStore>(new InMemoryTransactionStore(clock));
             b.Services.AddSingleton<ITrustSource>(new StaticTrustSource(trust));
             b.Services.AddZeroProoflyVerifier(options, _ => new StaticKeyRing(certified));
         }, a =>
         {
+            a.Use(CountAsync);
             a.Use(RecordAsync);
+            if (change is not null) a.Use((context, next) => ChangeAsync(change, certified, context, next));
             a.MapZeroProoflyVerifier();
-        });
+        }, port);
         Add(host, app);
         return app.Services.GetRequiredService<OpenIdVerifier>();
+    }
+
+    private Task CountAsync(HttpContext context, RequestDelegate next)
+    {
+        Requests.Enqueue($"https://{context.Request.Host}{context.Request.Path}");
+        return next(context);
+    }
+
+    private static async Task ChangeAsync(Action<JsonObject, byte[]> change, CertifiedKey key, HttpContext context, RequestDelegate next)
+    {
+        if (!HttpMethods.IsGet(context.Request.Method))
+        {
+            await next(context);
+            return;
+        }
+        var (body, ours) = (context.Response.Body, new MemoryStream());
+        context.Response.Body = ours;
+        await next(context);
+        var parts = Encoding.ASCII.GetString(ours.ToArray()).Split('.');
+        var (header, claims) = (JsonNode.Parse(Base64Url.Decode(parts[0]))!.AsObject(), JsonNode.Parse(Base64Url.Decode(parts[1]))!.AsObject());
+        change(claims, key.CertificateDer);
+        var changed = Encoding.ASCII.GetBytes(await SignedJwt.CreateAsync(key.Key, (string)header["typ"]!, header, claims, key.CertificateDer));
+        context.Response.Body = body;
+        context.Response.ContentLength = changed.Length;
+        await body.WriteAsync(changed);
     }
 
     private async Task RecordAsync(HttpContext context, RequestDelegate next)
@@ -97,9 +139,18 @@ internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls) : IAsync
             using var copy = new MemoryStream();
             await context.Request.Body.CopyToAsync(copy);
             context.Request.Body.Position = 0;
-            Answers.Enqueue((context.Request.Host.Host, copy.ToArray(), string.Join('\n', context.Request.Headers.Where(h => h.Key != "Content-Length").Select(h => $"{h.Key}: {h.Value}"))));
+            Answers.Enqueue(($"https://{context.Request.Host}{context.Request.Path}", copy.ToArray(), string.Join('\n', context.Request.Headers.Where(h => h.Key != "Content-Length").Select(h => $"{h.Key}: {h.Value}"))));
         }
         await next(context);
+    }
+
+    private (string Origin, int Port) Address(string host)
+    {
+        if (!portsInAddresses) return ($"https://{host}", 0);
+        using var free = new TcpListener(IPAddress.Loopback, 0);
+        free.Start();
+        var port = ((IPEndPoint)free.LocalEndpoint).Port;
+        return ($"https://{host}:{port}", port);
     }
 
     private void Add(string host, WebApplication app)

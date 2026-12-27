@@ -1,0 +1,70 @@
+# The interop test with an app on an Android emulator. Apart from ci.yml, because starting an emulator can fail for reasons outside this repo. Main does not require it.
+name: android
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - .github/workflows/android.yml
+      - interop/**
+      - src/ZeroProofly.Core/**
+      - src/ZeroProofly.Issuer*/**
+      - src/ZeroProofly.Longfellow/**
+      - src/ZeroProofly.Verifier*/**
+      - src/Shared/**
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: 8.14.9
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Fetch the emulator, Android 15 and the .NET image
+        run: |
+          # The registry sometimes refuses a download. If every try fails, the test fails the job.
+          (for wait in 5 15 30; do docker pull --quiet mcr.microsoft.com/dotnet/aspnet:10.0-noble && break; sleep $wait; done) &
+          sdk=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
+          (yes || true) | "$sdk" --licenses >/dev/null
+          for wait in 5 15 30; do "$sdk" --install emulator "system-images;android-35;google_apis;x86_64" >/dev/null && break; sleep $wait; done
+          wait
+      - name: Fetch the wallet's libraries
+        run: |
+          # Maven sometimes refuses a download too.
+          mkdir -p interop/android/src/debug/res/raw
+          touch interop/android/src/debug/res/raw/test_ca.pem
+          for wait in 5 15 30; do (cd interop/android && gradle --no-daemon -q compileDebugUnitTestKotlin) && break; sleep $wait; done
+      - name: An app on Android makes real proofs for our sites
+        run: interop/android/run --pictures pictures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          if-no-files-found: ignore

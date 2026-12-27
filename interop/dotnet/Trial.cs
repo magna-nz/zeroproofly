@@ -211,7 +211,7 @@ internal sealed class Trial(string program, string folder, LinuxProofs proofs, S
 
     private sealed record Request(string ClientId, string Nonce, string ResponseUri, string State, string EntryId);
     /// <param name="Asked">What the site then asked the proof library.</param>
-    private sealed record Seen(byte[] Response, string Headers, ZeroKnowledgeProof Asked);
+    internal sealed record Seen(byte[] Response, string Headers, ZeroKnowledgeProof Asked);
 
     private async Task<(JsonElement Reply, ProofResult Result)> PresentAsync(OpenIdVerifier site, string wallet, ProofPolicy policy, ProofFlow flow = ProofFlow.SameDevice, Action? beforeAnswer = null)
     {
@@ -233,7 +233,7 @@ internal sealed class Trial(string program, string folder, LinuxProofs proofs, S
         return (new(Base64Url.Decode(token.EnumerateObject().Single().Value[0].GetString()!), headers, proofs.Asked.Last()), reply);
     }
 
-    private static string Rest(Seen seen)
+    internal static string Rest(Seen seen)
     {
         var at = seen.Response.AsSpan().IndexOf(seen.Asked.Proof);
         // The size, 5 bytes, varies at random: a proof is up to a few hundred bytes longer or shorter.
@@ -241,14 +241,14 @@ internal sealed class Trial(string program, string folder, LinuxProofs proofs, S
         return rest.Replace(Convert.ToHexString(Encoding.ASCII.GetBytes(seen.Asked.Timestamp)), "TIME");
     }
 
-    private static bool ShareRun(byte[] a, byte[] b)
+    internal static bool ShareRun(byte[] a, byte[] b)
     {
         static IEnumerable<UInt128> Runs(byte[] data) => Enumerable.Range(0, data.Length - 15).Select(i => MemoryMarshal.Read<UInt128>(data.AsSpan(i)));
         return Runs(a).ToHashSet().Overlaps(Runs(b));
     }
 
     /// <summary>Every byte string of 16 bytes or more, at any depth.</summary>
-    private static IEnumerable<byte[]> ByteStrings(byte[] cbor)
+    internal static IEnumerable<byte[]> ByteStrings(byte[] cbor)
     {
         var reader = new CborReader(cbor);
         var found = new List<byte[]>();

@@ -13,13 +13,12 @@ Last updated 28 December 2026. Every pull request that changes something here up
 | Real proofs, from the Multipaz 0.103.0 wallet library to our sites | [Interop test](interop/README.md) |
 | The same from a small test app on Android 15, in an emulator | [Android test](interop/android/README.md) |
 | Storage shared by several servers, with Redis | Tests with a real Redis |
-| Signed trust lists | Unit tests |
+| Signed trust lists | Unit and web server tests |
 | [Documentation site](https://magna-nz.github.io/zeroproofly/), from [docs](docs), and the C# that it shows | [A script](.github/scripts/check-docs.py), and [an app](docs/code) that runs most of the C# |
 | Testing an app without a phone, with a pretend wallet and pretend proofs | Its own tests, and the samples |
 
 ## Not done yet
 
-- [ ] More tests: nginx in front of a site, and a check that is given up before it starts
 - [ ] The first release on NuGet. The workflow for it is written, but has never run
 - [ ] A ready-made package that checks Longfellow proofs. Today a site writes a small class around another library
 - [ ] A test on a real phone. The Android test app is ready for it, but has only run in an emulator

@@ -267,18 +267,22 @@ public class KeyProofTests
 {
     private readonly World _world = new();
 
-    public static TheoryData<string, string> Changes => new()
+    private const string Audience = "for another issuer", Time = "too old, or from the future", Nonces = "different nonces";
+
+    /// <summary>With the reason that goes to the log. Without it, another check could hide a missing one.</summary>
+    public static TheoryData<string, string, string> Changes => new()
     {
-        { "typ", "invalid_proof" }, { "signature", "invalid_proof" }, { "no key", "invalid_proof" }, { "another key", "invalid_proof" },
-        { "private key", "invalid_proof" }, { "garbage", "invalid_proof" }, { "too long", "invalid_proof" },
-        { "aud", "invalid_proof" }, { "aud missing", "invalid_proof" }, { "aud list", "invalid_proof" },
-        { "too old", "invalid_proof" }, { "too new", "invalid_proof" }, { "iat last year", "invalid_proof" }, { "iat missing", "invalid_proof" },
-        { "nonce missing", "invalid_proof" }, { "nonce empty", "invalid_nonce" }, { "nonce other", "invalid_nonce" }, { "nonce forged", "invalid_nonce" },
+        { "typ", "invalid_proof", "wrong type" }, { "signature", "invalid_proof", "signature is wrong" }, { "no key", "invalid_proof", "has no key" },
+        { "another key", "invalid_proof", "signature is wrong" }, { "private key", "invalid_proof", "private part" }, { "empty private key", "invalid_proof", "private part" },
+        { "garbage", "invalid_proof", "three parts" }, { "too long", "invalid_proof", "too long" },
+        { "aud", "invalid_proof", Audience }, { "aud missing", "invalid_proof", Audience }, { "aud list", "invalid_proof", Audience },
+        { "too old", "invalid_proof", Time }, { "too new", "invalid_proof", Time }, { "iat last year", "invalid_proof", Time }, { "iat missing", "invalid_proof", Time },
+        { "nonce missing", "invalid_proof", "has no nonce" }, { "nonce empty", "invalid_nonce", Nonces }, { "nonce other", "invalid_nonce", Nonces }, { "nonce forged", "invalid_nonce", Nonces },
     };
 
     /// <summary>The bad proof comes second, after a good one. The whole batch must be refused.</summary>
     [Theory, MemberData(nameof(Changes))]
-    public async Task One_bad_proof_refuses_the_batch_and_the_token_and_nonce_survive(string change, string error)
+    public async Task One_bad_proof_refuses_the_batch_and_the_token_and_nonce_survive(string change, string error, string reason)
     {
         var wallet = await Wallet.ReadyAsync(_world);
         var nonce = await wallet.NonceAsync();
@@ -290,7 +294,8 @@ public class KeyProofTests
             case "signature": bad.Change = Jwt.DamageSignature; break;
             case "no key": bad.LeaveOutKey = true; break;
             case "another key": bad.Jwk = Jwk.FromPublicKey(Wallet.NewKey().PublicKey); break;
-            case "private key": var key = Jwk.FromPublicKey(Wallet.NewKey().PublicKey); key["d"] = "AA"; bad.Jwk = key; break;
+            case "private key": bad.ChangeOwnKey = key => key["d"] = Base64Url.Encode(new byte[32]); break;
+            case "empty private key": bad.ChangeOwnKey = key => key["d"] = null; break;
             case "garbage": bad.Change = _ => "..."; break;
             case "too long": bad.With("x", new string('x', 16 * 1024)); break;
             case "aud": bad.With("aud", "https://other.example"); break;
@@ -308,6 +313,7 @@ public class KeyProofTests
         }
         var good = await wallet.Proof(nonce).SignAsync(Wallet.NewKey());
         (await wallet.SendCredentialAsync(Wallet.BodyFor([good, await bad.SignAsync(Wallet.NewKey())]))).AssertError(error);
+        Assert.Contains(reason, _world.LastRefusal.Detail);
         (await wallet.SendCredentialAsync(Wallet.BodyFor([good]))).AssertOk();
     }
 

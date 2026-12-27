@@ -321,12 +321,17 @@ public class DpopTests
 {
     private readonly World _world = new();
 
-    /// <summary>Changes that both endpoints must refuse.</summary>
-    public static TheoryData<string> Changes =>
-    [
-        "typ", "signature", "no key", "another key", "private key", "other kind of key", "htm", "htm missing", "htu", "htu query", "htu missing",
-        "too old", "too new", "iat missing", "iat text", "iat fraction", "iat negative", "iat huge", "iat last year", "jti missing", "jti empty", "jti long", "jti number", "garbage",
-    ];
+    private const string Time = "too old, or from the future", Id = "no usable jti", Address = "for another address";
+
+    /// <summary>Changes that both endpoints must refuse, and the reason that goes to the log. Without the reason, another check could hide a missing one.</summary>
+    public static TheoryData<string, string> Changes => new()
+    {
+        { "typ", "wrong type" }, { "signature", "signature is wrong" }, { "no key", "has no key" }, { "another key", "signature is wrong" },
+        { "private key", "private part" }, { "empty private key", "private part" }, { "other kind of key", "Not a P-256 key" },
+        { "htm", "for another method" }, { "htm missing", "for another method" }, { "htu", Address }, { "htu query", Address }, { "htu missing", Address },
+        { "too old", Time }, { "too new", Time }, { "iat missing", Time }, { "iat text", Time }, { "iat fraction", Time }, { "iat negative", Time }, { "iat huge", Time }, { "iat last year", Time },
+        { "jti missing", Id }, { "jti empty", Id }, { "jti long", Id }, { "jti number", Id }, { "garbage", "is malformed" },
+    };
 
     private static Jwt Change(Jwt jwt, string change, DateTimeOffset now)
     {
@@ -337,7 +342,8 @@ public class DpopTests
             case "signature": jwt.Change = Jwt.DamageSignature; return jwt;
             case "no key": jwt.LeaveOutKey = true; return jwt;
             case "another key": jwt.Jwk = Core.Jose.Jwk.FromPublicKey(Wallet.NewKey().PublicKey); return jwt;
-            case "private key": jwt.Jwk = Core.Jose.Jwk.FromPublicKey(Wallet.NewKey().PublicKey); jwt.Jwk["d"] = "AA"; return jwt;
+            case "private key": jwt.ChangeOwnKey = key => key["d"] = Core.Jose.Base64Url.Encode(new byte[32]); return jwt;
+            case "empty private key": jwt.ChangeOwnKey = key => key["d"] = null; return jwt;
             case "other kind of key": jwt.Jwk = new JsonObject { ["kty"] = "OKP", ["crv"] = "Ed25519", ["x"] = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo" }; return jwt;
             case "garbage": jwt.Change = _ => "a.b.c"; return jwt;
             default:
@@ -367,19 +373,21 @@ public class DpopTests
     }
 
     [Theory, MemberData(nameof(Changes))]
-    public async Task A_wrong_proof_is_refused_on_a_token_request_and_the_code_survives(string change)
+    public async Task A_wrong_proof_is_refused_on_a_token_request_and_the_code_survives(string change, string reason)
     {
         var wallet = new Wallet(_world);
         var form = Wallet.CodeForm(await wallet.OfferAsync());
         (await wallet.SendTokenAsync(form, Change(wallet.TokenDpop(), change, _world.Clock.Now))).AssertError("invalid_dpop_proof");
+        Assert.Contains(reason, _world.LastRefusal.Detail);
         (await wallet.SendTokenAsync(form)).AssertOk();
     }
 
     [Theory, MemberData(nameof(Changes))]
-    public async Task A_wrong_proof_is_refused_on_a_credential_request_and_the_token_survives(string change)
+    public async Task A_wrong_proof_is_refused_on_a_credential_request_and_the_token_survives(string change, string reason)
     {
         var wallet = await Wallet.ReadyAsync(_world);
         (await wallet.SendCredentialAsync(dpop: Change(wallet.CredentialDpop(), change, _world.Clock.Now))).AssertError("invalid_dpop_proof", 401);
+        Assert.Contains(reason, _world.LastRefusal.Detail);
         (await wallet.SendCredentialAsync()).AssertOk();
     }
 

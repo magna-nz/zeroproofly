@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>A pretend wallet and pretend proofs, for testing ZeroProofly issuers and verifiers without a phone. Not for real use.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ZeroProofly.Verifier/ZeroProofly.Verifier.csproj" />
+  </ItemGroup>
+</Project>

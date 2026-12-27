@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs in a Linux x64 container. It uses none of our own code, so that it can only agree with the proof library. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Tessio.Verifier.Core.Mdoc.Zk" Version="0.49.0" />
+  </ItemGroup>
+</Project>

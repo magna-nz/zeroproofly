@@ -319,7 +319,7 @@ Answer: { "response": base64url of [ "dcapi", { "enc": 65 bytes, "cipherText": b
 
 The decrypted answer is one `DeviceResponse` as in section 7, with one `zkDocuments` entry for each fact. An entry may also have `docRequestIds`, which **must** hold only the number of the request for that same fact.
 
-`zkRequired` is `true`, unless an `AuthorityIssuer` is trusted for every fact of the request, which must then all be `age_over_NN`. Then it is `false`, because the EU's profile says that a site **must** also take the credential itself from a phone that cannot make a proof. A wallet that can make a proof still sends one. A credential without a proof then comes in `documents`, and is checked as section 7 says. Whether it was allowed is saved with the request, so trust that changes later does not change it. If the trust source fails while asking, a proof is required.
+`zkRequired` is `true`, unless an `AuthorityIssuer` is trusted for every fact of the request, which must then all be `age_over_NN`. Then it is `false`, because the EU's profile says that a site **must** also take the credential itself from a phone that cannot make a proof. A wallet that can make a proof still sends one. A credential without a proof then comes in `documents`, and is checked as section 7 says. Whether it was allowed is saved with the request, so trust that changes later does not change it. If the trust source fails while asking, a proof is required. On a site that also trusts one of our own issuers for the same fact, a wallet that holds only our credential and cannot make a proof may send it without a proof. It is refused, but the site has then received it. This is the price of meeting the EU's rule, and our wallets always make proofs.
 
 ### What ties an answer to the site
 

@@ -29,7 +29,7 @@ Last updated 28 December 2026. Every pull request that changes something here up
 
 ## Not planned for now
 
-- Trusting issuers whose certificates come from a certificate authority. Without it, [the EU's age verification app does not work with us](SPEC.md#the-eus-age-verification-app), although we can now ask in the way that it needs
+- Trusting issuers whose certificates come from a certificate authority. Without it, [the EU's age verification app does not work with us](SPEC.md#the-eus-age-verification-app), although we can now ask in the way that it needs. A debug build of that app already sent our site a proof that `ZeroProofly.Longfellow` accepts. [The draft design for trusting its issuers](design/eu-age-trust.md)
 - Checking which wallet app collects a credential
 - Protection from quantum computers. The proofs work only with P-256
 

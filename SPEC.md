@@ -278,4 +278,6 @@ The request above is made to fit that. Two things still stop it, and the first i
 
 Also, the app shows the whole credential if it cannot make a proof, even when the request forbids that. We refuse such an answer, but by then the site has received it. The EU has not approved or reviewed this project.
 
+**Tested:** both protocols with Multipaz 0.103.0 and real proofs, on desktop Java, where our test took the browser's place. The script was also tried by hand in Chromium 156, under a strict Content-Security-Policy, with a stand-in for the wallet.
+
 **Not tested:** any real browser with a real wallet, any phone, and the EU's app itself.

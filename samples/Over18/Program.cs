@@ -33,7 +33,7 @@ builder.Services.AddZeroProoflyIssuer<CityRecords>("https://id.example", city =>
 builder.Services.AddZeroProoflyVerifier("https://shop.example", shop =>
 {
     shop.Trust("ExampleCity", over18.Claim);
-    shop.Proofs = _ => new PretendProofs(); // Only the pretend wallet can make these. A real shop needs something that checks real ones.
+    shop.Proofs = _ => new PretendProofs(); // Only the pretend wallet can make these. A real shop calls UseLongfellow from ZeroProofly.Longfellow.
     shop.UseDevelopmentDefaults();
 });
 

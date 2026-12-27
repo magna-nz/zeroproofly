@@ -16,8 +16,8 @@ public sealed class SiteSetup
     internal Dictionary<string, HashSet<MdocClaim>> Trusted { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Required. The library that checks the mathematics of the proofs. To test without a phone, use <c>PretendProofs</c> from the package ZeroProofly.Testing,
-    /// which works only with that package's <c>TestWallet</c>.
+    /// Required. What checks the mathematics of the proofs. For real ones, call <c>UseLongfellow</c> from the package ZeroProofly.Longfellow, which sets this. To test
+    /// without a phone, use <c>PretendProofs</c> from the package ZeroProofly.Testing, which works only with that package's <c>TestWallet</c>.
     /// </summary>
     public Func<IServiceProvider, IZeroKnowledgeProofs>? Proofs { get; set; }
 

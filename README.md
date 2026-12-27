@@ -58,7 +58,7 @@ builder.Services.AddZeroProoflyVerifier("https://shop.example", site =>
     }
     else
     {
-        site.Proofs = _ => new LongfellowProofs(); // Your class: see "Checking the proofs".
+        site.UseLongfellow(); // Real proofs. On Linux x64 only.
     }
 });
 ```
@@ -89,7 +89,7 @@ app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =>
 
 **Set up the rate limit yourself**, here called "visitors", with `AddRateLimiter`. Strangers can call these addresses, and the library does not limit them. [samples/Website](samples/Website/Program.cs) has limits to copy.
 
-**You bring the library that checks the proof itself.** ZeroProofly checks everything around it: the request, the issuer, the time, and that an answer is used once. We know of one .NET library for the rest, and it runs on Linux x64 only. [Checking the proofs](https://magna-nz.github.io/zeroproofly/checking.html) has the class to copy.
+**`UseLongfellow` checks real proofs**, and is in the package `ZeroProofly.Longfellow`. It runs on Linux x64 only, and a site that calls it anywhere else does not start. The mathematics is checked by Google's Longfellow code, through [another company's package](https://www.nuget.org/packages/Tessio.Verifier.Core.Mdoc.Zk). **We have not reviewed either.** [Checking the proofs](https://magna-nz.github.io/zeroproofly/checking.html) says what the server needs, and how to use another library.
 
 **Behind nginx, set `client_max_body_size 2m;`.** An answer is about 630 KB for one fact and 1.25 MB for two, and nginx refuses more than 1 MB by default.
 

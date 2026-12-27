@@ -4,13 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Checking the proofs · ZeroProofly</title>
-<meta name="description" content="A site brings its own library to check Longfellow proofs. Here is the class to write.">
+<meta name="description" content="How a ZeroProofly site checks real Longfellow proofs, what its server needs, and whose code does the mathematics.">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site.css">
 <script>document.documentElement.classList.add('js')</script>
 </head>
 <body>
-<a class="skip" href="#choose">Skip to content</a>
+<a class="skip" href="#use">Skip to content</a>
 <header class="topbar">
 <img src="mark.svg" alt="">
 <a class="title" href="index.html">ZeroProofly</a>
@@ -34,7 +34,7 @@
 <div class="nav-group"><p class="nav-label">Guides</p><ul>
 <li><a href="issuer.html">Issuing</a></li>
 <li><a href="site.html">Asking for a proof</a></li>
-<li><a href="checking.html" aria-current="page">Checking the proofs</a><ul class="sub-nav"><li><a href="#choose">Your own checker</a></li><li><a href="#connect">Connect it</a></li><li><a href="#capacity">Time and memory</a></li><li><a href="#own">Another library</a></li></ul></li>
+<li><a href="checking.html" aria-current="page">Checking the proofs</a><ul class="sub-nav"><li><a href="#use">Real proofs</a></li><li><a href="#server">What the server needs</a></li><li><a href="#capacity">Time and memory</a></li><li><a href="#health">Health check</a></li><li><a href="#whose">Whose code it is</a></li><li><a href="#own">Your own checker</a></li></ul></li>
 <li><a href="facts.html">Facts of your own</a></li>
 <li><a href="trust.html">Trust lists</a></li>
 </ul></div>
@@ -45,85 +45,85 @@
 </ul></div>
 </nav>
 <main class="main">
-<section class="section" id="choose">
+<section class="section" id="use">
 <div class="row">
 <div class="prose">
 <div class="eyebrow">Site guide</div>
-<h1>Checking the proofs <a class="anchor" href="#choose" aria-label="Link to this section">#</a></h1>
-<p class="lede">ZeroProofly does not check the mathematics of a proof. You choose a library that does, and connect it with one small class.</p>
-<p>ZeroProofly checks everything around the proof: the request, the issuer, the time, and that an answer is used once. The class gets exactly what the proof must show, and says whether it holds.</p>
-<p>We know of one .NET library that checks these proofs: <a href="https://www.nuget.org/packages/Tessio.Verifier.Core.Mdoc.Zk"><code>Tessio.Verifier.Core.Mdoc.Zk</code></a>, under the Apache 2.0 licence. It wraps Google's Longfellow code. We did not write it, and we have not reviewed it. A ready-made ZeroProofly package may come later.</p>
-<div class="note"><p><strong>It runs on Linux x64 only.</strong> Not on Windows, macOS, Arm or Alpine Linux. On those, develop with <code>PretendProofs</code> and check real proofs in a Linux x64 container or server.</p></div>
+<h1>Checking the proofs <a class="anchor" href="#use" aria-label="Link to this section">#</a></h1>
+<p class="lede">Add the package <code>ZeroProofly.Longfellow</code>, and call <code>UseLongfellow</code> where you add the site.</p>
+<p>The rest of ZeroProofly checks everything around the proof: the request, the issuer, the time, and that an answer is used once. This package checks the proof itself.</p>
+<div class="note"><p><strong>The mathematics is checked by someone else's code, which we have not reviewed.</strong> It is Google's Longfellow, inside a package by another company. <a href="#whose">What we know about it.</a></p></div>
+<div class="note"><p><strong>It runs on Linux x64 only.</strong> Not on Windows, macOS, Arm or Alpine Linux. There, a site that calls <code>UseLongfellow</code> does not start, and the error says what to do. In development, use <code>PretendProofs</code>, which works on any system.</p></div>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Copy this class</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/LongfellowProofs.cs">using Tessio.Verifier.Core.Mdoc;
-using Tessio.Verifier.Core.Mdoc.Zk;
-using ZeroProofly.Verifier.OpenId;
-// ...
-public sealed class LongfellowProofs : IZeroKnowledgeProofs, IDisposable
-{
-    private static readonly byte[] True = [0xf5]; // "true" in CBOR.
-
-    // Each check that runs at the same time can need 200 MB. The others wait.
-    private readonly LongfellowProofVerifier _verifier = new(maxConcurrentProofs: 2);
-
-    public LongfellowProofs() =&gt; SystemIds = [.. _verifier.SystemIds.Reverse()]; // Newest first.
-
-    public IReadOnlyList&lt;string&gt; SystemIds { get; }
-
-    public Task&lt;bool&gt; VerifyAsync(ZeroKnowledgeProof proof, CancellationToken ct = default) =&gt;
-        _verifier.VerifyAsync(new ZkProofRequest
-        {
-            ZkSystemId = proof.SystemId,
-            CircuitHash = proof.SystemId[(proof.SystemId.LastIndexOf('_') + 1)..],
-            DocType = proof.Claim.DocType,
-            Timestamp = proof.Timestamp,
-            SessionTranscript = proof.SessionTranscript,
-            IssuerKeyX = proof.IssuerKey[..32],
-            IssuerKeyY = proof.IssuerKey[32..],
-            Disclosures = [new ZkDisclosure(proof.Claim.Namespace, proof.Claim.Element, True)],
-            Proof = proof.Proof,
-        }, ct);
-
-    public void Dispose() =&gt; _verifier.Dispose();
-}</code></pre></div><p class="rail-note">We ran it once by hand with real proofs, on 27 December 2026, with version 0.49.0. We put it in our <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">interop test</a> in place of the test's own code, and all 34 checks passed. The test in the repository does not use this class.</p></div>
-</div>
-</section>
-<section class="section" id="connect">
-<div class="row">
-<div class="prose">
-<div class="eyebrow">Set up</div>
-<h2>Connect it <a class="anchor" href="#connect" aria-label="Link to this section">#</a></h2>
-<ol>
-<li>Add the package. Unlike ours, it is on NuGet.</li>
-<li>Copy the class into your app.</li>
-<li>Set <code>Proofs</code> where you add the site.</li>
-</ol>
-<p>The class loads a native library. On a system that it does not support, it fails as soon as it is made, and your app does not start.</p>
-<h3>What the server needs</h3>
-<ul>
-<li>Linux x64 with glibc 2.32 or later. The Ubuntu images of .NET 10, such as <code>10.0-noble</code>, work.</li>
-<li>OpenSSL 3, zlib, zstd, and libstdc++ from GCC 11 or later.</li>
-</ul>
-</div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Add the package</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet add package Tessio.Verifier.Core.Mdoc.Zk --version 0.49.0</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Use it outside development</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">if (builder.Environment.IsDevelopment())
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Real proofs outside development</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">if (builder.Environment.IsDevelopment())
 {
     site.Proofs = _ =&gt; new PretendProofs(); // Works only with the test wallet.
     site.UseDevelopmentDefaults();
 }
 else
 {
-    site.Proofs = _ =&gt; new LongfellowProofs(); // Your class: see "Checking the proofs".
-}</code></pre></div></div>
+    site.UseLongfellow(); // Real proofs. On Linux x64 only.
+}</code></pre></div><p class="rail-note">Nothing is on NuGet yet, so <a href="install.html#your-app">refer to the project</a> in your copy of the code for now. The library that it uses is on NuGet, and comes with it.</p></div>
+</div>
+</section>
+<section class="section" id="server">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Set up</div>
+<h2>What the server needs <a class="anchor" href="#server" aria-label="Link to this section">#</a></h2>
+<ul>
+<li>Linux x64 with glibc 2.32 or later.</li>
+<li>OpenSSL 3, zlib, zstd, and libstdc++ from GCC 11 or later.</li>
+</ul>
+<p>The image <code>mcr.microsoft.com/dotnet/aspnet:10.0-noble</code> has all of this. Its Alpine and small "chiseled" variants do not work.</p>
+<p>When the app starts, it checks a stored proof, and the same proof with another time, which must fail. So a server that cannot check proofs stops at once, and not at your first visitor. This took about 5 seconds in our test, in an emulated container on a laptop.</p>
+</div>
 </div>
 </section>
 <section class="section" id="capacity">
-<div class="row row-wide">
+<div class="row">
 <div class="prose">
 <div class="eyebrow">Running it</div>
 <h2>Time and memory <a class="anchor" href="#capacity" aria-label="Link to this section">#</a></h2>
-<p>In our test a check took about 0.3 seconds, in an emulated container on a laptop. Measure it on your own server.</p>
-<p><strong>One check can need 200 MB of memory.</strong> Strangers can send you bad proofs, and each one costs the same as a good one. So limit how many run at once, as the class does with <code>maxConcurrentProofs</code>. Choose a number that fits your server's memory and processors.</p>
-<p>A check that is not done after 10 seconds counts as <code>CheckUnavailable</code>. If you see that in the log, the server is too busy or the library is failing. The <a href="going-live.html#watching">health check</a> does not notice it.</p>
+<p>In our test a check took about 0.3 seconds of one processor, in the same emulated container. Measure it on your own server.</p>
+<p><strong>Allow 200 MB of memory for each check.</strong> We measured up to 170 MB. Strangers can send you bad proofs, and a bad one can cost as much as a good one. So only some run at once, and the others wait. For each one that runs, 100 may wait. Any more end as <code>CheckUnavailable</code>.</p>
+<p>How many depends on the server. If you do not say, checks use at most half of its memory, and leave one processor free. There is always at least one.</p>
+<p><strong>If the server runs out of memory during a check, the whole app ends.</strong> Set a lower number if your app needs much memory itself.</p>
+<p>A check that is not done after 10 seconds counts as <code>CheckUnavailable</code>. If you see that in the log, the server is too busy or the library is failing. If a check never ends, its place is lost until the app restarts, and the health check below notices when it can no longer get one itself. A <a href="going-live.html#limits">rate limit</a> keeps one visitor from doing this to the others.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Choose the number yourself</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Checking.cs">site.UseLongfellow(maxAtOnce: 2);</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="health">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Running it</div>
+<h2>Health check <a class="anchor" href="#health" aria-label="Link to this section">#</a></h2>
+<p>The site's own health check does not try the proof checker. Add <code>AddZeroProoflyLongfellow</code> for that.</p>
+<div class="table-wrap"><table><thead><tr><th>Result</th><th>What it means</th></tr></thead><tbody>
+<tr><td>Healthy</td><td>It gave the right answers about two stored proofs in the last minute: one that holds, and one that does not</td></tr>
+<tr><td>Degraded</td><td>Too busy to check the stored proofs in 10 seconds, but still answering others. ASP.NET Core still replies 200</td></tr>
+<tr><td>Unhealthy</td><td>The library gives a wrong answer, fails, answers nothing, or has not finished the stored proofs after a minute. The log has the error</td></tr>
+</tbody></table></div>
+<p>It checks the stored proofs at most once a minute while all is well, and at most every 10 seconds when it is not, however often it is asked. An answer can take 10 seconds, so give whatever reads your health page longer than that.</p>
+<p>In development it is healthy with <code>PretendProofs</code> too. Anywhere else, it is unhealthy if the site does not use <code>LongfellowProofs</code>.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Both checks</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Website/Program.cs">builder.Services.AddHealthChecks().AddZeroProoflyVerifier().AddZeroProoflyLongfellow();</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="whose">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Trust</div>
+<h2>Whose code it is <a class="anchor" href="#whose" aria-label="Link to this section">#</a></h2>
+<p><code>ZeroProofly.Longfellow</code> is small. It passes on each value that the proof must show, and refuses input that the library would misread. The rest is other people's work:</p>
+<div class="table-wrap"><table><thead><tr><th>Part</th><th>Made by</th><th>Licence</th></tr></thead><tbody>
+<tr><td><a href="https://www.nuget.org/packages/Tessio.Verifier.Core.Mdoc.Zk"><code>Tessio.Verifier.Core.Mdoc.Zk</code></a> 0.49.0, which calls Longfellow from .NET</td><td>Triple Down AB</td><td>Apache 2.0</td></tr>
+<tr><td><a href="https://github.com/longfellow-zk/longfellow-zk">Longfellow</a> 0.9, in C++, which does the mathematics. It is inside that package</td><td>Google</td><td>Apache 2.0</td></tr>
+</tbody></table></div>
+<p><strong>What we checked, on 28 December 2026.</strong> The package on NuGet is the one that its public source code builds: GitHub signed a statement that says so, and it matches. That build compiles Longfellow from Google's published code, with one later change of theirs that saves memory. The circuits in the package are the same files as Google's.</p>
+<p><strong>What we did not do.</strong> We did not review the mathematics or the C++ code, and we did not build it ourselves to compare. Longfellow's authors <a href="https://longfellow-zk.github.io/longfellow-zk/docs/reviews/">publish reviews</a> of earlier versions.</p>
+<p>The package is young, and changes often. So ours asks for exactly this version, and a newer one needs a new release of ours. It also brings about ten other packages with it, such as <code>Microsoft.IdentityModel.JsonWebTokens</code>.</p>
 </div>
 </div>
 </section>
@@ -131,16 +131,29 @@ else
 <div class="row">
 <div class="prose">
 <div class="eyebrow">Interface</div>
-<h2>Using another library <a class="anchor" href="#own" aria-label="Link to this section">#</a></h2>
-<p>Implement <code>IZeroKnowledgeProofs</code>. Three rules matter:</p>
+<h2>A checker of your own <a class="anchor" href="#own" aria-label="Link to this section">#</a></h2>
+<p>You can use another library, or a service on another computer. Implement <code>IZeroKnowledgeProofs</code>, and set <code>Proofs</code> to it instead of calling <code>UseLongfellow</code>. Four rules matter:</p>
 <ul>
 <li><strong>Check every value that you are given.</strong> If you skip one, such as the time or the session transcript, old or copied proofs could pass.</li>
 <li>Return <code>false</code> for a bad proof. Throw only when you could not check it.</li>
 <li><code>SystemIds</code> lists the circuits that you support, best first. Your site offers these to wallets, so list only what you can check.</li>
+<li>Limit how many checks run at once, and how many wait.</li>
 </ul>
-<p>Test it with proofs that must fail as well as ones that must pass: another fact, another time, another issuer, another request, and one changed bit.</p>
+<p>Test it with proofs that must fail as well as ones that must pass: another fact, another time, another issuer, another request, and one changed bit. <a href="https://github.com/magna-nz/zeroproofly/blob/main/tests/ZeroProofly.Longfellow.Tests/ProofTests.cs">Our tests</a> do this, with two real proofs that you can use.</p>
+<p>The example is how <a href="https://github.com/magna-nz/zeroproofly/blob/main/src/ZeroProofly.Longfellow/LongfellowProofs.cs">our own class</a> does it.</p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">What you are given</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="src/ZeroProofly.Verifier/OpenId/ZeroKnowledge.cs">public sealed record ZeroKnowledgeProof(string SystemId, MdocClaim Claim, string Timestamp, byte[] IssuerKey, byte[] SessionTranscript, byte[] Proof);</code></pre></div></div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">What you are given</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="src/ZeroProofly.Verifier/OpenId/ZeroKnowledge.cs">public sealed record ZeroKnowledgeProof(string SystemId, MdocClaim Claim, string Timestamp, byte[] IssuerKey, byte[] SessionTranscript, byte[] Proof);</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">How ours passes it on</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="src/ZeroProofly.Longfellow/LongfellowProofs.cs">var holds = await _library.VerifyAsync(new ZkProofRequest
+{
+    ZkSystemId = proof.SystemId,
+    CircuitHash = proof.SystemId[(proof.SystemId.LastIndexOf('_') + 1)..],
+    DocType = proof.Claim.DocType,
+    Timestamp = proof.Timestamp,
+    SessionTranscript = proof.SessionTranscript,
+    IssuerKeyX = proof.IssuerKey.AsMemory(0, 32),
+    IssuerKeyY = proof.IssuerKey.AsMemory(32),
+    Disclosures = [new ZkDisclosure(proof.Claim.Namespace, proof.Claim.Element, True)],
+    Proof = proof.Proof,
+}, ct).ConfigureAwait(false);</code></pre></div></div>
 </div>
 </section>
 <nav class="pager" aria-label="Previous and next page"><a class="prev" href="site.html"><span>Previous</span>Asking for a proof</a><a class="next" href="facts.html"><span>Next</span>Facts of your own</a></nav>

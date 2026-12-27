@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using ZeroProofly.Core;
+using ZeroProofly.Longfellow;
 using ZeroProofly.Redis;
 using ZeroProofly.Testing;
 using ZeroProofly.Verifier.AspNetCore;
@@ -27,9 +28,13 @@ public static class WineShop
             verifier.Trust("ExampleBank", MdocClaim.AgeOver18, AgeOver65);
             if (isDevelopment)
             {
-                // Only the pretend wallet can make these. In production, set Proofs to something that checks real Longfellow proofs.
+                // Only the pretend wallet can make these.
                 verifier.Proofs = _ => new PretendProofs();
                 verifier.UseDevelopmentDefaults();
+            }
+            else
+            {
+                verifier.UseLongfellow(); // Real proofs. On Linux x64 only.
             }
         });
         if (!isDevelopment)
@@ -37,7 +42,7 @@ public static class WineShop
             var redis = builder.Configuration.GetConnectionString("Redis") ?? throw new InvalidOperationException("ConnectionStrings:Redis is not set.");
             builder.Services.AddSingleton<ITransactionStore>(new RedisTransactionStore(ConnectionMultiplexer.Connect(redis)));
         }
-        builder.Services.AddHealthChecks().AddZeroProoflyVerifier();
+        builder.Services.AddHealthChecks().AddZeroProoflyVerifier().AddZeroProoflyLongfellow();
 
         // Behind a proxy, set up forwarded headers too, or every visitor shares one limit.
         builder.Services.AddRateLimiter(limits =>

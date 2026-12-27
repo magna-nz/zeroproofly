@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/ZeroProofly.Verifier.AspNetCore/ZeroProofly.Verifier.AspNetCore.csproj" />
+    <ProjectReference Include="../../src/ZeroProofly.Longfellow/ZeroProofly.Longfellow.csproj" />
     <ProjectReference Include="../../src/ZeroProofly.Redis/ZeroProofly.Redis.csproj" />
     <!-- For the pretend proofs in development. -->
     <ProjectReference Include="../../src/ZeroProofly.Testing/ZeroProofly.Testing.csproj" />

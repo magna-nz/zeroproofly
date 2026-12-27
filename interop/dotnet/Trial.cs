@@ -31,7 +31,7 @@ internal sealed partial class Trial(string program, string folder, LinuxProofs p
     private static readonly ProofPolicy Age = ProofPolicy.Require(Over18.Claim);
     private static readonly ProofPolicy Club = ProofPolicy.Require(Member.Claim);
     /// <summary>Change it when you add or remove a check, so that none can go missing unnoticed.</summary>
-    private const int Checks = 56;
+    private const int Checks = 58;
 
     private readonly List<bool> _results = [];
 
@@ -135,6 +135,11 @@ internal sealed partial class Trial(string program, string folder, LinuxProofs p
         Check("(control) a site whose clock is right accepts", on.Result.IsValid, on.Reply, on.Result);
         var tooLate = await PresentAsync(late, "ann", Age, beforeAnswer: () => clock.Ahead = TimeSpan.FromMinutes(6));
         Check("a proof that is six minutes old", tooLate.Result.Failure == ProofFailure.NotValidNow, tooLate.Reply, tooLate.Result);
+
+        // To replace the real proofs that ZeroProofly.Longfellow and its tests hold.
+        if (Environment.GetEnvironmentVariable("KEEP_PROOFS") is { Length: > 0 } keep)
+            foreach (var proof in proofs.Asked.Where(p => p.Claim == Over18.Claim).DistinctBy(p => p.SystemId))
+                await File.WriteAllTextAsync(Path.Combine(keep, $"{proof.SystemId}.json"), JsonSerializer.Serialize(proof));
 
         var times = proofs.Times.Select(t => t.TotalMilliseconds).Order().ToArray();
         Console.WriteLine($"  note  answers: {oneSize / 1024} KB for one fact, {twoSize / 1024} KB for two, encrypted");

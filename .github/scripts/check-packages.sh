@@ -92,7 +92,32 @@ class Users : IAttributeSource
 }
 CS
 
-for app in Console Over18 Issuer Website; do dotnet build "$work/$app" --nologo -v quiet; done
+# Checks a stored real proof on Linux x64, and must say what to do on any other system.
+mkdir "$work/Real"
+cat > "$work/Real/Real.csproj" <<XML
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup><PackageReference Include="ZeroProofly.Longfellow" Version="$version" /></ItemGroup>
+</Project>
+XML
+cat > "$work/Real/Program.cs" <<'CS'
+using System.Runtime.InteropServices;
+using ZeroProofly.Longfellow;
+
+var canCheckProofs = OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64;
+try
+{
+    Console.WriteLine($"Checks {string.Join(", ", new LongfellowProofs().SystemIds)}");
+    return canCheckProofs ? 0 : 1;
+}
+catch (PlatformNotSupportedException e)
+{
+    Console.WriteLine(e.Message);
+    return !canCheckProofs && e.Message.Contains("PretendProofs") ? 0 : 1;
+}
+CS
+
+for app in Console Over18 Issuer Website Real; do dotnet build "$work/$app" --nologo -v quiet; done
 for package in "$packages"/*.nupkg; do
   file=$(basename "$package" | tr '[:upper:]' '[:lower:]')
   id=${file%".$(tr '[:upper:]' '[:lower:]' <<< "$version").nupkg"}
@@ -101,6 +126,7 @@ done
 
 (cd "$work/Console" && dotnet run --no-build)
 (cd "$work/Over18" && dotnet run --no-build)
+(cd "$work/Real" && dotnet run --no-build) || { echo "::error::ZeroProofly.Longfellow does not work"; exit 1; }
 
 # start <app> <settings>: runs a web app, and sets $address to where it is.
 start() {

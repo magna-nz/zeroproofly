@@ -11,7 +11,6 @@ using ZeroProofly.Core.Crypto;
 using ZeroProofly.Core.Trust;
 using ZeroProofly.Issuer.OpenId;
 using ZeroProofly.Testing;
-using ZeroProofly.Verifier.OpenId;
 
 var tlsFile = Path.Combine(Path.GetTempPath(), $"zeroproofly-docs-{Guid.NewGuid():N}.pfx");
 var tls = CreateCertificate("id.example", "club.example", "shop.example");
@@ -119,14 +118,6 @@ try
     TrustLists.Follow(services, "localhost:1,abortConnect=false,connectTimeout=100", new SoftwareSigningKey(listKey).PublicKey);
     Check("a followed trust list can be set up", services.Single(s => s.ServiceType == typeof(ITrustSource)).ImplementationInstance is TrustListSource { History: not null });
 
-    // Its library runs nowhere else. This shows only that it loads and refuses nonsense: the interop test has real proofs.
-    if (OperatingSystem.IsLinux() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64)
-    {
-        using var proofs = new LongfellowProofs();
-        Check("the newest circuit is first", proofs.SystemIds[0].StartsWith("longfellow-libzk-v1_7_"));
-        var nonsense = new ZeroKnowledgeProof(proofs.SystemIds[0], MdocClaim.AgeOver18, "2026-12-27T00:00:00Z", new SoftwareSigningKey(listKey).PublicKey, [0x80], new byte[1000]);
-        Check("nonsense is not a proof", !await proofs.VerifyAsync(nonsense));
-    }
     return 0;
 }
 finally

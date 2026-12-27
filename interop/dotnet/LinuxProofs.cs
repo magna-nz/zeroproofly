@@ -6,7 +6,7 @@ using ZeroProofly.Verifier.OpenId;
 namespace ZeroProofly.Interop;
 
 /// <summary>
-/// Sends each proof to ../checker, in a Linux x64 container with no network. A site on Linux x64 would call the library directly.
+/// Sends each proof to ../checker, in a Linux x64 container with no network. A site on Linux x64 would call <c>UseLongfellow</c>.
 /// Also remembers what it was asked, which is everything the site learns.
 /// </summary>
 internal sealed class LinuxProofs : IZeroKnowledgeProofs, IAsyncDisposable
@@ -19,6 +19,7 @@ internal sealed class LinuxProofs : IZeroKnowledgeProofs, IAsyncDisposable
     private readonly Task _reading;
     private int _lastId;
 
+    /// <summary>As the package must list them: the newest circuit, and the one before.</summary>
     public IReadOnlyList<string> SystemIds { get; } =
     [
         "longfellow-libzk-v1_7_1_4151_4096_8d079211715200ff06c5109639245502bfe94aa869908d31176aae4016182121",
@@ -33,11 +34,12 @@ internal sealed class LinuxProofs : IZeroKnowledgeProofs, IAsyncDisposable
     public static async Task<LinuxProofs> StartAsync(string app)
     {
         var start = new ProcessStartInfo("docker") { RedirectStandardInput = true, RedirectStandardOutput = true };
-        foreach (var argument in new[] { "run", "--rm", "-i", "--platform", "linux/amd64", "--network", "none", "-v", $"{app}:/app:ro", "mcr.microsoft.com/dotnet/runtime:10.0-noble", "dotnet", "/app/ZeroProofly.Interop.Checker.dll" })
+        foreach (var argument in new[] { "run", "--rm", "-i", "--platform", "linux/amd64", "--network", "none", "-v", $"{app}:/app:ro", "mcr.microsoft.com/dotnet/aspnet:10.0-noble", "dotnet", "/app/ZeroProofly.Interop.Checker.dll" })
             start.ArgumentList.Add(argument);
         var process = Process.Start(start)!;
-        if (await process.StandardOutput.ReadLineAsync() is null) throw new InvalidOperationException("The proof checker did not start.");
-        return new LinuxProofs(process);
+        var ready = await process.StandardOutput.ReadLineAsync() ?? throw new InvalidOperationException("The proof checker did not start.");
+        var proofs = new LinuxProofs(process);
+        return JsonSerializer.Deserialize<string[]>(ready)!.SequenceEqual(proofs.SystemIds) ? proofs : throw new InvalidOperationException($"The proof checker supports other circuits: {ready}");
     }
 
     public async Task<bool> VerifyAsync(ZeroKnowledgeProof proof, CancellationToken ct = default)
@@ -53,10 +55,7 @@ internal sealed class LinuxProofs : IZeroKnowledgeProofs, IAsyncDisposable
     {
         var id = Interlocked.Increment(ref _lastId);
         var reply = _waiting[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        var line = JsonSerializer.Serialize(new
-        {
-            Id = id, proof.SystemId, proof.Claim.DocType, proof.Claim.Namespace, proof.Claim.Element, proof.Timestamp, proof.IssuerKey, proof.SessionTranscript, proof.Proof,
-        });
+        var line = JsonSerializer.Serialize(new { Id = id, Proof = proof });
         await _input.WaitAsync(ct);
         try
         {

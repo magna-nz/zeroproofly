@@ -53,7 +53,7 @@
 <p class="lede">See a whole proof on your own computer, without a phone. It takes a few minutes.</p>
 <p>You need git and the <a href="https://dotnet.microsoft.com/download">.NET 10 SDK</a>.</p>
 <p>The sample runs an issuer, a shop and a pretend wallet in one program. Alice collects 10 credentials, and then visits the shop twice.</p>
-<div class="note"><p><strong>The proofs in this sample are pretend ones.</strong> They follow the same steps, but they hide nothing. Only the pretend wallet can make them. Real proofs need a real wallet library and a <a href="checking.html">proof checker</a>.</p></div>
+<div class="note"><p><strong>The proofs in this sample are pretend ones.</strong> They follow the same steps, but they hide nothing. Only the pretend wallet can make them. Real proofs need a real wallet, and a site that <a href="checking.html">checks real proofs</a>.</p></div>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Get the code and run the sample</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">git clone https://github.com/magna-nz/zeroproofly
 cd zeroproofly
@@ -96,6 +96,7 @@ dotnet run --project samples/Website</code></pre></div><p class="rail-note">If y
 <div class="table-wrap"><table><thead><tr><th>Project</th><th>Use it for</th></tr></thead><tbody>
 <tr><td><code>ZeroProofly.Issuer.AspNetCore</code></td><td>An app that gives credentials to its users</td></tr>
 <tr><td><code>ZeroProofly.Verifier.AspNetCore</code></td><td>An app that asks for a fact and checks the answer</td></tr>
+<tr><td><code>ZeroProofly.Longfellow</code></td><td><a href="checking.html">Checking real proofs</a>, on Linux x64</td></tr>
 <tr><td><code>ZeroProofly.Redis</code></td><td>Shared storage, for more than one server</td></tr>
 <tr><td><code>ZeroProofly.Testing</code></td><td>The pretend wallet and pretend proofs</td></tr>
 </tbody></table></div>
@@ -107,8 +108,9 @@ dotnet run --project samples/Website</code></pre></div><p class="rail-note">If y
 </ul>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Add a site to an app beside your copy</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet add reference ../zeroproofly/src/ZeroProofly.Verifier.AspNetCore
+dotnet add reference ../zeroproofly/src/ZeroProofly.Longfellow
 dotnet add reference ../zeroproofly/src/ZeroProofly.Redis
-dotnet add reference ../zeroproofly/src/ZeroProofly.Testing</code></pre></div><p class="rail-note">They need .NET 10.</p></div>
+dotnet add reference ../zeroproofly/src/ZeroProofly.Testing</code></pre></div><p class="rail-note">They need .NET 10. <code>ZeroProofly.Longfellow</code> builds on any system, and checks proofs on Linux x64 only.</p></div>
 </div>
 </section>
 <nav class="pager" aria-label="Previous and next page"><a class="prev" href="how-it-works.html"><span>Previous</span>How it works</a><a class="next" href="testing.html"><span>Next</span>Testing without a phone</a></nav>

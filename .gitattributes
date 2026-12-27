@@ -1,2 +1,5 @@
 # The return page's script is hashed, so its line endings must be the same on every computer.
 * text=auto eol=lf
+# Real proofs, on one very long line each.
+src/ZeroProofly.Longfellow/StoredProof.json -diff linguist-generated
+tests/ZeroProofly.Longfellow.Tests/older-circuit.json -diff linguist-generated

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Checks real Longfellow zero-knowledge proofs for a ZeroProofly site, on Linux x64. The mathematics is checked by Google's Longfellow code, through the package Tessio.Verifier.Core.Mdoc.Zk. We have not reviewed either.</Description>
+    <PackageTags>$(PackageTags);aspnetcore</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../ZeroProofly.Verifier.AspNetCore/ZeroProofly.Verifier.AspNetCore.csproj" />
+    <!-- Exactly this version, because it is the one that we looked at and tested. See docs/checking.html before you change it. -->
+    <PackageReference Include="Tessio.Verifier.Core.Mdoc.Zk" Version="[0.49.0]" />
+    <EmbeddedResource Include="StoredProof.json" LogicalName="StoredProof.json" />
+  </ItemGroup>
+</Project>

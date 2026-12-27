@@ -17,6 +17,11 @@ internal sealed partial class Trial
     {
         foreach (var protocol in Both)
         {
+            var before = proofs.Asked.Count;
+            var first = await AnswerAsync(shop, "ann", Age, protocol);
+            var asked = proofs.Asked.Skip(before).ToArray();
+            Check($"ZeroProofly.Longfellow checks the proof, and it holds for this request only, {protocol}", first.Result.IsValid && asked.Length == 1 && await proofs.HoldsAsync(asked[0])
+                && !await proofs.HoldsAsync(asked[0] with { SessionTranscript = [.. asked[0].SessionTranscript[..^1], (byte)(asked[0].SessionTranscript[^1] ^ 1)] }), first.Reply, first.Result);
             foreach (var (name, policy, fact, host) in new[] { ("over 18", Age, Over18, AgeHost), ("club member", Club, Member, ClubHost) })
             {
                 var (reply, result) = await AnswerAsync(shop, "ann", policy, protocol);

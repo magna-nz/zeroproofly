@@ -56,7 +56,7 @@
 <li>An issuer for ages, or for facts of your own, with refills</li>
 <li>A site that asks for one fact or two, on the same device or with a QR code</li>
 <li>Asking <a href="site.html#browser">through the browser</a>, with the Digital Credentials API. Not tried with a real browser and wallet</li>
-<li>Real proofs, from the Multipaz wallet library to our sites</li>
+<li>Real proofs, from the Multipaz wallet library to our sites. <a href="checking.html">Checking them</a> needs Linux x64</li>
 <li>The same from a small test app, on an <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/android/README.md">Android emulator</a></li>
 <li>Shared storage with Redis or Valkey</li>
 <li>Signed trust lists</li>
@@ -65,7 +65,6 @@
 <h3>Missing</h3>
 <ul>
 <li>Packages on NuGet. The first version will be <code>0.1.0-preview.1</code></li>
-<li>A ready-made package that <a href="checking.html">checks the proofs</a></li>
 <li>A test on a real phone. So far only an Android emulator was used</li>
 <li>A <a href="standards.html#wallets">wallet app</a> that people can use</li>
 <li>An outside security review</li>
@@ -91,7 +90,7 @@
 <tr><td><strong>What a site sees</strong></td><td>A proof. The credential stays hidden</td><td>The whole credential, which is used once</td></tr>
 <tr><td><strong>Signatures</strong></td><td>ES256, which a large quantum computer could break</td><td>ML-DSA-65, designed to resist quantum computers</td></tr>
 <tr><td><strong>Size of an answer</strong></td><td>About 630 KB for each fact</td><td>Much smaller</td></tr>
-<tr><td><strong>Checking</strong></td><td>Needs a library for Linux x64</td><td>Built in</td></tr>
+<tr><td><strong>Checking</strong></td><td>Needs Linux x64</td><td>Built in</td></tr>
 </tbody></table></div>
 </div>
 </div>

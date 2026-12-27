@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace Website.Tests;
@@ -233,6 +234,8 @@ public class WineShopTests
     {
         string[] args = ["--environment", "Production", "--Address", "https://id.example", "--ConnectionStrings:Redis", "localhost:1,abortConnect=false,connectTimeout=100"];
         Assert.Contains("ZeroProofly:Issuer:Key", Assert.ThrowsAny<InvalidOperationException>(() => Bank.Build(args)).Message);
-        Assert.Contains("Nothing can check proofs", Assert.ThrowsAny<InvalidOperationException>(() => WineShop.Build(args)).Message);
+        // Real proofs can be checked on Linux x64 only. There, the next thing that is missing is the key.
+        var canCheckProofs = OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64;
+        Assert.Contains(canCheckProofs ? "ZeroProofly:Site:Key" : "Linux x64 only", Assert.ThrowsAny<Exception>(() => WineShop.Build(args)).Message);
     }
 }

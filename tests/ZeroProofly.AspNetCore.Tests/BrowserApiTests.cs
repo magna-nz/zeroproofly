@@ -274,6 +274,25 @@ public class BrowserApiTests
         Assert.Equal("Welcome True", await page.FollowAsync());
     }
 
+    [Theory]
+    [InlineData("org-iso-mdoc")]
+    [InlineData("openid4vp-v1-signed")]
+    public async Task The_browser_gets_only_the_protocols_it_knows(string protocol)
+    {
+        await using var app = await StartAsync();
+        using var browser = app.Browser();
+        var wallet = await WalletAsync(app);
+        var page = await Page.OpenAsync(browser);
+        page.Protocols = [protocol];
+        page.Wallet = requests =>
+        {
+            Assert.Equal([protocol], JsonDocument.Parse(requests).RootElement.GetProperty("requests").EnumerateArray().Select(r => r.GetProperty("protocol").GetString()!));
+            return wallet.AnswerBrowserAsync(requests, Origin, _ => true).Result!;
+        };
+        page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""));
+        Assert.Equal("Welcome True", await page.FollowAsync());
+    }
+
     [Fact]
     public async Task After_a_wallet_gives_nothing_the_next_press_uses_the_link()
     {

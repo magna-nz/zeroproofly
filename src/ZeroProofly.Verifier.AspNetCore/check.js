@@ -31,7 +31,8 @@
       const started = await post(`${check}/browser`, "{}");
       if (!started.ok) throw new Error(`The check answered ${started.status}.`);
       digital = await started.json();
-      if (!digital.requests.some(r => isAllowed(r.protocol))) throw new Error("The browser knows none of these.");
+      digital.requests = digital.requests.filter(r => isAllowed(r.protocol)); // Some browsers may refuse them all because of one that they do not know.
+      if (digital.requests.length === 0) throw new Error("The browser knows none of these.");
     } catch {
       HTMLFormElement.prototype.submit.call(form); // Before any wallet was asked, so do not make the visitor press twice.
       return;

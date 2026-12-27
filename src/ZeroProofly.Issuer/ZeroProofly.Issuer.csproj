@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Issues one-time ISO mdoc credentials that each prove one fact, such as being over 18, over OpenID4VCI. For ASP.NET Core, install ZeroProofly.Issuer.AspNetCore.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ZeroProofly.Core/ZeroProofly.Core.csproj" />
+  </ItemGroup>
+</Project>

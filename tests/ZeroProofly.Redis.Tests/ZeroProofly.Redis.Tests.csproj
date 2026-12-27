@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);xUnit1051;xUnit1031</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <ProjectReference Include="../../src/ZeroProofly.Redis/ZeroProofly.Redis.csproj" />
+    <ProjectReference Include="../../src/ZeroProofly.Issuer/ZeroProofly.Issuer.csproj" />
+    <ProjectReference Include="../../src/ZeroProofly.Verifier/ZeroProofly.Verifier.csproj" />
+    <ProjectReference Include="../../src/ZeroProofly.Testing/ZeroProofly.Testing.csproj" />
+    <!-- What every store must do. -->
+    <Compile Include="../ZeroProofly.Core.Tests/StoreContract.cs" LinkBase="CoreSupport" />
+    <Compile Include="../ZeroProofly.Core.Tests/TrustListHistoryContract.cs" LinkBase="CoreSupport" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

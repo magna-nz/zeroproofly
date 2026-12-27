@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <ProjectReference Include="../../src/ZeroProofly.Testing/ZeroProofly.Testing.csproj" />
+    <!-- The wallet is tested against the real issuer and verifier, with hostile changes made on the way. -->
+    <ProjectReference Include="../../src/ZeroProofly.Issuer/ZeroProofly.Issuer.csproj" />
+    <ProjectReference Include="../../src/ZeroProofly.Verifier/ZeroProofly.Verifier.csproj" />
+    <Compile Include="../ZeroProofly.Core.Tests/Support/*.cs" LinkBase="CoreSupport" />
+    <Compile Include="../ZeroProofly.Testing.Tests/Support/Net.cs" LinkBase="CoreSupport" />
+    
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

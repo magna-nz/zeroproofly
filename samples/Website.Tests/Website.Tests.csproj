@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <ProjectReference Include="../Issuer/Issuer.csproj" />
+    <ProjectReference Include="../Website/Website.csproj" />
+    <ProjectReference Include="../../src/ZeroProofly.Testing/ZeroProofly.Testing.csproj" />
+    <None Include="../Website/Program.cs;../Issuer/Program.cs;../Over18/Program.cs" CopyToOutputDirectory="PreserveNewest" Link="Samples/$([System.IO.Path]::GetFileName($([System.IO.Path]::GetDirectoryName('%(FullPath)')))).txt" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,15 @@
+#!/bin/sh
+# The Multipaz wallet collects from our issuers and proves to our sites, over HTTPS on this computer. Needs .NET 10, Docker, Gradle, and Java 21 or later in JAVA_HOME.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+gradle=${GRADLE:-gradle}
+: "${JAVA_HOME:?Set JAVA_HOME to Java 21 or later}"
+app=$(mktemp -d)
+trap 'rm -rf "$app"' EXIT
+
+(cd "$here/multipaz" && "$gradle" --no-daemon -q installDist) &
+wallet=$!
+(cd "$here/checker" && dotnet publish -c Release -r linux-x64 --self-contained false -o "$app" -v quiet --nologo) # The proof library is only built for Linux x64.
+dotnet build "$here/dotnet" -c Release -v quiet --nologo
+wait "$wallet"
+dotnet run --project "$here/dotnet" -c Release --no-build -- "$here/multipaz/build/install/wallet/bin/wallet" "$app"

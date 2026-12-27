@@ -13,6 +13,21 @@
 
 > **This is a preview.** Nobody outside the project has reviewed its security. It has been tried on an Android emulator, but not yet on a real phone. Nothing is on NuGet yet. Do not rely on it for anything important. See [what works](STATUS.md) and the [limits](SPEC.md#12-known-limits).
 
+## What it is
+
+ZeroProofly is a .NET library for the two server sides:
+
+- **Issuers** give people credentials, with OpenID4VCI.
+- **Sites**, also called verifiers, ask for zero-knowledge proofs and check them, with OpenID4VP or the browser's Digital Credentials API. `ZeroProofly.Longfellow` checks the mathematics.
+
+It is built on the same standards that the EU chose for age verification: ISO mdoc, OpenID4VCI, OpenID4VP and Longfellow. **It is not a wallet, and nothing in it runs on a phone.** It is not only for age: an issuer can also give [facts of its own](https://magna-nz.github.io/zeroproofly/facts.html), such as "club member".
+
+| Role | Built with |
+|---|---|
+| Issuer | ZeroProofly (.NET) |
+| Site | ZeroProofly (.NET) and `ZeroProofly.Longfellow` |
+| Wallet | [Multipaz](https://github.com/openwallet-foundation/multipaz) (Kotlin, for Android, iOS and desktop, Apache 2.0, from the OpenWallet Foundation), or an existing wallet that follows the same standards |
+
 ## How it works
 
 Many sites must know one thing about a visitor, such as "over 18". Asking for a photo of an ID gives them far more than that, and they then have to keep it safe.
@@ -27,6 +42,27 @@ With ZeroProofly, the visitor proves only the one fact:
 Two proofs from one credential look unrelated. So two sites cannot compare proofs to find out that they met the same person. The [interop test](interop/README.md) looks for anything that repeats, with a real wallet library.
 
 You write ordinary ASP.NET Core code, and need no knowledge of the mathematics. ZeroProofly is the code for the issuer and the site. The wallet is someone else's app.
+
+## Wallets, as they are today
+
+### The EU's age verification app
+
+- **A proof from it holds.** On 28 December 2026, a debug build of its release 2026.11-1, on an Android emulator, sent a ZeroProofly site a zero-knowledge proof that `ZeroProofly.Longfellow` accepts. CI keeps that answer as a test.
+- **Sites cannot trust the EU's issuers yet**, so the site refused that proof. A package for that, `ZeroProofly.EuAge`, is planned. It is not available. [The draft design](design/eu-age-trust.md)
+- **ZeroProofly's issuers cannot give credentials to the EU app.** It collects only from issuers that are built into it and registered on the EU's list, under the EU's certificate rules.
+- **ZeroProofly refuses a credential sent without a proof**, because that shows the credential. The EU's rules ask sites to accept one when a phone cannot make a proof. So a ZeroProofly site does not fully meet the EU's rules, and phones that cannot make a proof fail.
+- **No released EU app on a real phone has been tried.** The released app refused to run on an emulator. On one real phone, Google Play services failed before the app was asked.
+
+The EU has not approved or reviewed this project. [The details](SPEC.md#the-eus-age-verification-app) are in the specification.
+
+### Multipaz
+
+- **Its library, 0.103.0, works with ZeroProofly** in the [interop test](interop/README.md). It collects from our issuers and proves to our sites.
+- **Our [Android test app](interop/android/README.md) is built with it**, and passed 33 checks on an emulator.
+- **A team can build a wallet with Multipaz.** A real wallet still needs its own screens, consent, PIN or fingerprint, backup, a release in the app stores, and a security review.
+- **Not tried:** Multipaz's own wallet app, a real phone, and other wallets, such as the EU's reference wallet, wwWallet and Google Wallet. Google Wallet holds only IDs from issuers that Google works with.
+
+The names used to ask for zero-knowledge proofs over OpenID4VP are not standardised yet, and may change.
 
 ## Try it
 
@@ -132,7 +168,7 @@ if (offer is null)
 
 The most important ones. [All of them](SPEC.md#12-known-limits) are in the specification.
 
-- **There is no wallet app that we know works with it.** We have tested only the [Multipaz](https://github.com/openwallet-foundation/multipaz) wallet library, on desktop Java and in a small test app on an Android emulator. The EU's age verification app [does not work with it](SPEC.md#the-eus-age-verification-app).
+- **There is no wallet app that people use and that we know works with it.** We have tested only the [Multipaz](https://github.com/openwallet-foundation/multipaz) wallet library, on desktop Java and in a small test app on an Android emulator. The EU's age verification app [does not work with it yet](#the-eus-age-verification-app): sites cannot trust its issuers.
 - **People can lend their credentials**, and nobody can tell.
 - **A QR code can be passed on** to someone else. A button on the same device cannot.
 - **A credential cannot be recalled.** It works until it expires, after 2 to 3 weeks by default.

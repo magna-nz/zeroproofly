@@ -259,7 +259,7 @@ The decrypted answer is one `DeviceResponse` as in section 7, with one `zkDocume
 
 ### The page
 
-`MapZeroProoflyCheck` has the option `browserApi`. The site then serves one script, `/zeroproofly/check.js`, which works with `script-src 'self'; connect-src 'self'; form-action 'self' openid4vp:`. It takes over forms that have `data-zeroproofly`. If the browser has no such API, the form is sent as usual, which gives the link. If the wallet gives nothing, the next press does that.
+`MapZeroProoflyCheck` has the option `browserApi`. The site then serves one script, `/zeroproofly/check.js`, which works with `script-src 'self'; connect-src 'self'; form-action 'self' openid4vp:`. It takes over forms that have `data-zeroproofly`. If the browser has no such API, the form is sent as usual, which gives the link. The same happens if the check does not start within 4 seconds, because browsers open a wallet only shortly after a press. If the wallet gives nothing, the next press does that. A page asks for one proof at a time.
 
 ### The EU's age verification app
 

@@ -3,13 +3,26 @@
 (() => {
   "use strict";
   const protocols = ["org-iso-mdoc", "openid4vp-v1-signed"];
-  const busy = new WeakSet(); // Forms that wait for a wallet.
+  const startTime = 4000; // Browsers open a wallet only for about 5 seconds after a press.
+  const answerTime = 120000; // Longer than the site takes at most.
+  let busy = false; // One at a time, because the site keeps only the newest request of each visitor.
+  let asUsual = false; // While the script itself sends a form.
   const refused = new WeakSet(); // Forms whose last try gave nothing. The next one is sent as usual.
 
   const isAllowed = protocol => typeof DigitalCredential.userAgentAllowsProtocol !== "function" || DigitalCredential.userAgentAllowsProtocol(protocol);
   const isSupported = () => typeof DigitalCredential === "function" && typeof navigator.credentials?.get === "function" && protocols.some(isAllowed);
 
-  const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+  const post = (url, body, time) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(time) });
+
+  // Not submit(), which forgets what the pressed button says.
+  const sendAsUsual = (form, button) => {
+    asUsual = true;
+    try {
+      HTMLFormElement.prototype.requestSubmit.call(form, button);
+    } finally {
+      asUsual = false;
+    }
+  };
 
   const finish = (check, code) => {
     const form = document.createElement("form");
@@ -25,16 +38,17 @@
     form.submit();
   };
 
-  const prove = async (form, check) => {
+  const prove = async (form, button, check) => {
     let digital;
     try {
-      const started = await post(`${check}/browser`, "{}");
+      const started = await post(`${check}/browser`, "{}", startTime);
       if (!started.ok) throw new Error(`The check answered ${started.status}.`);
       digital = await started.json();
       digital.requests = digital.requests.filter(r => isAllowed(r.protocol)); // Some browsers may refuse them all because of one that they do not know.
       if (digital.requests.length === 0) throw new Error("The browser knows none of these.");
+      if (navigator.userActivation?.isActive === false) throw new Error("Too late to open a wallet.");
     } catch {
-      HTMLFormElement.prototype.submit.call(form); // Before any wallet was asked, so do not make the visitor press twice.
+      sendAsUsual(form, button); // Before any wallet was asked, so do not make the visitor press twice.
       return;
     }
 
@@ -51,7 +65,7 @@
 
     let code = ""; // Counts as not answered.
     try {
-      const reply = await post(`${check}/browser/answer`, answer);
+      const reply = await post(`${check}/browser/answer`, answer, answerTime);
       if (reply.ok) code = (await reply.json()).response_code;
     } catch {
       // Then the site says that it did not work.
@@ -61,12 +75,12 @@
 
   document.addEventListener("submit", event => {
     const form = event.target;
-    if (event.defaultPrevented || !form.hasAttribute("data-zeroproofly") || refused.has(form) || !isSupported()) return;
-    const address = new URL(form.getAttribute("data-zeroproofly") || form.getAttribute("action") || "", document.baseURI);
+    if (asUsual || event.defaultPrevented || !form.hasAttribute("data-zeroproofly") || refused.has(form) || !isSupported()) return;
+    const address = new URL(form.getAttribute("data-zeroproofly") || event.submitter?.getAttribute("formaction") || form.getAttribute("action") || "", document.baseURI);
     if (address.origin !== location.origin) return;
     event.preventDefault();
-    if (busy.has(form)) return;
-    busy.add(form);
-    prove(form, address.origin + address.pathname.replace(/\/+$/, "")).finally(() => busy.delete(form));
+    if (busy) return;
+    busy = true;
+    prove(form, event.submitter, address.origin + address.pathname.replace(/\/+$/, "")).finally(() => { busy = false; });
   });
 })();

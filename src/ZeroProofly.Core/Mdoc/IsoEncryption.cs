@@ -28,21 +28,27 @@ internal static class IsoEncryption
         return Base64Url.Encode(writer.Encode());
     }
 
-    /// <summary>For a wallet.</summary>
+    /// <summary>For a wallet: the site's key, x and y.</summary>
     /// <exception cref="MalformedMdocException">The request's <c>encryptionInfo</c> is not allowed.</exception>
-    public static string Encrypt(string info, byte[] transcript, ReadOnlySpan<byte> response)
+    public static byte[] ReadKey(string info)
     {
-        byte[] recipient;
         try
         {
-            recipient = StrictCbor.Parse(Read(info, MaxInfoChars), ReadRecipient);
-            P256.RequirePublicKey(recipient);
+            var key = StrictCbor.Parse(Read(info, MaxInfoChars), ReadRecipient);
+            P256.RequirePublicKey(key);
+            return key;
         }
         catch (Exception e) when (e is ArgumentException or MalformedJoseException)
         {
             throw new MalformedMdocException("encryptionInfo has no P-256 key.");
         }
-        var (encapsulated, ciphertext) = Hpke.Seal(recipient, transcript, response);
+    }
+
+    /// <summary>For a wallet.</summary>
+    /// <exception cref="MalformedMdocException">The request's <c>encryptionInfo</c> is not allowed.</exception>
+    public static string Encrypt(string info, byte[] transcript, ReadOnlySpan<byte> response)
+    {
+        var (encapsulated, ciphertext) = Hpke.Seal(ReadKey(info), transcript, response);
 
         var writer = StrictCbor.Writer();
         writer.WriteStartArray(2);

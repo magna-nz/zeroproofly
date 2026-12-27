@@ -85,7 +85,7 @@ app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =>
 <form method="post" action="/age-check"><button>Prove I'm over 18</button></form>
 ```
 
-**Some wallets answer only through the browser**, with its Digital Credentials API. Add `browserApi: true` to the check and one script to the page to [ask that way too](https://magna-nz.github.io/zeroproofly/site.html#browser). The link stays as the fallback.
+**Some wallets answer only through the browser**, with its Digital Credentials API. Add `browserApi: true` to the check, `data-zeroproofly` to the form, and one script to the page to [ask that way too](https://magna-nz.github.io/zeroproofly/site.html#browser). The link stays as the fallback.
 
 **Set up the rate limit yourself**, here called "visitors", with `AddRateLimiter`. Strangers can call these addresses, and the library does not limit them. [samples/Website](samples/Website/Program.cs) has limits to copy.
 

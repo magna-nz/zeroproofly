@@ -25,8 +25,12 @@ internal sealed class Page
           querySelectorAll(selector) { return selector === "[data-zeroproofly-retry]" ? [this.help] : []; }
           append(child) { this.children.push(child); }
           submit() { send(this, false); }
+          requestSubmit(button) { press(this, button ?? null, false); }
         }
-        const send = (form, byBrowser) => sent.push({ byBrowser, method: form.method ?? "post", action: form.action ?? form.getAttribute("action"), fields: Object.fromEntries(form.children.map(c => [c.name, c.value])) });
+        const send = (form, byBrowser, button) => sent.push({ byBrowser, method: form.method ?? "post", action: button?.getAttribute("formaction") ?? form.action ?? form.getAttribute("action"),
+          fields: Object.fromEntries([...form.children, ...(button?.name ? [button] : [])].map(c => [c.name, c.value])) });
+        const newButton = (name, value, formaction) => ({ name, value, getAttribute: attribute => attribute === "formaction" ? formaction ?? null : null });
+        const AbortSignal = { timeout: ms => ({ ms }) };
         class URL {
           constructor(address, base) { const [origin, pathname] = host.Resolve(address, base); this.origin = origin; this.pathname = pathname; }
         }
@@ -38,18 +42,23 @@ internal sealed class Page
           createElement: name => name === "form" ? new HTMLFormElement() : {},
         };
         const fetch = async (url, options) => {
+          if (host.Stalls(url)) {
+            if (options.signal?.ms > 0) throw new Error("TimeoutError");
+            return new Promise(() => {});
+          }
           const reply = host.Fetch(options.method, url, options.headers["Content-Type"], options.body);
           return { ok: reply.Status >= 200 && reply.Status < 300, status: reply.Status, json: async () => JSON.parse(reply.Body) };
         };
-        const navigator = { credentials: { get: async options => {
+        const navigator = { userActivation: { isActive: true }, credentials: { get: async options => {
           if (options.mediation !== "required") throw new Error("mediation");
+          if (navigator.userActivation?.isActive === false) throw new Error("NotAllowedError");
           return { type: "digital", ...JSON.parse(host.Ask(JSON.stringify(options.digital))) };
         } } };
         class DigitalCredential { static userAgentAllowsProtocol(name) { return host.Allows(name); } }
-        const press = form => {
-          const event = { target: form, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+        const press = (form, submitter = null, byBrowser = true) => {
+          const event = { target: form, submitter, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
           for (const listener of listeners) listener(event);
-          if (!event.defaultPrevented) send(form, true);
+          if (!event.defaultPrevented) send(form, byBrowser, submitter);
         };
         """;
 
@@ -62,6 +71,9 @@ internal sealed class Page
     public List<string> Fetched { get; } = [];
     /// <summary>Set to change what the server receives or replies.</summary>
     public Func<string, (int Status, string Body)?>? Intercept { get; set; }
+
+    /// <summary>The end of an address that never answers.</summary>
+    public string? Stalled { get; set; }
 
     /// <param name="change">Runs before the page's script, to take something away from the browser.</param>
     private Page(HttpClient client, string script, string change)
@@ -76,9 +88,10 @@ internal sealed class Page
     public JsValue NewForm(string attributes) => _engine.Evaluate($"new HTMLFormElement({attributes})");
 
     /// <summary>Sends the form, and waits for the script.</summary>
-    public void Press(JsValue form)
+    /// <param name="button">The arguments of <c>newButton</c>: its name, its value, and its own address if it has one.</param>
+    public void Press(JsValue form, string? button = null)
     {
-        _engine.Invoke(_engine.Evaluate("press"), form);
+        _engine.Invoke(_engine.Evaluate("press"), form, _engine.Evaluate(button is null ? "null" : $"newButton({button})"));
         _engine.Advanced.ProcessTasks();
     }
 
@@ -112,6 +125,13 @@ internal sealed class Page
         }
 
         public bool Allows(string protocol) => page.Protocols.Contains(protocol);
+
+        public bool Stalls(string url)
+        {
+            if (page.Stalled is not { } end || !url.EndsWith(end)) return false;
+            page.Fetched.Add(new Uri(url).AbsolutePath);
+            return true;
+        }
 
         public string Ask(string digital) => page.Wallet(digital);
 

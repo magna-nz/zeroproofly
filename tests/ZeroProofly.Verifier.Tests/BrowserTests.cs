@@ -560,11 +560,12 @@ public class BrowserTests
             {
                 var asked = await AskAsync();
                 var body = await asked.AnswerAsync(Iso);
+                var before = _site.Store.Added;
                 Fail(at, failure);
                 var reply = await asked.PostAsync(body);
                 Assert.Equal((503, "{\"error\":\"temporarily_unavailable\"}"), (reply.Status, reply.Body));
                 _site.Store.Reset();
-                Assert.Equal(ProofFailure.NotAnswered, (await _site.CompleteAsync("code")).Failure);
+                Assert.Equal(before, _site.Store.Added); // No result was kept, so no code can read one.
             }
         }
 

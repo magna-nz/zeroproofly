@@ -119,6 +119,36 @@ public class BrowserTests
         await AssertRefusedAsync(net, requests.ToJsonString(), message, Iso);
     }
 
+    /// <summary>Found only when it is time to encrypt, the credential would be lost.</summary>
+    [Theory]
+    [InlineData(Iso)]
+    [InlineData(Signed)]
+    public async Task Refuses_a_request_with_a_bad_key_before_asking(string protocol)
+    {
+        using var net = new Net();
+        async Task RefusesAsync(Func<byte[], byte[]> change)
+        {
+            var requests = JsonNode.Parse(await AskAsync(net))!;
+            var data = Data(requests, protocol);
+            if (protocol == Iso)
+            {
+                data["encryptionInfo"] = Base64Url.Encode(change(Base64Url.Decode((string)data["encryptionInfo"]!)));
+            }
+            else
+            {
+                var parts = ((string)data["request"]!).Split('.');
+                JsonObject Part(int i) => JsonNode.Parse(Base64Url.Decode(parts[i]))!.AsObject();
+                var claims = Part(1);
+                var key = claims["client_metadata"]!["jwks"]!["keys"]![0]!;
+                key["y"] = Base64Url.Encode(change(Base64Url.Decode((string)key["y"]!)));
+                data["request"] = await SignedJwt.CreateAsync(TestKeys.Site, "oauth-authz-req+jwt", Part(0), claims);
+            }
+            await AssertRefusedAsync(net, requests.ToJsonString(), "", protocol);
+        }
+        await RefusesAsync(bytes => bytes[..^1]);
+        await RefusesAsync(bytes => [.. bytes[..^1], (byte)(bytes[^1] ^ 1)]); // Not on the curve.
+    }
+
     /// <summary>Such a site would get the credential itself from a wallet that cannot make a proof.</summary>
     [Fact]
     public async Task Refuses_an_iso_request_that_would_take_a_shown_credential()

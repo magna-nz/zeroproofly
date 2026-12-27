@@ -43,6 +43,7 @@ internal static class BrowserRequests
         try
         {
             var facts = StrictCbor.Parse(Base64Url.Decode(data.RequiredText("deviceRequest", Where)), ReadFacts);
+            IsoEncryption.ReadKey(info); // Before the user is asked, because a credential is used up once they agree.
             Json.Require(facts.DistinctBy(f => f.Claim).Count() == facts.Length, "It asks for the same fact twice.");
             return new(facts, info, SessionTranscript.ForIsoBrowserApi(origin, info));
         }

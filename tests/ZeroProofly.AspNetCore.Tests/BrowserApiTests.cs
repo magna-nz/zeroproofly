@@ -344,6 +344,76 @@ public class BrowserApiTests
         Assert.Equal("No: NotAnswered", await page.FollowAsync());
     }
 
+    /// <summary>The browser opens a wallet only for a few seconds after a press.</summary>
+    [Fact]
+    public async Task If_the_check_starts_too_late_the_link_is_used_at_once()
+    {
+        await using var app = await StartAsync();
+        using var browser = app.Browser();
+        var page = await Page.OpenAsync(browser);
+        var form = page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }""");
+        page.Stalled = "/browser";
+        page.Press(form);
+        Assert.Equal((false, "/wine"), page.Forms.Select(f => (f.ByBrowser, f.Action)).Single());
+
+        page.Stalled = null;
+        page.Run("navigator.userActivation.isActive = false;");
+        page.Press(form);
+        Assert.Equal((false, "/wine"), (page.Forms[^1].ByBrowser, page.Forms[^1].Action));
+        Assert.Equal(2, page.Forms.Count);
+        Assert.False(page.ShowsHelp(form));
+
+        page.Run("navigator.userActivation = undefined;"); // A browser that cannot say.
+        page.Press(form);
+        Assert.True(page.ShowsHelp(form)); // The wallet was asked.
+    }
+
+    [Fact]
+    public async Task If_the_answer_gets_no_reply_the_app_is_told()
+    {
+        await using var app = await StartAsync();
+        using var browser = app.Browser();
+        var wallet = await WalletAsync(app);
+        var page = await Page.OpenAsync(browser);
+        page.Wallet = requests => wallet.AnswerBrowserAsync(requests, Origin, _ => true).Result!;
+        page.Stalled = "/browser/answer";
+        page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""));
+        Assert.Equal(("/wine/finish", ""), (new Uri(page.Forms.Single().Action).AbsolutePath, page.Forms.Single().Fields["code"]));
+    }
+
+    [Fact]
+    public async Task The_link_gets_what_the_button_says()
+    {
+        await using var app = await StartAsync();
+        using var browser = app.Browser();
+        var page = await Page.OpenAsync(browser);
+        page.Intercept = _ => (500, "");
+        page.Press(page.NewForm("""{ action: "/other", "data-zeroproofly": "/wine" }"""), "'method', 'qr', '/scan'");
+        Assert.Equal(["/wine/browser"], page.Fetched);
+        Assert.Equal(("/scan", "qr"), (page.Forms.Single().Action, page.Forms.Single().Fields["method"]));
+
+        page.Fetched.Clear();
+        page.Press(page.NewForm("""{ action: "/other", "data-zeroproofly": "" }"""), "'', '', '/wine'"); // The button's own address counts.
+        Assert.Equal(["/wine/browser"], page.Fetched);
+    }
+
+    /// <summary>The site keeps only the newest request of each visitor, so a second one would spoil the first.</summary>
+    [Fact]
+    public async Task Two_forms_do_not_ask_at_the_same_time()
+    {
+        await using var app = await StartAsync();
+        using var browser = app.Browser();
+        var page = await Page.OpenAsync(browser, "let answer; navigator.credentials.get = () => new Promise((_, no) => answer = no);");
+        page.Press(page.NewForm("""{ action: "/wine", "data-zeroproofly": "" }"""));
+        var other = page.NewForm("""{ action: "/wine/", "data-zeroproofly": "" }""");
+        page.Press(other);
+        Assert.Equal(["/wine/browser"], page.Fetched);
+        Assert.Empty(page.Forms);
+        page.Run("answer(new Error())");
+        page.Press(other); // It was not refused itself, so it asks.
+        Assert.Equal(["/wine/browser", "/wine/browser"], page.Fetched);
+    }
+
     [Fact]
     public async Task Pressing_twice_asks_once()
     {

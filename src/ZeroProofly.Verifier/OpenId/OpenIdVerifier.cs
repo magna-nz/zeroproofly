@@ -82,7 +82,7 @@ public sealed class OpenIdVerifier
             ClientIdPrefix + _options.Host, nonce, $"{_options.ResponseUriBase}/{answerId}", encryption is null ? null : ToSaved(encryption));
         var header = new JsonObject { ["x5c"] = new JsonArray(Convert.ToBase64String(signer.CertificateDer)) };
         var claims = RequestObject.Create(saved, state, encryption?.PublicJwk, issuedAt, expiresAt, _proofs.SystemIds);
-        var jwt = await SignedJwt.CreateAsync(signer.Key, RequestObject.Type, header, claims, ct).ConfigureAwait(false);
+        var jwt = await SignedJwt.CreateAsync(signer.Key, RequestObject.Type, header, claims, signer.CertificateDer, ct).ConfigureAwait(false);
 
         var owner = Key("owner", sessionId);
         await ReplaceSessionAsync(owner, sessionId, new SavedSession(id, policy, flow), expiresAt + MaxCheckTime + ResultLifetime, ct).ConfigureAwait(false);

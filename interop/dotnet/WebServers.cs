@@ -29,11 +29,11 @@ internal static class WebServers
         return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), null, X509KeyStorageFlags.Exportable);
     }
 
-    public static async Task<WebApplication> StartAsync(X509Certificate2? tls, Action<WebApplicationBuilder> add, Action<WebApplication> map)
+    public static async Task<WebApplication> StartAsync(X509Certificate2? tls, Action<WebApplicationBuilder> add, Action<WebApplication> map, int port = 0)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
         builder.Logging.ClearProviders();
-        builder.WebHost.UseKestrelHttpsConfiguration().ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0, l => { if (tls is not null) l.UseHttps(tls); }));
+        builder.WebHost.UseKestrelHttpsConfiguration().ConfigureKestrel(k => k.Listen(IPAddress.Loopback, port, l => { if (tls is not null) l.UseHttps(tls); }));
         builder.Services.AddSingleton<ITransactionStore>(new InMemoryTransactionStore());
         add(builder);
         var app = builder.Build();

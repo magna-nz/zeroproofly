@@ -12,6 +12,7 @@ interop/run
 |---|---|
 | `multipaz` | The wallet, on desktop Java |
 | `dotnet` | Our issuers and sites in real web servers, and the checks |
+| `android` | A small wallet app for Android, and [its own test](android/README.md) on an emulator |
 | `checker` | The proof checker. It runs in a Linux x64 container, because its library is only built for that |
 
 ## What it shows
@@ -29,4 +30,4 @@ Checking a proof took about 310 ms, and 430 ms at most, in an emulated container
 
 ## Not tested
 
-Phones, a wallet app that people use, the EU's app, and .NET checking on anything but Linux x64.
+A real phone, a wallet app that people use, the EU's app, and .NET checking on anything but Linux x64.

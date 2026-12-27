@@ -1,0 +1,11 @@
+[req]
+distinguished_name = name
+x509_extensions = authority
+prompt = no
+[name]
+CN = ZeroProofly test authority on this computer
+[authority]
+basicConstraints = critical, CA:TRUE, pathlen:0
+keyUsage = critical, keyCertSign
+subjectKeyIdentifier = hash
+nameConstraints = critical, permitted;DNS:example

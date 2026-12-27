@@ -20,7 +20,7 @@ Last updated 27 December 2026. Every pull request that changes something here up
 
 - [ ] Publishing the [documentation site](docs) on GitHub Pages. Its pages are ready
 - [ ] More tests: nginx in front of a site, and a check that is given up before it starts
-- [ ] Publishing to NuGet
+- [ ] The first release on NuGet. The workflow for it is written, but has never run
 - [ ] A ready-made package that checks Longfellow proofs. Today a site writes a small class around another library
 - [ ] A test on a real phone
 - [ ] An outside security review

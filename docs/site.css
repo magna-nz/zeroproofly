@@ -247,7 +247,7 @@ strong { font-weight: 650; color: var(--ink-strong); }
   font-size: 0.8em;
   text-decoration: none;
 }
-h2:hover .anchor, h3:hover .anchor, h4:hover .anchor, .anchor:focus { opacity: 1; }
+h1:hover .anchor, h2:hover .anchor, h3:hover .anchor, h4:hover .anchor, .anchor:focus { opacity: 1; }
 
 .note {
   border-left: 3px solid var(--accent);
@@ -412,6 +412,17 @@ figcaption { font-size: 13.5px; color: var(--muted); margin-top: 10px; }
   /* Without JavaScript there is no button, so the menu always shows. */
   .js .menu { display: block; }
   .js .sidebar:not(.open) { display: none; }
+  /* Under the top bar, wherever the page has been scrolled to. */
+  .js .sidebar {
+    position: fixed;
+    top: var(--topbar-h);
+    left: 0;
+    right: 0;
+    max-height: calc(100vh - var(--topbar-h));
+    max-height: calc(100dvh - var(--topbar-h));
+    overscroll-behavior: contain;
+    z-index: 20;
+  }
   .main { padding: 0 20px 80px; }
   .row { display: block; }
   .prose { max-width: none; padding-right: 0; }

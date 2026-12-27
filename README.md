@@ -66,6 +66,8 @@ builder.Services.AddZeroProoflyVerifier("https://shop.example", site =>
 Then ask, and decide what happens:
 
 ```csharp
+var app = builder.Build();
+app.UseRateLimiter();
 app.MapZeroProoflyVerifier().RequireRateLimiting("visitors");
 
 app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =>
@@ -82,6 +84,8 @@ app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =>
 ```html
 <form method="post" action="/age-check"><button>Prove I'm over 18</button></form>
 ```
+
+**Set up the rate limit yourself**, here called "visitors", with `AddRateLimiter`. Strangers can call these addresses, and the library does not limit them. [samples/Website](samples/Website/Program.cs) has limits to copy.
 
 **You bring the library that checks the proof itself.** ZeroProofly checks everything around it: the request, the issuer, the time, and that an answer is used once. We know of one .NET library for the rest, and it runs on Linux x64 only. [Checking the proofs](https://magna-nz.github.io/zeroproofly/checking.html) has the class to copy.
 
@@ -105,6 +109,8 @@ var app = builder.Build();
 app.UseRateLimiter();
 app.MapZeroProoflyIssuer().RequireRateLimiting("wallets");
 ```
+
+It needs a rate limit too, here called "wallets".
 
 Then offer the credential to someone who is signed in:
 

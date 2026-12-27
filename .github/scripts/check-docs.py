@@ -2,9 +2,9 @@
 
 It fails if
 - a page has a broken link, a repeated id, unbalanced HTML, an image with no alt text, or another menu than the other pages
-- a page or the stylesheet loads anything from another site
+- a page, stylesheet, script or drawing in docs/ loads anything from another site
 - a link to this repository on GitHub names a file or heading that is not there
-- a C# example is not in the file that it names, spaces aside. A line "// ..." marks something left out
+- a C# example is not in the file that it names, line for line, except for how far it is indented. A line "// ..." marks something left out
 - a C# example in README.md is not in docs/code, samples or tests."""
 import pathlib
 import re
@@ -18,11 +18,49 @@ BADGES = ("https://github.com/magna-nz/zeroproofly/actions/workflows/", "https:/
 GITHUB = re.compile(r"https://github\.com/magna-nz/zeroproofly/(?:blob|tree)/main/([^#?]+)(?:#(.+))?$")
 LANGUAGES = {"language-csharp", "language-bash", "language-json", "language-html", "language-text"}
 VOID = {"meta", "link", "img", "br", "hr", "input", "source"}
-LOADS = {("img", "src"), ("script", "src"), ("source", "src"), ("source", "srcset"), ("img", "srcset"), ("iframe", "src"), ("video", "src"), ("link", "href")}
+OUTSIDE = re.compile(r"(?:https?:)?//[\w[]", re.I)
+INLINE_SCRIPT = "document.documentElement.classList.add('js')"  # The only one that a page may have.
 
 
-def outside_styles(text):
-    return re.findall(r"""(?i)(?:url\(\s*|@import\s+)["']?((?:[a-z]+:)?//[^"')\s]+)""", text)
+class Loads(HTMLParser):
+    """What a page or drawing loads from another site. Only a link that a person follows may point at one."""
+
+    def __init__(self, text, allow_scripts=False):
+        super().__init__()
+        self.errors, self.within, self.allow_scripts = [], None, allow_scripts
+        self.feed(text)
+
+    def handle_starttag(self, tag, attrs):
+        self.within = tag
+        for name, value in attrs:
+            if (tag, name) == ("a", "href") or name == "xmlns" or name.startswith("xmlns:") or name in ("alt", "content", "aria-label"):
+                continue
+            if OUTSIDE.search(value or ""):
+                self.errors.append(f"loads something from another site: <{tag} {name}> {value}")
+        if tag in ("iframe", "object", "embed", "base") or (tag == "meta" and "http-equiv" in dict(attrs)):
+            self.errors.append(f"<{tag}> is not allowed here")
+
+    handle_startendtag = handle_starttag
+
+    def handle_data(self, data):
+        if self.within == "style" and OUTSIDE.search(without_comments(data)):
+            self.errors.append("a style loads something from another site")
+        if self.within == "script" and data.strip():
+            if not self.allow_scripts and data.strip() != INLINE_SCRIPT:
+                self.errors.append("an unknown script is written in the page")
+            self.errors += script_errors(data)
+
+    def handle_endtag(self, tag):
+        self.within = None
+
+
+def without_comments(text):
+    return re.sub(r"(?s)/\*.*?\*/", "", text)
+
+
+def script_errors(text):
+    return [f"a script names another site or loads something: {found}" for found in
+            re.findall(r"""https?:[^\s"'`]*|["'`]//[^"'`]*|\bfetch\s*\(|\bimport\s*\(|\bXMLHttpRequest\b|\bsendBeacon\b|\bWebSocket\b""", without_comments(text))]
 
 
 class Page(HTMLParser):
@@ -32,12 +70,13 @@ class Page(HTMLParser):
         self.text = path.read_text(encoding="utf-8")
         self.feed(self.text)
         self.errors += [f"<{tag}> is never closed" for tag in self.open]
-        self.errors += [f"loads something from another site: {url}" for url in outside_styles(self.text)]
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if tag not in VOID:
             self.open.append(tag)
+        if self.example:
+            self.errors.append(f"the example at line {self.getpos()[0]} has a tag in it")
         self.example = None
         if tag == "code" and self.open[-2:-1] == ["pre"] and (attrs.get("class") or "") not in LANGUAGES:
             self.errors.append(f"the code at line {self.getpos()[0]} has an unknown language: {attrs.get('class')}")
@@ -53,8 +92,6 @@ class Page(HTMLParser):
         for name in ("href", "src", "srcset"):
             if name in attrs:
                 self.links.append(attrs[name])
-                if (tag, name) in LOADS and re.match(r"(?:[a-z]+:)?//", attrs[name], re.I):
-                    self.errors.append(f"loads something from another site: {attrs[name]}")
         if tag == "img" and "alt" not in attrs:
             self.errors.append("an image has no alt text")
 
@@ -68,25 +105,30 @@ class Page(HTMLParser):
             self.errors.append(f"unexpected </{tag}> at line {self.getpos()[0]}")
 
 
-def squeeze(text):
-    return re.sub(r"\s", "", text)
+def lines_of(text):
+    """Its lines, without their indents and without the empty ones."""
+    return [line.strip() for line in without_comments(text).splitlines() if line.strip()]
+
+
+def find(part, source, start):
+    return next((at for at in range(start, len(source) - len(part) + 1) if source[at:at + len(part)] == part), -1)
 
 
 def missing_parts(example, sources):
-    """The parts of an example that are in none of the sources. All parts must be in the same one, in order."""
-    parts = [part for part in map(squeeze, re.split(r"(?m)^\s*// \.\.\.\s*$", example)) if part]
+    """The first line of each part of an example that is in none of the sources. All parts must be in the same one, in order."""
+    parts = [part for part in map(lines_of, re.split(r"(?m)^\s*// \.\.\.\s*$", example)) if part]
     if not parts:
         return ["it is empty"]
-    worst = parts
-    for source in map(squeeze, (re.sub(r"(?s)/\*.*?\*/", "", source) for source in sources)):
+    worst = [part[0] for part in parts]
+    for source in map(lines_of, sources):
         at, missing = 0, []
         for part in parts:
-            found = source.find(part, at)
+            found = find(part, source, at)
             if found < 0:
-                missing.append(part)
+                missing.append(part[0])
             else:
                 at = found + len(part)
-        if len(missing) < len(worst) or not missing:
+        if len(missing) < len(worst):
             worst = missing
     return worst
 
@@ -149,8 +191,22 @@ def check_pages():
     return pages, errors
 
 
-def check_styles():
-    return [f"{path.name}: loads something from another site: {url}" for path in DOCS.glob("*.css") for url in outside_styles(path.read_text(encoding="utf-8"))]
+def check_loads():
+    """Everything that GitHub Pages would serve, docs/animation included. docs/code is only source."""
+    errors = []
+    for path in sorted(DOCS.rglob("*")):
+        name = path.relative_to(DOCS)
+        if name.parts[0] == "code" or path.suffix not in (".html", ".svg", ".css", ".js"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        if path.suffix in (".html", ".svg"):
+            found = Loads(text, allow_scripts=name.parts[0] == "animation").errors
+        elif path.suffix == ".js":
+            found = script_errors(text)
+        else:
+            found = [f"loads something from another site: {url}" for url in re.findall(r"(?:https?:)?//[^\s\"')]+", without_comments(text))]
+        errors += [f"{name}: {error}" for error in found]
+    return errors
 
 
 def check_readme(pages):
@@ -158,7 +214,9 @@ def check_readme(pages):
     sources = [path.read_text(encoding="utf-8") for folder in ("docs/code", "samples", "tests") for path in sorted((ROOT / folder).rglob("*.cs"))
                if not {"bin", "obj"} & set(path.relative_to(ROOT).parts)]
     errors = []
-    for language in re.findall(r"(?ms)^ {0,3}```([^\n]*)\n.*?^ {0,3}```", text):
+    if re.search(r"(?m)^[ \t]+```|^[ \t]*~~~", text):
+        errors.append("README.md: write code blocks with ``` at the start of the line, so that they can be checked")
+    for language in re.findall(r"(?ms)^```([^\n]*)\n.*?^```", text):
         if language not in ("csharp", "bash", "html"):
             errors.append(f"README.md: a code block has an unknown language: '{language}'")
     for example in re.findall(r"(?ms)^```csharp\n(.*?)^```", text):
@@ -167,7 +225,9 @@ def check_readme(pages):
     for image in re.findall(r'<img[^>]*?src="([^"]+)"', prose) + re.findall(r"!\[[^\]]*\]\(([^)\s]+)", prose):
         if re.match(r"(?:[a-z]+:)?//", image, re.I) and not image.startswith(BADGES):
             errors.append(f"README.md: loads an image from another site: {image}")
-    for link in re.findall(r"\]\(([^)\s]+)\)", prose) + re.findall(r'(?:href|src)="([^"]+)"', prose):
+    if re.search(r"(?m)^\s*\[[^\]]+\]:", prose):
+        errors.append("README.md: write each link's address in the text, so that it can be checked")
+    for link in re.findall(r"\]\(([^)\s]+)[^)]*\)", prose) + re.findall(r'(?:href|src)="([^"]+)"', prose):
         if site := re.match(r"https://magna-nz\.github\.io/zeroproofly/([^#]*)(?:#(.+))?$", link):
             page = pages.get(DOCS / (site[1] or "index.html"))
             if page is None or (site[2] and site[2] not in page.ids):
@@ -184,7 +244,7 @@ def check_readme(pages):
 
 def main():
     pages, errors = check_pages()
-    errors += check_styles() + check_readme(pages)
+    errors += check_loads() + check_readme(pages)
     print("\n".join(errors) or f"{len(pages)} pages and README.md OK")
     sys.exit(bool(errors))
 

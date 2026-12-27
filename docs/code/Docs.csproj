@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <!-- The C# that the docs and the README show, where it is not from samples/ or tests/. Program.cs runs it, so that an example that stops working is noticed. -->
+  <!-- The C# that the docs and the README show, where it is not from samples/ or tests/. Program.cs runs most of it. -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <RootNamespace>Docs</RootNamespace>

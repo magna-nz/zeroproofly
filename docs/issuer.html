@@ -52,7 +52,7 @@
 <h1>Issuing <a class="anchor" href="#set-up" aria-label="Link to this section">#</a></h1>
 <p class="lede">If you already know facts about your users, you can let them prove those facts to other sites.</p>
 <p>Three things are yours: the <strong>facts</strong> you can state, a class that <strong>looks up a user</strong>, and a page where a signed-in user can <strong>ask for a credential</strong>. The library does the rest.</p>
-<p><code>MapZeroProoflyIssuer</code> adds the five addresses that wallets call. Give them a <a href="going-live.html#limits">rate limit</a>. The address you pass must be the public HTTPS address of the app, with no path.</p>
+<p><code>MapZeroProoflyIssuer</code> adds the five addresses that wallets call. Give them a <a href="going-live.html#limits">rate limit</a>: here one called "wallets", which you set up with <code>AddRateLimiter</code>. The address you pass must be the public HTTPS address of the app, with no path.</p>
 <p><code>UseDevelopmentDefaults</code> gives you throwaway keys and storage in memory. In production you need <a href="going-live.html#keys">keys and storage</a> of your own.</p>
 <div class="note"><p><strong>All facts of one issuer must have the same document type.</strong> Ages, such as over 18 and over 65, go together. A fact of your own, such as "club member", needs <a href="facts.html#second-issuer">a second issuer with its own key</a>.</p></div>
 </div>
@@ -161,7 +161,7 @@ return description.ToText();</code></pre></div></div>
 <tr><td><code>MaxBatchSize</code></td><td>20 credentials</td><td>1 to 100</td></tr>
 <tr><td><code>MaxBatchesPerDay</code></td><td>10 for each user and fact</td><td>1 to 1000</td></tr>
 <tr><td><code>AllowRefills</code></td><td>Yes</td><td></td></tr>
-<tr><td><code>RefillLifetime</code></td><td>90 days</td><td></td></tr>
+<tr><td><code>RefillLifetime</code></td><td>90 days</td><td>1 hour to 366 days</td></tr>
 </tbody></table></div>
 <p>Each app can have one issuer and one site.</p>
 </div>

@@ -11,6 +11,7 @@ using ZeroProofly.Core.Crypto;
 using ZeroProofly.Core.Trust;
 using ZeroProofly.Issuer.OpenId;
 using ZeroProofly.Testing;
+using ZeroProofly.Verifier.OpenId;
 
 var tlsFile = Path.Combine(Path.GetTempPath(), $"zeroproofly-docs-{Guid.NewGuid():N}.pfx");
 var tls = CreateCertificate("id.example", "club.example", "shop.example");
@@ -31,7 +32,9 @@ try
     Check("a signed trust list with both issuers", trusted.Snapshot.Issuers.Count == 2);
 
     Check("no offer for a stranger", await bank.CreateOfferAsync("ben", "age_over_18") is null && await club.CreateOfferAsync("ben", Club.Member.Id) is null);
-    Check("the offer page", await Bank.OfferAsync(bank, "alice") is IValueHttpResult { Value: not null } && await Bank.OfferAsync(bank, "ben") is not IValueHttpResult);
+    var page = JsonSerializer.SerializeToElement((await Bank.OfferAsync(bank, "alice") as IValueHttpResult)?.Value);
+    Check("the offer page", page.GetProperty("Link").GetString()!.StartsWith("openid-credential-offer://") && page.GetProperty("TransactionCode").GetString()!.Length == 8);
+    Check("the offer page, for a stranger", await Bank.OfferAsync(bank, "ben") is not IValueHttpResult);
 
     var wallet = new TestWallet(Handler(), new StaticTrustSource(trusted.Snapshot));
     foreach (var (issuer, fact) in new[] { (bank, "age_over_18"), (club, Club.Member.Id) })
@@ -41,6 +44,34 @@ try
     }
 
     using var browser = new HttpClient(Handler()) { BaseAddress = new Uri("https://shop.example") };
+    // A wallet that has only one of the facts, for the pages that need both or either.
+    async Task<TestWallet> WalletWithAsync(OpenIdIssuer issuer, string fact)
+    {
+        var one = new TestWallet(Handler(), new StaticTrustSource(trusted.Snapshot));
+        var offer = (await issuer.CreateOfferAsync("alice", fact))!;
+        await one.CollectAsync(offer.Link, offer.TransactionCode, count: 5);
+        return one;
+    }
+
+    async Task<bool> CanAsync(TestWallet holder, string path)
+    {
+        using var start = await browser.PostAsync(path, null);
+        try
+        {
+            await holder.PresentAsync(start.Headers.Location!.OriginalString, _ => true);
+            return true;
+        }
+        catch (WalletRefusedException e) when (e.Message.Contains("not enough unused credentials"))
+        {
+            return false;
+        }
+    }
+
+    var (adult, member) = (await WalletWithAsync(bank, "age_over_18"), await WalletWithAsync(club, Club.Member.Id));
+    Check("/age-check needs the age", await CanAsync(adult, "/age-check") && !await CanAsync(member, "/age-check"));
+    Check("/club-wine needs both", !await CanAsync(adult, "/club-wine") && !await CanAsync(member, "/club-wine"));
+    Check("/tasting needs either", await CanAsync(adult, "/tasting") && await CanAsync(member, "/tasting"));
+
     foreach (var path in new[] { "/age-check", "/club-wine", "/tasting" })
     {
         foreach (var agrees in new[] { true, false })
@@ -58,6 +89,32 @@ try
     await wallet.PresentAsync(link, _ => true);
     using var scanned = await browser.PostAsync("/scan/finish", null);
     Check("a QR code gets its answer", (await scanned.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("isValid").GetBoolean());
+
+    foreach (var address in new[] { "id.example/token", "id.example/credential", "club.example/token", "shop.example/age-check", "shop.example/age-check/finish", "shop.example/club-wine", "shop.example/tasting", "shop.example/scan/start", "shop.example/scan/finish" })
+    {
+        Check($"{address} has a rate limit", Limits.Seen.ContainsKey(address));
+    }
+    Check("the shop's wallet addresses have a rate limit", Limits.Seen.Keys.Any(a => a.StartsWith("shop.example/zeroproofly/response/")));
+
+    var (screen, keys) = (Console.Out, new StringWriter());
+    Console.SetOut(keys); // They are secret, even if nobody uses them.
+    await Keys.PrintAsync();
+    await Keys.PrintReplacementAsync();
+    Console.SetOut(screen);
+    Check("5 keys", keys.ToString().Split("Key (SECRET):").Length - 1 == 5);
+
+    var services = new ServiceCollection();
+    TrustLists.Follow(services, "localhost:1,abortConnect=false,connectTimeout=100", new SoftwareSigningKey(listKey).PublicKey);
+    Check("a followed trust list can be set up", services.Single(s => s.ServiceType == typeof(ITrustSource)).ImplementationInstance is TrustListSource { History: not null });
+
+    // Its library runs nowhere else. This shows only that it loads and refuses nonsense: the interop test has real proofs.
+    if (OperatingSystem.IsLinux() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64)
+    {
+        using var proofs = new LongfellowProofs();
+        Check("the newest circuit is first", proofs.SystemIds[0].StartsWith("longfellow-libzk-v1_7_"));
+        var nonsense = new ZeroKnowledgeProof(proofs.SystemIds[0], MdocClaim.AgeOver18, "2026-12-27T00:00:00Z", new SoftwareSigningKey(listKey).PublicKey, [0x80], new byte[1000]);
+        Check("nonsense is not a proof", !await proofs.VerifyAsync(nonsense));
+    }
     return 0;
 }
 finally

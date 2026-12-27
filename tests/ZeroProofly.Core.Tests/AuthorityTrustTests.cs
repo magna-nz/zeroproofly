@@ -156,6 +156,15 @@ public class AuthorityTrustTests
     }
 
     [Fact]
+    public void Refuses_key_usage_that_is_not_written_the_one_way()
+    {
+        Assert.Equal(0x80, AuthorityCertificates.Read(TestAuthority.Signer(Ca, usage: null, extra: [new X509Extension("2.5.29.15", [0x03, 0x02, 0x07, 0x80], critical: true)]).Der()).KeyUsage); // The control.
+        // digitalSignature with no unused bits counted, which BouncyCastle would write again the same way.
+        Assert.Throws<FormatException>(() => AuthorityCertificates.Read(TestAuthority.Signer(Ca, usage: null, extra: [new X509Extension("2.5.29.15", [0x03, 0x02, 0x00, 0x80], critical: true)]).Der()));
+        Assert.Throws<FormatException>(() => AuthorityCertificates.Read(TestAuthority.Signer(Ca, usage: null, extra: [new X509Extension("2.5.29.15", [0x03, 0x03, 0x07, 0x80, 0x00], critical: true)]).Der()));
+    }
+
+    [Fact]
     public async Task A_signed_list_refuses_issuers_with_an_authority_instead_of_leaving_them_out()
     {
         var snapshot = new TrustSnapshot([], []) { AuthorityIssuers = [Issuer()], AuthorityChecks = Checks };

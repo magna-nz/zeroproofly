@@ -12,9 +12,9 @@ internal static class TestAuthority
 
     /// <summary>A self-signed authority (CA=true) with a P-256 key.</summary>
     public static X509Certificate2 Authority(string name = "Test CA", DateTimeOffset? notBefore = null, DateTimeOffset? notAfter = null,
-        X509KeyUsageFlags usage = X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, X509Certificate2? signedBy = null)
+        X509KeyUsageFlags usage = X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, X509Certificate2? signedBy = null, ECDsa? key = null)
     {
-        var key = ECDsa.Create(ECCurve.NamedCurves.nistP256); // Not disposed: the certificate keeps using it.
+        key ??= ECDsa.Create(ECCurve.NamedCurves.nistP256); // Not disposed: the certificate keeps using it.
         var request = new CertificateRequest($"CN={name}", key, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(usage, true));

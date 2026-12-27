@@ -147,7 +147,8 @@ internal static class AuthorityCertificates
         Asn1Encodable typed =
             !used && !extension.IsCritical ? value
             : oid.Equals(X509Extensions.BasicConstraints) ? BasicConstraints.GetInstance(value)
-            : oid.Equals(X509Extensions.KeyUsage) ? KeyUsage.GetInstance(value)
+            // Written again from its bits, as BouncyCastle keeps the count of unused bits that it read.
+            : oid.Equals(X509Extensions.KeyUsage) ? new KeyUsage(KeyUsage.GetInstance(value).IntValue)
             : oid.Equals(X509Extensions.ExtendedKeyUsage) ? ExtendedKeyUsage.GetInstance(value)
             : oid.Equals(X509Extensions.SubjectKeyIdentifier) ? SubjectKeyIdentifier.GetInstance(value)
             : oid.Equals(X509Extensions.AuthorityKeyIdentifier) ? AuthorityKeyIdentifier.GetInstance(value)

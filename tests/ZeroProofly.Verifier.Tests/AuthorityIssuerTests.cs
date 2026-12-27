@@ -350,6 +350,48 @@ public class AuthorityIssuerTests
         }
     }
 
+    /// <summary>A renewed authority, with the same key and name and another serial number: both vouch, and the one chosen does not depend on the order.</summary>
+    [Fact]
+    public async Task Chooses_between_two_authorities_that_vouch_by_their_bytes_whatever_their_order()
+    {
+        var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var (old, renewed) = (TestAuthority.Authority("Renewed CA", key: key), TestAuthority.Authority("Renewed CA", key: key));
+        var signer = TestAuthority.Signer(old);
+        var expected = new[] { old.Der(), renewed.Der() }.Order(Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b))).First();
+        foreach (var anchors in new[] { new[] { old, renewed }, [renewed, old] })
+        {
+            var setup = new Setup();
+            var revocation = new Revocation(RevocationStatus.NotRevoked);
+            setup.Checks = setup.Checks with { Revocation = revocation };
+            Accepted(await setup.CheckAsync(signer.Der(), Eu(anchors)), setup, signer);
+            Assert.Equal(expected, Assert.Single(revocation.Asked).Issuer);
+        }
+    }
+
+    [Fact]
+    public async Task Remembers_a_certificate_that_ends_at_the_last_second_there_is()
+    {
+        var setup = new Setup();
+        var forever = TestAuthority.Signer(TestAuthority.Authority(notAfter: DateTimeOffset.MaxValue.AddTicks(-9_999_999)), notAfter: new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero));
+        Accepted(await setup.CheckAsync(forever.Der(), Eu(forever)), setup, forever);
+        Assert.Empty(setup.Warnings); // Nothing failed while counting it.
+        Assert.Equal(new DateTimeOffset(9999, 12, 31, 0, 0, 0, TimeSpan.Zero), Assert.Single(setup.Store.Added, a => a.OwnerLimit == 1).ExpiresAt);
+        Accepted(await setup.CheckAsync(forever.Der(), Eu(forever)), setup, forever);
+        Assert.Single(setup.Store.SlotKeys);
+    }
+
+    [Fact]
+    public async Task Counts_16_certificates_above_the_limit_in_slots_and_no_more()
+    {
+        var setup = new Setup();
+        var signers = Enumerable.Range(0, 20).Select(i => TestAuthority.Signer(Ca, $"DS {i}")).ToArray();
+        foreach (var signer in signers) Accepted(await setup.CheckAsync(signer.Der(), Eu(Ca)), setup, signer);
+        Assert.Equal(17, setup.Warnings.Count); // The 4th to the 20th.
+        Assert.Equal(19, setup.Store.SlotKeys.Distinct(new BytesComparer()).Count());
+        Assert.Equal(1, await setup.Store.CountSlotsAsync(SHA256.HashData(signers[18].Der())));
+        Assert.Equal(0, await setup.Store.CountSlotsAsync(SHA256.HashData(signers[19].Der())));
+    }
+
     [Fact]
     public async Task Refuses_a_key_that_is_not_a_point_on_p256_before_the_mathematics()
     {

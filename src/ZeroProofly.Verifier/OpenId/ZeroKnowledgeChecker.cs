@@ -78,8 +78,10 @@ internal static class ZeroKnowledgeChecker
                 // From an app's own trust source, so anything may be missing.
                 if (issuer is not { IssuerId: not null, AllowedClaims: not null, Anchors: not null } || issuer.Anchors.Any(a => a is null))
                     throw new FormatException("An authority's issuer is incomplete.");
-                // An authority first, so that the order of the anchors does not matter, and a revocation check is told who signed it.
-                var anchor = AuthorityTrust.RequireAllowed(issuer).Where(a => AuthorityCertificates.Vouches(a, signer, now)).OrderByDescending(a => a.IsAuthority).FirstOrDefault();
+                // An authority first, so that a revocation check is told who signed it. Then by their bytes, such as for a renewed authority with the
+                // same key and name, so that the order of the anchors never matters.
+                var anchor = AuthorityTrust.RequireAllowed(issuer).Where(a => AuthorityCertificates.Vouches(a, signer, now))
+                    .OrderByDescending(a => a.IsAuthority).ThenBy(a => a.Der, ByteOrder).FirstOrDefault();
                 if (anchor is not null) vouching.Add((issuer, anchor));
             }
             catch (Exception)
@@ -185,7 +187,7 @@ internal static class ZeroKnowledgeChecker
                         break;
             }
             // Kept for a day after the certificate ends, as it is still valid at its last second.
-            await checks.Store.TryAddAsync(known, known, [1], NextDay(signer.NotAfter).AddDays(1), ownerLimit: 1, ct).ConfigureAwait(false);
+            await checks.Store.TryAddAsync(known, known, [1], KnownUntil(signer.NotAfter), ownerLimit: 1, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not FailedException && !ct.IsCancellationRequested)
         {
@@ -196,6 +198,14 @@ internal static class ZeroKnowledgeChecker
 
     /// <summary>Slots beyond the limit, so that certificates above it are counted too.</summary>
     private const int ExtraSlots = 16;
+
+    private static readonly Comparer<byte[]> ByteOrder = Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b));
+
+    /// <summary>The latest whole day that a time can have.</summary>
+    private static readonly DateTimeOffset LastDay = new(DateTime.MaxValue.Date, TimeSpan.Zero);
+
+    /// <summary>A day after the day that the certificate ends, or the latest day there is, for a certificate that never ends.</summary>
+    private static DateTimeOffset KnownUntil(DateTimeOffset notAfter) => notAfter < LastDay.AddDays(-2) ? NextDay(notAfter).AddDays(1) : LastDay;
 
     private static DateTimeOffset NextDay(DateTimeOffset time)
     {

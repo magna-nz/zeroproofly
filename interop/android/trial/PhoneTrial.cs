@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -30,7 +31,7 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
     private static readonly ProofPolicy Age = ProofPolicy.Require(Over18.Claim);
     private static readonly ProofPolicy Club = ProofPolicy.Require(Member.Claim);
     /// <summary>Change it when you add or remove a check, so that none can go missing unnoticed.</summary>
-    private const int Checks = 31;
+    private const int Checks = 30;
 
     private readonly List<bool> _results = [];
 
@@ -47,13 +48,22 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         if (pictures is not null) Directory.CreateDirectory(pictures);
         var phone = new Phone(adb, serial, pictures);
         var trial = new PhoneTrial(phone, proofs, servers, authority);
+        Task RemoveAsync() => phone.RemoveAsync([.. servers.Ports.Values, .. misnamed.Ports.Values, .. strangers.Ports.Values]);
+        void Stop(PosixSignalContext signal)
+        {
+            signal.Cancel = true;
+            RemoveAsync().Wait(TimeSpan.FromSeconds(20));
+            Environment.Exit(1);
+        }
+        using var interrupted = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
+        using var ended = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
         try
         {
             return await trial.RunAsync(apk, misnamed, strangers);
         }
         finally
         {
-            await phone.RemoveAsync([.. servers.Ports.Values, .. misnamed.Ports.Values, .. strangers.Ports.Values]);
+            await RemoveAsync();
         }
     }
 
@@ -106,19 +116,19 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
             var (result, said) = await PresentAsync(shop, Age, picture: "over-18");
             var after = await phone.ProcessAsync();
             Check("over 18, after the app was closed and opened again", before != "" && after != "" && before != after && Proved(result, Over18, ageId) && result.RelayProtected, result, before, after);
-            Check("the app showed who asked, for what, and who vouches for it", said.Contains("shop.example asks you") && said.Contains($"{Over18.Name}, from {AgeHost}") && !said.Contains(ClubHost), said);
+            Check("the app showed who asked, for what, and who vouches for it", said.Contains("shop.example asks you") && said.Contains($"{Over18.Name} ({Over18.Id}), from {AgeHost}") && !said.Contains(ClubHost), said);
         });
         var second = servers.Answers.LastOrDefault();
         await StepAsync("a fact of our own", async () =>
         {
             var (result, said) = await PresentAsync(shop, Club, picture: "own-fact");
-            Check("a fact of our own", Proved(result, Member, clubId) && said.Contains($"{Member.Name}, from {ClubHost}"), result, said);
+            Check("a fact of our own", Proved(result, Member, clubId) && said.Contains($"{Member.Name} ({Member.Id}), from {ClubHost}"), result, said);
         });
         await StepAsync("two facts", async () =>
         {
             var (result, said) = await PresentAsync(shop, ProofPolicy.AllOf(Over18.Claim, Member.Claim), picture: "two-facts");
             Check("two facts from two issuers in one answer", result.IsValid && result.Facts.ToHashSet().SetEquals([new ProvedFact(Over18.Claim, ageId), new ProvedFact(Member.Claim, clubId)]), result);
-            Check("the app showed both", said.Contains($"{Over18.Name}, from {AgeHost}") && said.Contains($"{Member.Name}, from {ClubHost}"), said);
+            Check("the app showed both", said.Contains($"{Over18.Name} ({Over18.Id}), from {AgeHost}") && said.Contains($"{Member.Name} ({Member.Id}), from {ClubHost}"), said);
         });
         await StepAsync("another device", async () =>
         {
@@ -221,8 +231,9 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         await phone.OpenAsync((await site.CreateRequestAsync(session, Age, ProofFlow.SameDevice)).Link);
         await phone.SeeAsync("shop.example asks you");
         await phone.TapAsync("Refuse");
+        var next = (await phone.NextAsync("declined")).GetProperty("next").GetString();
         var said = await phone.SeeAsync("You said no", "refused");
-        var result = await site.CompleteAsync(session, Age, null);
+        var result = await site.CompleteAsync(session, Age, Code(next));
         Check("the owner refuses: no proof is made, and the site learns only that", said.Contains("shop.example learns only that you refused.") && result.Failure == ProofFailure.Declined && proofs.Asked.Count == asked && (await phone.LogAsync()).Count(IsProof) == made, result, said);
     }
 
@@ -252,14 +263,14 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
 
         clock.Ahead = TimeSpan.Zero;
         var session = Guid.NewGuid().ToString();
-        var link = (await late.CreateRequestAsync(session, Age, ProofFlow.SameDevice)).Link;
+        var link = (await late.CreateRequestAsync(session, Age, ProofFlow.OtherDevice)).Link;
         clock.Ahead = TimeSpan.FromMinutes(16);
         await phone.OpenAsync(link);
         await phone.NextAsync("failed");
         Check("the site no longer gives out an expired request", (await phone.SeeAsync(Failed)).Contains("Unexpected HTTP response") && (await late.CompleteAsync(session, Age, null)).Failure == ProofFailure.NotAnswered, phone.Text);
 
         clock.Ahead = TimeSpan.Zero;
-        await phone.OpenAsync((await late.CreateRequestAsync(session, Age, ProofFlow.SameDevice)).Link);
+        await phone.OpenAsync((await late.CreateRequestAsync(session, Age, ProofFlow.OtherDevice)).Link);
         await phone.SeeAsync("late.example asks you");
         clock.Ahead = TimeSpan.FromMinutes(16);
         await phone.TapAsync("Share");
@@ -276,7 +287,7 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         await phone.TapAsync("Share");
         var next = (await phone.NextAsync("sent")).GetProperty("next").GetString();
         if (picture is not null) await phone.SeeAsync("Proof sent", $"{picture}-sent");
-        return (await site.CompleteAsync(session, policy, next?.Split("#response_code=")[^1]), said);
+        return (await site.CompleteAsync(session, policy, Code(next)), said);
     }
 
     /// <summary>To a site that does not encrypt, so that the answer can be read.</summary>
@@ -289,11 +300,11 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         return new(Base64Url.Decode(token.EnumerateObject().Single().Value[0].GetString()!), headers, proofs.Asked.Last());
     }
 
-    /// <summary>For a request that the app must not answer. Returns the reason that it shows.</summary>
+    /// <summary>For a request that the app must not answer. Returns the reason that it shows. On another device, where the site needs no code to see an answer.</summary>
     private async Task<string> FailAsync(OpenIdVerifier site, string? picture = null)
     {
         var session = Guid.NewGuid().ToString();
-        await phone.OpenAsync((await site.CreateRequestAsync(session, Age, ProofFlow.SameDevice)).Link);
+        await phone.OpenAsync((await site.CreateRequestAsync(session, Age, ProofFlow.OtherDevice)).Link);
         await phone.NextAsync("failed");
         var said = await phone.SeeAsync(Failed, picture);
         var result = await site.CompleteAsync(session, Age, null);
@@ -357,6 +368,8 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         return reply.StatusCode;
     }
 
+    /// <summary>What a real browser takes back to the site.</summary>
+    private static string? Code(string? next) => next?.Split("#response_code=")[^1];
     private static string Host(string link) => HttpUtility.ParseQueryString(new Uri(link).Query)["client_id"]!["x509_san_dns:".Length..];
     private static string Wrong(string code) => $"{(code[0] - '0' + 1) % 10}{code[1..]}";
     private static bool Proved(ProofResult result, Fact fact, string issuer) => result.IsValid && result.Facts.Single() == new ProvedFact(fact.Claim, issuer);

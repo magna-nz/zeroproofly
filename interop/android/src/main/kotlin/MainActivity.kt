@@ -24,6 +24,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.put
@@ -91,8 +93,8 @@ class WalletApp : Application() {
         var first: String? = ask(wasWrong = false) ?: return declined("Nothing was collected.")
         val held = try {
             wallet.await().collect(offer) { retry -> if (retry) ask(wasWrong = true) else first.also { first = null } }
-        } catch (e: CancellationException) {
-            if (job?.isCancelled == true) throw e
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive() // A new link stopped this, not the owner.
             return declined("Nothing was collected.")
         }
         screen.value = Screen.Done("Collected", "${held.fact}, from ${held.issuer}")
@@ -101,8 +103,9 @@ class WalletApp : Application() {
     private suspend fun present(link: String) {
         screen.value = Screen.Busy("Reading the request")
         var site = ""
+        var back: String? = null
         val next = try {
-            wallet.await().present(link) { host, facts ->
+            wallet.await().present(link, ask = { host, facts ->
                 site = host
                 val answer = CompletableDeferred<Boolean>()
                 screen.value = Screen.Share(host, facts, answer)
@@ -110,17 +113,17 @@ class WalletApp : Application() {
                     TestLog.write("answered")
                     screen.value = Screen.Busy(if (it) "Making a proof for $host" else "Telling $host")
                 }
-            }
+            }, refused = { back = it })
         } catch (_: PresentmentCanceledException) {
-            return declined("$site learns only that you refused.")
+            return declined("$site learns only that you refused.", back)
         }
         TestLog.write("sent") { put("next", next) }
         screen.value = Screen.Done("Proof sent", "$site can now check it.", next)
     }
 
-    private fun declined(text: String) {
-        TestLog.write("declined")
-        screen.value = Screen.Done("You said no", text)
+    private fun declined(text: String, next: String? = null) {
+        TestLog.write("declined") { put("next", next) }
+        screen.value = Screen.Done("You said no", text, next)
     }
 }
 

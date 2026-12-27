@@ -132,21 +132,29 @@ class Wallet private constructor(private val store: DocumentStore, private val k
         }
     }
 
-    /** @param ask Shows who asks for which facts. Returns whether the owner agrees. */
-    suspend fun present(link: String, ask: suspend (site: String, facts: List<Held>) -> Boolean): String? {
+    /**
+     * @param ask Shows who asks for which facts. Returns whether the owner agrees.
+     * @param refused Gets the address to go back to if the owner does not.
+     * @return The address to go back to.
+     */
+    suspend fun present(link: String, ask: suspend (site: String, facts: List<Held>) -> Boolean, refused: (String) -> Unit): String? {
         val source = SimplePresentmentSource(
             documentStore = store,
             documentTypeRepository = DocumentTypeRepository(),
             zkSystemRepository = proofs,
             showConsentPromptFn = { requester, _, data, _, _ ->
                 val selection = data.select(emptyList())
-                require(selection.matches.all { match -> match.claims.keys.all { it is MdocRequestedClaim } }) { "The site asks for something else" }
-                if (ask(host(requester), selection.matches.map { describe(it.credential.document) })) selection else null
+                // The issuer chose the name, so also show the element that the site really gets.
+                val facts = selection.matches.map { match ->
+                    val elements = match.claims.keys.joinToString { (it as MdocRequestedClaim).dataElementName }
+                    describe(match.credential.document).let { it.copy(fact = "${it.fact} ($elements)") }
+                }
+                if (ask(host(requester), facts)) selection else null
             },
             domainsMdocSignature = listOf("mdoc_no_user_auth"),
         )
         return withContext(prompts) {
-            uriSchemePresentment(source = source, uri = link, appId = null, origin = null, httpClientEngineFactory = Net)
+            uriSchemePresentment(source = source, uri = link, appId = null, origin = null, httpClientEngineFactory = Net, onErrorRedirectUri = refused)
         }
     }
 

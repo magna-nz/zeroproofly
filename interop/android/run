@@ -20,12 +20,14 @@ while [ $# -gt 0 ]; do
 done
 
 emulator=
+wallet=
+proofs=
 checker=$(mktemp -d)
 stop() {
-    if [ -n "$emulator" ]; then
-        kill "$emulator" 2>/dev/null || true
-        wait "$emulator" 2>/dev/null || true
-    fi
+    for started in $wallet $proofs $emulator; do
+        kill "$started" 2>/dev/null || true
+        wait "$started" 2>/dev/null || true
+    done
     rm -rf "$checker"
 }
 trap stop EXIT
@@ -35,7 +37,9 @@ if [ -z "$phone" ]; then
     phone=emulator-5580
     case $(uname -m) in arm64 | aarch64) kind=arm64-v8a ;; *) kind=x86_64 ;; esac
     if "$adb" devices | grep -q "^$phone"; then echo "Something else already uses $phone." >&2; exit 1; fi
-    if ! [ -e "${ANDROID_AVD_HOME:-$HOME/.android/avd}/zeroproofly_test.ini" ]; then
+    export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}" # Or avdmanager and the emulator can look in different places.
+    mkdir -p "$ANDROID_AVD_HOME"
+    if ! [ -e "$ANDROID_AVD_HOME/zeroproofly_test.ini" ]; then
         # The option is for command-line tools that are installed outside the SDK folder.
         echo no | AVDMANAGER_OPTS="-Dcom.android.sdkmanager.toolsdir=$ANDROID_HOME/cmdline-tools/latest" "${AVDMANAGER:-$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager}" \
             create avd -n zeroproofly_test -k "system-images;android-35;google_apis;$kind" -d pixel_7 >/dev/null
@@ -54,13 +58,15 @@ fi
 mkdir -p "$here/src/debug/res/raw"
 cp "$authority/ca.pem" "$here/src/debug/res/raw/test_ca.pem"
 
-(cd "$here" && "$gradle" --no-daemon -q assembleDebug) &
+(cd "$here" && exec "$gradle" --no-daemon -q assembleDebug) &
 wallet=$!
-(cd "$here/../checker" && dotnet publish -c Release -r linux-x64 --self-contained false -o "$checker/app" -v quiet --nologo) & # The proof library is only built for Linux x64.
+(cd "$here/../checker" && exec dotnet publish -c Release -r linux-x64 --self-contained false -o "$checker/app" -v quiet --nologo) & # The proof library is only built for Linux x64.
 proofs=$!
 dotnet build "$here/trial" -c Release -v quiet --nologo
 wait "$wallet"
+wallet=
 wait "$proofs"
+proofs=
 
 if [ -n "$emulator" ]; then
     waited=0

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Shared ZeroProofly storage in Redis or Valkey, for more than one server.</Description>
+    <Description>Shared storage in Redis or Valkey, for ZeroProofly issuers and verifiers that run on more than one server.</Description>
+    <PackageTags>$(PackageTags);redis;valkey</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../ZeroProofly.Core/ZeroProofly.Core.csproj" />

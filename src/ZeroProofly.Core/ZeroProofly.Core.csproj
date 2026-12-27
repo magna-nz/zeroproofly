@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <IsAotCompatible>true</IsAotCompatible>
-    <Description>Shared credential formats and cryptography for the ZeroProofly issuer and verifier. Installed by the other ZeroProofly packages.</Description>
+    <Description>Shared credential formats, keys, trust lists and signature checks for the ZeroProofly issuer and verifier. Installed by the other ZeroProofly packages.</Description>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />

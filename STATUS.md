@@ -18,7 +18,7 @@ Last updated 27 December 2026. Every pull request that changes something here up
 ## Not done yet
 
 - [ ] Documentation site, with an animated diagram of how it works
-- [ ] Publishing to NuGet
+- [ ] The first release on NuGet. The workflow for it is written, but has never run
 - [ ] A logo of its own. The package icon is still Bareproof's
 - [ ] A ready-made package that checks Longfellow proofs. Today a site writes a small class around another library
 - [ ] A test on a real phone

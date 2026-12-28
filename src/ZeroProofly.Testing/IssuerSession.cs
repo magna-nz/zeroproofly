@@ -11,7 +11,8 @@ using ZeroProofly.Core.Mdoc;
 namespace ZeroProofly.Testing;
 
 /// <summary>A credential and its key. Used once, then forgotten.</summary>
-internal sealed record WalletCredential(byte[] IssuerSigned, ISigningKey Key, MdocClaim Claim, string IssuerId, byte[] CertificateDer, ValidityPeriod Validity);
+/// <param name="FromAuthority">From an issuer with an authority, such as <see cref="TestAgeAuthority"/>. Only these are ever shown without a proof.</param>
+internal sealed record WalletCredential(byte[] IssuerSigned, ISigningKey Key, MdocClaim Claim, string IssuerId, byte[] CertificateDer, ValidityPeriod Validity, bool FromAuthority = false);
 
 /// <summary>What is needed for more batches.</summary>
 internal sealed record RefillGrant(string IssuerId, string ConfigurationId, string RefreshToken, ISigningKey DpopKey);

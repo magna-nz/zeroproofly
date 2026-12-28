@@ -14,8 +14,9 @@ internal sealed record SavedKey(string Id, byte[] PrivateKey, byte[] Thumbprint)
 /// <param name="StateHash">Hex.</param>
 /// <param name="RequestKey">The store key of the signed request, to delete once it is answered. Hex.</param>
 /// <param name="Key">Null if answers are not encrypted.</param>
+/// <param name="EuAge">Made with the EU's profile of OpenID4VP: not signed, for a credential without a proof, and answered without encryption.</param>
 internal sealed record SavedRequest(
-    string Id, ProofPolicy Policy, ProofFlow Flow, string StateHash, string RequestKey, string ClientId, string Nonce, string ResponseUri, SavedKey? Key)
+    string Id, ProofPolicy Policy, ProofFlow Flow, string StateHash, string RequestKey, string ClientId, string Nonce, string ResponseUri, SavedKey? Key, bool EuAge = false)
 {
     /// <summary>The IDs of each group's entries: <c>proof</c> if there is only one, otherwise <c>f0</c>, <c>f1</c> and so on.</summary>
     public static string[][] EntryIds(ProofPolicy policy)
@@ -40,6 +41,7 @@ internal sealed record SavedRequest(
             json["key"] = Base64Url.Encode(Key.PrivateKey);
             json["thumbprint"] = Base64Url.Encode(Key.Thumbprint);
         }
+        if (EuAge) json["eu_age"] = true;
         return Encoding.UTF8.GetBytes(json.ToJsonString());
     }
 
@@ -49,7 +51,7 @@ internal sealed record SavedRequest(
         string Text(string name) => json.GetProperty(name).GetString()!;
         var key = json.TryGetProperty("kid", out _) ? new SavedKey(Text("kid"), Base64Url.Decode(Text("key")), Base64Url.Decode(Text("thumbprint"))) : null;
         return new(Text("id"), ProofPolicy.FromJson(json.GetProperty("policy")), (ProofFlow)json.GetProperty("flow").GetInt32(),
-            Text("state"), Text("request"), Text("client_id"), Text("nonce"), Text("response_uri"), key);
+            Text("state"), Text("request"), Text("client_id"), Text("nonce"), Text("response_uri"), key, json.TryGetProperty("eu_age", out var euAge) && euAge.GetBoolean());
     }
 }
 

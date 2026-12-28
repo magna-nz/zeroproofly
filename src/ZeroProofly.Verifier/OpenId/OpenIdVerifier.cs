@@ -23,6 +23,9 @@ public sealed class OpenIdVerifier
     private const int MaxEntriesPerSession = 30;
     private const int MaxReplaceAttempts = 10;
     private const string ClientIdPrefix = "x509_san_dns:";
+    /// <summary>For the EU's profile, whose requests are not signed (OpenID4VP 1.0, section 5.9.3).</summary>
+    private const string RedirectPrefix = "redirect_uri:";
+    private const string EuAgeScheme = "av://";
     private const string BrowserProtocol = "openid4vp-v1-signed";
     // A 360 KB proof grows by a third in base64, and again when it is encrypted.
     private const int MaxBytesPerFact = 768 * 1024;
@@ -59,7 +62,7 @@ public sealed class OpenIdVerifier
         _proofs = new CheckedProofs(options.Proofs);
         Validate(options, _proofs.SystemIds);
         (_options, _siteKeys, _trust, _store, _clock) = (options, siteKeys, trust, store, clock ?? TimeProvider.System);
-        _checker = new AnswerChecker(trust, _clock, _proofs);
+        _checker = new AnswerChecker(trust, _clock, _proofs, new UsedCredentials(store, options.Host));
         _trial = new TrialSigner(_clock);
     }
 
@@ -114,8 +117,10 @@ public sealed class OpenIdVerifier
         {
             var privateKey = P256.GeneratePrivateKey();
             var info = IsoEncryption.CreateInfo(RandomNumberGenerator.GetBytes(SecretSize), P256.GetPublicKey(privateKey));
-            Offer(IsoEncryption.Protocol, new JsonObject { ["deviceRequest"] = Base64Url.Encode(IsoRequest.Create(claims, _proofs.SystemIds)), ["encryptionInfo"] = info },
-                new SavedProtocol(null, privateKey, SessionTranscript.ForIsoBrowserApi(origin, info)));
+            // The EU's profile says that a site must also take the credential itself from a phone that cannot make a proof. Only its issuers may send one.
+            var allowsPlain = FromAuthorities(await TryGetTrustAsync(ct).ConfigureAwait(false), claims);
+            Offer(IsoEncryption.Protocol, new JsonObject { ["deviceRequest"] = Base64Url.Encode(IsoRequest.Create(claims, _proofs.SystemIds, zkRequired: !allowsPlain)), ["encryptionInfo"] = info },
+                new SavedProtocol(null, privateKey, SessionTranscript.ForIsoBrowserApi(origin, info), allowsPlain));
         }
 
         var (id, nonce) = (NewSecret(), NewSecret());
@@ -135,6 +140,123 @@ public sealed class OpenIdVerifier
         {
             requests.Add((JsonNode)new JsonObject { ["protocol"] = protocol, ["data"] = data });
             protocols.Add(protocol, saved);
+        }
+    }
+
+    /// <summary>
+    /// Starts a proof with the EU's profile of OpenID4VP, for its age verification app and others like it: an <c>av://</c> link that holds the whole request,
+    /// not signed, asking for the credential itself (<c>mso_mdoc</c>) and not for a proof, answered without encryption (SPEC.md section 7). It replaces the
+    /// session's earlier request of any kind, and is finished like <see cref="CreateRequestAsync"/>'s. The site then sees the credential: the fact, the
+    /// issuer's certificate, its dates and a device key. Each credential is accepted once.
+    /// </summary>
+    /// <param name="sessionId">As for <see cref="CreateRequestAsync"/>.</param>
+    /// <exception cref="InvalidOperationException">The policy is not one <c>age_over_NN</c> fact that an issuer with an authority, such as one of the EU's, is trusted for.</exception>
+    public async Task<ProofRequest> CreateEuAgeRequestAsync(string sessionId, ProofPolicy policy, ProofFlow flow, CancellationToken ct = default)
+    {
+        RequireLinkArguments(sessionId, policy, flow);
+        // Decided before the trust source is read, so that other policies never depend on it.
+        if (CanUseEuLink(policy) is not { } claim || !FromAuthorities(await TryGetTrustAsync(ct).ConfigureAwait(false), [claim]))
+            throw new InvalidOperationException("The EU's way of asking is only for one age_over_NN fact that an issuer with an authority, such as one of the EU's, is trusted for.");
+        return await CreateEuAgeLinkAsync(sessionId, policy, flow, claim, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The EU's link for a policy that only issuers with an authority can meet, and <see cref="CreateRequestAsync"/>'s otherwise, or if the trust source fails.
+    /// The trust source is read once, so that it cannot say one thing and then another.
+    /// </summary>
+    internal async Task<ProofRequest> CreateLinkRequestAsync(string sessionId, ProofPolicy policy, ProofFlow flow, CancellationToken ct = default)
+    {
+        RequireLinkArguments(sessionId, policy, flow);
+        // Only a policy that could use the EU's link reads the trust source here.
+        return CanUseEuLink(policy) is { } claim && PrefersEuAge(await TryGetTrustAsync(ct).ConfigureAwait(false), policy)
+            ? await CreateEuAgeLinkAsync(sessionId, policy, flow, claim, ct).ConfigureAwait(false)
+            : await CreateRequestAsync(sessionId, policy, flow, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The policy's one fact, if it is one <c>age_over_NN</c> fact, the only kind that the EU's link asks for. Null otherwise.</summary>
+    private static MdocClaim? CanUseEuLink(ProofPolicy policy) => policy.Groups is [[var claim]] && AuthorityTrust.IsEuAge(claim) ? claim : null;
+
+    private static void RequireLinkArguments(string sessionId, ProofPolicy policy, ProofFlow flow)
+    {
+        RequireSessionId(sessionId);
+        ArgumentNullException.ThrowIfNull(policy);
+        if (!Enum.IsDefined(flow)) throw new ArgumentOutOfRangeException(nameof(flow));
+    }
+
+    /// <param name="claim">The policy's one fact, already found to be from issuers with an authority.</param>
+    private async Task<ProofRequest> CreateEuAgeLinkAsync(string sessionId, ProofPolicy policy, ProofFlow flow, MdocClaim claim, CancellationToken ct)
+    {
+        var (_, expiresAt) = NewLifetime();
+        var (id, answerId, state, nonce) = (NewSecret(), NewSecret(), NewSecret(), NewSecret());
+        var responseUri = $"{_options.ResponseUriBase}/{answerId}";
+        // Nothing is stored under the request key, because the link holds the whole request.
+        var saved = new SavedRequest(id, policy, flow, Convert.ToHexString(Key("state", state)), Convert.ToHexString(Key("request", NewSecret())),
+            RedirectPrefix + responseUri, nonce, responseUri, Key: null, EuAge: true);
+
+        var owner = Key("owner", sessionId);
+        await ReplaceSessionAsync(owner, sessionId, new SavedSession(id, policy, flow), expiresAt + MaxCheckTime + ResultLifetime, ct).ConfigureAwait(false);
+        await _store.TryAddAsync(owner, Key("answer", answerId), saved.ToBytes(), expiresAt, MaxEntriesPerSession, ct).ConfigureAwait(false);
+
+        (string Name, string Value)[] query =
+        [
+            ("response_type", "vp_token"), ("response_mode", "direct_post"), ("client_id", saved.ClientId), ("response_uri", responseUri),
+            ("dcql_query", RequestObject.CreatePlainQuery(claim).ToJsonString()), ("nonce", nonce), ("state", state),
+        ];
+        return new ProofRequest(EuAgeScheme + "?" + string.Join('&', query.Select(p => $"{p.Name}={Uri.EscapeDataString(p.Value)}")));
+    }
+
+    /// <summary>
+    /// Whether a link for this policy should use the EU's profile: it is one <c>age_over_NN</c> fact that an issuer with an authority is trusted for, and
+    /// none of our own issuers is. False if the trust source fails.
+    /// </summary>
+    internal async Task<bool> PrefersEuAgeAsync(ProofPolicy policy, CancellationToken ct) =>
+        CanUseEuLink(policy) is not null && PrefersEuAge(await TryGetTrustAsync(ct).ConfigureAwait(false), policy);
+
+    /// <param name="trusted">Null if the trust source failed.</param>
+    /// <remarks>
+    /// False for a snapshot with a part missing or broken, such as no list of our own issuers or an entry of it that cannot be read, because then nobody can say
+    /// that none of our own issuers could answer. Our signed link is used, which a proof answers.
+    /// </remarks>
+    private static bool PrefersEuAge(TrustSnapshot? trusted, ProofPolicy policy)
+    {
+        if (CanUseEuLink(policy) is not { } claim || !FromAuthorities(trusted, [claim])) return false;
+        try
+        {
+            if (trusted!.Issuers is not { } own || !own.All(ZeroKnowledgeChecker.IsComplete)) return false;
+            if (trusted.AuthorityIssuers.Any(i => i is not { IssuerId: not null, AllowedClaims: not null, Anchors: not null } || i.Anchors.Any(a => a is null))) return false;
+            return !own.Any(i => ZeroKnowledgeChecker.Allows(i.AllowedClaims, claim));
+        }
+        catch (Exception)
+        {
+            return false; // An app's own trust source may give anything.
+        }
+    }
+
+    /// <summary>Whether issuers with an authority are trusted for each of these facts, which must all be <c>age_over_NN</c>. False if the trust source failed, so that a proof is required.</summary>
+    /// <param name="trusted">Null if the trust source failed.</param>
+    private static bool FromAuthorities(TrustSnapshot? trusted, IReadOnlyList<MdocClaim> claims)
+    {
+        try
+        {
+            if (trusted is not { AuthorityIssuers: { Count: > 0 } issuers, AuthorityChecks: not null }) return false;
+            return claims.All(c => AuthorityTrust.IsEuAge(c) && issuers.Any(i => i is { IssuerId: not null, AllowedClaims: not null, Anchors: not null } && ZeroKnowledgeChecker.Allows(i.AllowedClaims, c)));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>One read of the trust source, to decide a request from. Null if it fails.</summary>
+    private async Task<TrustSnapshot?> TryGetTrustAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await _trust.GetAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return null;
         }
     }
 
@@ -219,7 +341,7 @@ public sealed class OpenIdVerifier
             var isSameDevice = request.Flow == ProofFlow.SameDevice;
             var result = answer.IsError
                 ? new ProofResult(ProofFailure.Declined, [], isSameDevice)
-                : await _checker.CheckTokenAsync(request.Policy, request.SessionTranscript(), answer.VpToken, isSameDevice, ct).ConfigureAwait(false);
+                : await _checker.CheckTokenAsync(request.Policy, request.SessionTranscript(), answer.VpToken, isSameDevice, ct, plainOnly: request.EuAge).ConfigureAwait(false);
             var responseCode = isSameDevice ? NewSecret() : null;
             await SaveResultAsync(request.Id, responseCode, result, ct).ConfigureAwait(false);
 
@@ -350,7 +472,7 @@ public sealed class OpenIdVerifier
             {
                 if (encrypted is null) return null;
                 var response = IsoEncryption.Decrypt(saved.PrivateKey!, saved.Transcript, encrypted, maxBytes);
-                return () => _checker.CheckIsoAsync(request.Policy, saved.Transcript, response, relayProtected: true, CancellationToken.None);
+                return () => _checker.CheckIsoAsync(request.Policy, saved.Transcript, response, relayProtected: true, CancellationToken.None, saved.AllowsPlain);
             }
 
             if (encrypted is not null)

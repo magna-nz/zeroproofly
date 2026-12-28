@@ -64,7 +64,15 @@ internal sealed class Site : ITrustSource, IKeyRing
         return new(key, Certificates.CreateIssuerAsync(key, "Test", docType, TestKeys.NotBefore, TestKeys.NotAfter).Result);
     }
 
-    ValueTask<TrustSnapshot> ITrustSource.GetAsync(CancellationToken ct) => TrustFailure is null ? ValueTask.FromResult(Trust) : throw TrustFailure;
+    /// <summary>Every read of the trust source, the failed ones too.</summary>
+    public int TrustReads => _trustReads;
+    private int _trustReads;
+
+    ValueTask<TrustSnapshot> ITrustSource.GetAsync(CancellationToken ct)
+    {
+        Interlocked.Increment(ref _trustReads);
+        return TrustFailure is null ? ValueTask.FromResult(Trust) : throw TrustFailure;
+    }
     ValueTask<KeySet> IKeyRing.GetAsync(CancellationToken ct) => ValueTask.FromResult(Keys);
 
     /// <summary>Starts a request, and reads it as a wallet would.</summary>
@@ -197,5 +205,10 @@ internal sealed class SpyStore(ITransactionStore inner) : ITransactionStore
         return Leave(await inner.TakeAsync(key), ct);
     }
 
-    public Task<bool> TryMarkUsedAsync(byte[] key, DateTimeOffset expiresAt, CancellationToken ct = default) => throw new NotSupportedException("The verifier needs no marks.");
+    /// <summary>Only for credentials shown without a proof, which are single-use.</summary>
+    public async Task<bool> TryMarkUsedAsync(byte[] key, DateTimeOffset expiresAt, CancellationToken ct = default)
+    {
+        await Enter(key);
+        return Leave(await inner.TryMarkUsedAsync(key, expiresAt), ct);
+    }
 }

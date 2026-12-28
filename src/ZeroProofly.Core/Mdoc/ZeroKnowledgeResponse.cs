@@ -58,6 +58,40 @@ internal sealed class ZeroKnowledgeResponse
     public static IReadOnlyList<ZeroKnowledgeResponse> ParseAll(ReadOnlyMemory<byte> cbor, int maxCount) =>
         StrictCbor.Parse(cbor, bytes => Read(bytes, maxCount, allowRequestIds: true), maxCount * MaxSize);
 
+    /// <summary>
+    /// The same, where the request also allowed credentials without a proof, which come as <c>documents</c> (SPEC.md section 13). Either list may be missing or
+    /// empty, but together they hold 1 to <paramref name="maxCount"/>.
+    /// </summary>
+    /// <exception cref="MalformedMdocException"></exception>
+    public static (IReadOnlyList<ZeroKnowledgeResponse> Proofs, IReadOnlyList<PlainDocument> Plain) ParseWithPlain(ReadOnlyMemory<byte> cbor, int maxCount) =>
+        StrictCbor.Parse(cbor, bytes => ReadWithPlain(bytes, maxCount), maxCount * MaxSize);
+
+    private static (IReadOnlyList<ZeroKnowledgeResponse>, IReadOnlyList<PlainDocument>) ReadWithPlain(ReadOnlyMemory<byte> cbor, int maxCount)
+    {
+        var response = new CborFields(cbor, "deviceResponse");
+        Require(response.Take("version").ReadTextString() == "1.0", "version");
+        Require(response.Take("status").ReadInt64() == 0, "status");
+        var proofs = new List<ZeroKnowledgeResponse>();
+        var plain = new List<PlainDocument>();
+        if (response.Has("zkDocuments"))
+        {
+            var documents = response.Take("zkDocuments");
+            var count = documents.ReadStartArray();
+            Require(count <= maxCount, "zkDocuments");
+            for (var i = 0; i < count; i++) proofs.Add(new(new CborFields(new CborReader(documents.ReadEncodedValue(), CborConformanceMode.Strict), Path), allowRequestId: true));
+        }
+        if (response.Has("documents"))
+        {
+            var documents = response.Take("documents");
+            var count = documents.ReadStartArray();
+            Require(count <= maxCount, "documents");
+            for (var i = 0; i < count; i++) plain.Add(new PlainDocument(documents.ReadEncodedValue()));
+        }
+        RequireNothingElse(response);
+        Require(proofs.Count + plain.Count >= 1 && proofs.Count + plain.Count <= maxCount, "documents");
+        return (proofs, plain);
+    }
+
     private static List<ZeroKnowledgeResponse> Read(ReadOnlyMemory<byte> cbor, int maxCount, bool allowRequestIds)
     {
         var response = new CborFields(cbor, "deviceResponse");

@@ -10,7 +10,7 @@ namespace ZeroProofly.Verifier.OpenId;
 /// <summary>Everything that a zero-knowledge proof does not cover, and then the proof.</summary>
 internal static class ZeroKnowledgeChecker
 {
-    private static readonly TimeSpan ClockAllowance = TimeSpan.FromMinutes(5);
+    internal static readonly TimeSpan ClockAllowance = TimeSpan.FromMinutes(5);
 
     private static readonly TimeSpan CheckTime = TimeSpan.FromSeconds(10);
 
@@ -68,7 +68,7 @@ internal static class ZeroKnowledgeChecker
     /// <summary>The one authority's issuer that vouches for this certificate, and the anchor that does.</summary>
     /// <param name="broken">Whether an entry of our own issuers is broken. Broken entries are left out, as section 4 says, but then nobody can say that the issuer is not trusted.</param>
     /// <exception cref="FailedException"></exception>
-    private static (AuthorityIssuer Issuer, AuthorityCertificate Anchor) FindAuthority(TrustSnapshot trusted, AuthorityCertificate signer, DateTimeOffset now, bool broken)
+    internal static (AuthorityIssuer Issuer, AuthorityCertificate Anchor) FindAuthority(TrustSnapshot trusted, AuthorityCertificate signer, DateTimeOffset now, bool broken)
     {
         var vouching = new List<(AuthorityIssuer, AuthorityCertificate)>();
         foreach (var issuer in trusted.AuthorityIssuers)
@@ -114,7 +114,7 @@ internal static class ZeroKnowledgeChecker
 
     /// <summary>Revoked is refused. Unknown, such as a list that cannot be fetched, is accepted with a warning, as the EU says, unless the site says otherwise.</summary>
     /// <exception cref="FailedException"></exception>
-    private static async Task RequireNotRevokedAsync(AuthorityChecks checks, AuthorityIssuer issuer, AuthorityCertificate signer, AuthorityCertificate anchor, CancellationToken ct)
+    internal static async Task RequireNotRevokedAsync(AuthorityChecks checks, AuthorityIssuer issuer, AuthorityCertificate signer, AuthorityCertificate anchor, CancellationToken ct)
     {
         RevocationStatus status;
         try
@@ -149,7 +149,7 @@ internal static class ZeroKnowledgeChecker
     /// slots end at different times.
     /// </summary>
     /// <exception cref="FailedException"></exception>
-    private static async Task CountAsync(AuthorityChecks checks, AuthorityIssuer issuer, AuthorityCertificate signer, DateTimeOffset now, CancellationToken ct)
+    internal static async Task CountAsync(AuthorityChecks checks, AuthorityIssuer issuer, AuthorityCertificate signer, DateTimeOffset now, CancellationToken ct)
     {
         // Its signed part, not all of it: anyone can write an ECDSA signature again as (r, n - s), which gives other bytes for the same certificate.
         var certificate = SHA256.HashData(signer.SignedPart);
@@ -229,12 +229,12 @@ internal static class ZeroKnowledgeChecker
     }
 
     /// <summary>Exactly, whatever comparer the app's own set has.</summary>
-    private static bool Allows(IEnumerable<MdocClaim?> allowed, MdocClaim claim) => allowed.Any(c => c == claim);
+    internal static bool Allows(IEnumerable<MdocClaim?> allowed, MdocClaim claim) => allowed.Any(c => c == claim);
 
-    private static bool Lists(TrustedIssuer issuer, byte[] certificate) => issuer.Issuer.Certificates.Any(c => c.AsSpan().SequenceEqual(certificate));
+    internal static bool Lists(TrustedIssuer issuer, byte[] certificate) => issuer.Issuer.Certificates.Any(c => c.AsSpan().SequenceEqual(certificate));
 
     /// <summary>An app's own trust source may leave something out. That must not stop the other issuers, and is not the wallet's fault.</summary>
-    private static bool IsComplete(TrustedIssuer? issuer) => issuer is { AllowedClaims: not null, Issuer: { IssuerId: not null, Certificates: not null } };
+    internal static bool IsComplete(TrustedIssuer? issuer) => issuer is { AllowedClaims: not null, Issuer: { IssuerId: not null, Certificates: not null } };
 
     /// <summary>
     /// Whether the issuer could have made a credential with this certificate that is still valid. The credential's own dates are hidden, so without this a

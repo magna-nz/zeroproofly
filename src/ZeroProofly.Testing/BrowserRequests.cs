@@ -9,7 +9,9 @@ namespace ZeroProofly.Testing;
 
 /// <param name="Facts">In the order of the requests for them.</param>
 /// <param name="EncryptionInfo">Exactly as received, because the transcript covers it.</param>
-internal sealed record IsoSiteRequest(AskedFact[] Facts, string EncryptionInfo, byte[] Transcript);
+/// <param name="ZkRequired">False if the site takes a credential itself from a phone that cannot make a proof, as the EU's profile allows for its issuers.</param>
+/// <param name="AcceptsPretendProofs">The site lists <see cref="PretendProofs"/>.</param>
+internal sealed record IsoSiteRequest(AskedFact[] Facts, string EncryptionInfo, byte[] Transcript, bool ZkRequired, bool AcceptsPretendProofs);
 
 /// <summary>What a page gives to the browser's Digital Credentials API, read as a strict wallet would.</summary>
 internal static class BrowserRequests
@@ -42,10 +44,14 @@ internal static class BrowserRequests
         var info = data.RequiredText("encryptionInfo", Where);
         try
         {
-            var facts = StrictCbor.Parse(Base64Url.Decode(data.RequiredText("deviceRequest", Where)), ReadFacts);
+            var asked = StrictCbor.Parse(Base64Url.Decode(data.RequiredText("deviceRequest", Where)), ReadFacts);
             IsoEncryption.ReadKey(info); // Before the user is asked, because a credential is used up once they agree.
+            var facts = asked.Select(a => a.Fact).ToArray();
             Json.Require(facts.DistinctBy(f => f.Claim).Count() == facts.Length, "It asks for the same fact twice.");
-            return new(facts, info, SessionTranscript.ForIsoBrowserApi(origin, info));
+            var zkRequired = asked.Any(a => a.ZkRequired);
+            var acceptsPretend = asked.All(a => a.AcceptsPretend);
+            Json.Require(acceptsPretend || !zkRequired, "The site does not accept pretend proofs. In tests, set its Proofs to PretendProofs.");
+            return new(facts, info, SessionTranscript.ForIsoBrowserApi(origin, info), zkRequired, acceptsPretend);
         }
         catch (Exception e) when (e is MalformedJoseException or MalformedMdocException)
         {
@@ -53,17 +59,18 @@ internal static class BrowserRequests
         }
     }
 
-    private static AskedFact[] ReadFacts(ReadOnlyMemory<byte> cbor)
+    private static (AskedFact Fact, bool ZkRequired, bool AcceptsPretend)[] ReadFacts(ReadOnlyMemory<byte> cbor)
     {
         var request = new CborFields(cbor, "deviceRequest");
         Json.Require(request.Take("version").ReadTextString() == "1.0", "The version must be 1.0.");
         var list = request.Take("docRequests");
         var count = list.ReadStartArray();
         Json.Require(count is >= 1 and <= MaxFacts, $"{Where} must ask for 1 to {MaxFacts} facts.");
-        return [.. Enumerable.Range(0, count!.Value).Select(i => new AskedFact($"{i}", ReadClaim(new CborFields(new CborReader(list.ReadEncodedValue(), CborConformanceMode.Strict), "docRequest"))))];
+        return [.. Enumerable.Range(0, count!.Value).Select(i => ReadClaim(new CborFields(new CborReader(list.ReadEncodedValue(), CborConformanceMode.Strict), "docRequest")))
+            .Select((read, i) => (new AskedFact($"{i}", read.Claim), read.ZkRequired, read.AcceptsPretend))];
     }
 
-    private static MdocClaim ReadClaim(CborFields request)
+    private static (MdocClaim Claim, bool ZkRequired, bool AcceptsPretend) ReadClaim(CborFields request)
     {
         var items = new CborFields(StrictCbor.ReadEmbedded(request.Take("itemsRequest")), "itemsRequest");
         var docType = items.Take("docType").ReadTextString();
@@ -74,7 +81,8 @@ internal static class BrowserRequests
         var element = names.ReadTextString();
 
         var proof = items.TakeMap("requestInfo").TakeMap("zkRequest");
-        Json.Require(proof.Take("zkRequired").ReadBoolean(), "zkRequired must be true. This wallet never shows a credential itself.");
+        // False only allows the credential itself, which this wallet shows only from an issuer with an authority.
+        var zkRequired = proof.Take("zkRequired").ReadBoolean();
         var systems = proof.Take("systemSpecs");
         var accepted = false;
         systems.ReadStartArray();
@@ -83,7 +91,6 @@ internal static class BrowserRequests
             var system = new CborFields(new CborReader(systems.ReadEncodedValue(), CborConformanceMode.Strict), "systemSpec");
             accepted |= system.Take("zkSystemId").ReadTextString() == PretendProofs.SystemId;
         }
-        Json.Require(accepted, "The site does not accept pretend proofs. In tests, set its Proofs to PretendProofs.");
-        return new(docType, name, element);
+        return (new(docType, name, element), zkRequired, accepted);
     }
 }

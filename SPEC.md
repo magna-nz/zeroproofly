@@ -152,10 +152,54 @@ A check starts on its own thread, and is given up after 10 seconds with `CheckUn
 `ZeroProofly.Longfellow` gives step 7 to Google's Longfellow 0.9, through `Tessio.Verifier.Core.Mdoc.Zk` 0.49.0. We have reviewed neither. It accepts the circuits `longfellow-libzk-v1_7_1_4151_4096_8d07...` and `longfellow-libzk-v1_6_1_4096_2945_137e...`, and asks for the first.
 
 - Every value in step 7 **must** reach the library, and the whole system ID **must** be one of these two. The library itself looks only at the hash in it.
+- A site accepts only the system IDs that its `IZeroKnowledgeProofs` lists, from any issuer. The EU publishes the circuits that it accepts separately from its profile (section A.8), and says that a site **must** refuse others. Of ours, version 6 is the one in the EU's example request, and version 7 the one that the EU's app used (section 13). If the EU's list changes, a site follows it with the circuits it gives `ZeroProofly.Longfellow`.
 - The library passes the time and the document type to C code without their length. So a time in any other form than `2026-12-21T00:00:00Z`, and a document type with a zero byte in it, **must** be refused first.
 - A proof over 512 KiB is refused without a check.
 - For each proof that may be checked at once, 100 may wait. Any more are not checked, and end as `CheckUnavailable`.
 - The app does not start on a system where the library cannot check proofs. That includes one where it refuses a stored proof that holds, accepts one that does not, or gives no answer in a minute.
+
+### The EU's profile of OpenID4VP
+
+The EU's age verification profile (Annex A, section A.6) has its own way of asking over OpenID4VP, for its app and others built like it. That app reads no other kind of link. `CreateEuAgeRequestAsync` makes one, **only** for one `age_over_NN` fact that an `AuthorityIssuer` (section 4) is trusted for. The signed link above stays for our own issuers. `MapZeroProoflyCheck` gives this link only when no issuer of ours is trusted for the fact, deciding from one read of the trust source, and gives the signed link if that read fails. `BrowserProofs.StartEuAgeAsync` gives it in any case.
+
+```
+av://?response_type=vp_token&response_mode=direct_post&client_id=redirect_uri%3A<response_uri>&response_uri=<response_uri>
+     &dcql_query=<JSON>&nonce=<32 random bytes>&state=<32 random bytes>
+
+{"credentials":[{"id":"proof","format":"mso_mdoc","meta":{"doctype_value":"eu.europa.ec.av.1"},
+  "claims":[{"path":["eu.europa.ec.av.1","age_over_18"],"intent_to_retain":false}]}]}
+```
+
+- The whole request is in the link: no `request` or `request_uri`, and no signature. `client_id` is `redirect_uri:` and the response URI, which is on `Host`.
+- The EU's profile has no zero-knowledge proofs over OpenID4VP, so this asks for the credential itself (`mso_mdoc`). The answer is a form with `vp_token` and `state`, **not encrypted**. An encrypted answer or a proof is refused.
+- The transcript is OpenID4VP 1.0's for a client without a key: `[null, null, ["OpenID4VPHandover", SHA-256([client_id, nonce, null, response_uri])]]`. This gives exactly the transcript of the EU's example in Annex A.11.
+- Otherwise it is finished as the signed link is: the same lifetime, one answer that uses the request up, the same session, the same response code for the same device, and the same replies.
+
+### Credentials without a proof, from the EU's issuers
+
+The EU's profile says that a site **must** also accept a credential shown without a proof, a plain ISO mdoc, when a phone cannot make a proof (sections A.6, A.8 and A.9). ZeroProofly accepts one **only** from an `AuthorityIssuer`, and only where the request allowed it: the EU's link above, and `org-iso-mdoc` with `zkRequired` false (section 13). Our own issuers' credentials **must never** be accepted this way, because their certificates and dates could mark people. A proof is always asked for first where it can be.
+
+```
+DeviceResponse = { "version": "1.0", "documents": [ Document ], "status": 0 }        ; zkDocuments may come too, for other facts
+Document = { "docType": tstr, "issuerSigned": IssuerSigned, "deviceSigned": {
+    "nameSpaces": 24({}), "deviceAuth": { "deviceSignature": COSE_Sign1 with a null payload } } }
+DeviceAuthentication = 24([ "DeviceAuthentication", SessionTranscript, docType, 24({}) ])
+```
+
+`IssuerSigned` is as in section 3, except that its dates, its `random` and its other digests are the issuer's own. The site **must** check, and refuses at the first that fails:
+
+1. Every field is one shown here, or in section 3's MSO: version `1.0`, digest algorithm `SHA-256`, ES256 for both the issuer and the device, a P-256 device key, and a device signature whose payload is left out (null). Anything else is `ProfileViolation`, as is a `deviceMac`, which needs a key that neither of the EU's ways of asking gives, and any element that the device signs itself.
+2. Exactly one element is shown, in exactly one namespace, and it is the fact that was asked for, with the document type, as `true`. Its `random` has at least 16 bytes. The MSO may hold digests of other elements, such as other ages, which stay hidden.
+3. No issuer of ours lists the certificate in `x5chain` (header 33, one certificate). Then the authority rules of section 4, as for a proof: the issuer that vouches for it, the fact, and revocation.
+4. `validFrom <= now <= validUntil`, with 5 minutes allowed either side.
+5. The issuer's signature over the MSO, and the digest of the shown element, over the received bytes.
+6. The device's signature, by the MSO's device key, over `DeviceAuthentication` with the transcript of **our saved** request.
+7. The new certificate is counted, as for a proof (section 4). A certificate is counted once, however often it is seen.
+8. Last, once **every** fact of the answer has passed, its proofs included: none of its credentials has been shown to this site before, and each is then marked used. The EU calls these credentials single-use. The site remembers each one by the SHA-256 of the MSO bytes that its issuer signed, whichever certificate came with them, in its store, until the MSO's `validUntil` plus 5 minutes plus one day. That is well after the last moment that it could be accepted, even by a server whose clock is behind or a mark that comes late. Every credential of the answer is looked for before any is marked, so an answer with one used credential uses up none of its others. One credential shown for two of its elements in one answer is one use. A second use is `AlreadyUsed`, and fails the whole answer. If the store fails, it is `CheckUnavailable`, and fails the whole answer too.
+
+   The store is atomic for one key only. Two answers checked at the same moment that share some credentials can therefore each use one up and both be refused: credentials are never accepted twice, but such a race can use up more than it needed.
+
+The result is the same `ProvedFact` as for a proof: the fact and the issuer's ID. The credential, its certificate, its dates and its keys are never kept, logged or given to the app.
 
 ### Finishing in the browser
 
@@ -235,6 +279,8 @@ Whoever runs a scheme can publish which issuers may state which facts. It is a J
 | **A proof from another device can be passed on.** A scammer can show their QR code to someone else | Use the same device for anything important. `RelayProtected` says which it was |
 | **Anyone who sees a QR code can cancel that proof.** The site then gets `Declined` | Let the visitor start again |
 | **A wallet may show the credential itself** through the browser, although the request asks only for a proof. The site refuses it, but has received it | Use a wallet that does not. Do not log request bodies |
+| **With the EU's issuers, a phone that cannot make a proof shows the credential itself**, as the EU's profile requires a site to accept (section 7). The site then sees the fact, the issuer's certificate, the credential's dates, which the EU rounds, and a device key. So do the EU's link and any site that swaps it. The EU accepts this risk, and relies on credentials that are each used once | A proof is always asked for first. Each such credential is accepted once. It is never kept, and the site's code never sees it |
+| **The EU's link is not signed, and its answer is not encrypted.** Anyone can make or change such a link, and read what is sent to it. The EU accepts this, as it trusts TLS and has no list of sites | The device signs the address that the answer goes to, so a credential sent to another site cannot be passed on to ours. The browser's API is encrypted, and is used first |
 | **The wallet sees which sites ask** | The wallet must not tell anyone |
 | **Any wallet can collect credentials**, also one that breaks the wallet rules | Not solved. Trust lists can name wallet makers, but the issuer does not check them |
 | **IP addresses, cookies and accounts** still identify people | Outside these libraries |
@@ -264,7 +310,7 @@ ISO comes first, because the EU's app reads only the first entry. Its data is:
 
 DeviceRequest = { "version": "1.0", "docRequests": [ { "itemsRequest": 24({          ; one for each fact
     "docType": tstr, "nameSpaces": { ns: { element: false } },
-    "requestInfo": { "zkRequest": { "zkRequired": true, "systemSpecs": [ {
+    "requestInfo": { "zkRequest": { "zkRequired": bool, "systemSpecs": [ {
       "zkSystemId": tstr, "system": "longfellow-libzk-v1", "params": { "version", "circuit_hash", "num_attributes", "block_enc_hash", "block_enc_sig" } } ] } } }) } ] }
 EncryptionInfo = [ "dcapi", { "nonce": 32 bytes, "recipientPublicKey": COSE_Key } ]
 
@@ -272,6 +318,8 @@ Answer: { "response": base64url of [ "dcapi", { "enc": 65 bytes, "cipherText": b
 ```
 
 The decrypted answer is one `DeviceResponse` as in section 7, with one `zkDocuments` entry for each fact. An entry may also have `docRequestIds`, which **must** hold only the number of the request for that same fact.
+
+`zkRequired` is `true`, unless an `AuthorityIssuer` is trusted for every fact of the request, which must then all be `age_over_NN`. Then it is `false`, because the EU's profile says that a site **must** also take the credential itself from a phone that cannot make a proof. A wallet that can make a proof still sends one. A credential without a proof then comes in `documents`, and is checked as section 7 says. Whether it was allowed is saved with the request, so trust that changes later does not change it. If the trust source fails while asking, a proof is required. On a site that also trusts one of our own issuers for the same fact, a wallet that holds only our credential and cannot make a proof may send it without a proof. It is refused, but the site has then received it. This is the price of meeting the EU's rule, and our wallets always make proofs.
 
 ### What ties an answer to the site
 
@@ -282,33 +330,34 @@ The decrypted answer is one `DeviceResponse` as in section 7, with one `zkDocume
 - A new request of any kind replaces the session's earlier one.
 - The page that posts the answer **must** be on the same origin: `Sec-Fetch-Site` has to be `same-origin`, and the body JSON. Every browser with this API sends that header.
 - The reply holds a response code, which finishes the check as a link's does.
-- A credential that is shown instead of a proof is refused, and nothing in it is kept.
+- A credential that is shown instead of a proof is refused, and nothing in it is kept, unless the request allowed one. Even then, one from our own issuers is refused.
 
 `RelayProtected` is true. For a phone and another computer, that relies on the browser and the phone, which check that they are close to each other.
 
 ### The page
 
-`MapZeroProoflyCheck` has the option `browserApi`. The site then serves one script, `/zeroproofly/check.js`, which works with `script-src 'self'; connect-src 'self'; form-action 'self' openid4vp:`. It takes over forms that have `data-zeroproofly`. If the browser has no such API, the form is sent as usual, which gives the link. The same happens if the check does not start in about 4 seconds, because browsers open a wallet only shortly after a press. If the wallet gives nothing, the next press does that. A page asks for one proof at a time. A press while it waits for a wallet stops the waiting and uses the link, unless it comes within 2 seconds. For 10 seconds after a check is done, presses do nothing, and for 10 seconds after a check did not start, they use the link. Both end when the visitor comes back to the page.
+`MapZeroProoflyCheck` has the option `browserApi`. The site then serves one script, `/zeroproofly/check.js`, which works with `script-src 'self'; connect-src 'self'; form-action 'self' openid4vp:`, and also `av:` where the EU's link is used (section 7). It takes over forms that have `data-zeroproofly`. If the browser has no such API, the form is sent as usual, which gives the link. The same happens if the check does not start in about 4 seconds, because browsers open a wallet only shortly after a press. If the wallet gives nothing, the next press does that. A page asks for one proof at a time. A press while it waits for a wallet stops the waiting and uses the link, unless it comes within 2 seconds. For 10 seconds after a check is done, presses do nothing, and for 10 seconds after a check did not start, they use the link. Both end when the visitor comes back to the page.
 
 ### The EU's age verification app
 
-**This does not make ZeroProofly work with that app today.** What it asks of a site, from its profile and source:
+What it asks of a site, from its profile and source:
 
 | | |
 |---|---|
-| Zero-knowledge proofs | Only through this API, and only with `org-iso-mdoc`. Its OpenID4VP way shows the credential instead |
+| Zero-knowledge proofs | Only through this API, and only with `org-iso-mdoc` |
+| Without a proof | A site **must** accept the credential itself from a phone that cannot make one, through this API, and through its own OpenID4VP way (section 7), which never has proofs |
 | Fact | `age_over_18` and others, with our document type and namespace, and the same Longfellow circuits |
-| Request | Not signed. The app trusts no list of sites. The answer is always encrypted |
+| Request | Not signed. The app trusts no list of sites. This API's answer is always encrypted, and the OpenID4VP way's never is |
 
-The request above is made to fit that. Two things still stop it, and the first is ours:
+The request above, and the EU's link of section 7, are made to fit that, for `AuthorityIssuer`s (section 4) only. A site that trusts the EU's issuers that way meets each of these rules. What it cannot change:
 
-1. **We cannot trust its credentials.** They are signed with certificates that a certificate authority issues. We trust exact self-signed certificates on a weekly schedule (section 4), so that a stolen key works only for weeks and an issuer cannot mark people with certificates of its own. Trusting an authority safely needs a design of its own: see [the draft](design/eu-age-trust.md).
-2. **The app collects only from issuers that are built into it.** So it cannot hold a credential from one of our issuers, unless someone builds it that way.
+1. **The app collects only from issuers that are built into it.** So it cannot hold a credential from one of our issuers, unless someone builds it that way. Our own issuers are not on the EU's list.
+2. **The app shows the whole credential if it cannot make a proof**, even when the request forbids that. For a fact that only our own issuers can state, the request requires a proof, and the site refuses such an answer, but by then it has received it.
 
-Also, the app shows the whole credential if it cannot make a proof, even when the request forbids that. We refuse such an answer, but by then the site has received it. The EU has not approved or reviewed this project.
+The EU has not approved or reviewed this project. The EU's examples of credentials without a proof, in Annex A.11, are tests: both are accepted with the EU's reference authority, once each.
 
 **Tested:** both protocols with Multipaz 0.103.0 and real proofs, on desktop Java, where our test took the browser's place. The script was also tried by hand in Chromium 156, under a strict Content-Security-Policy, with a stand-in for the wallet.
 
-**The EU's app itself**, on 28 December 2026: a debug build of its release `2026.11-1`, on an Android emulator, answered a ZeroProofly site through Chrome with a zero-knowledge proof of `age_over_18`. `ZeroProofly.Longfellow` accepts that proof, and refuses it with a changed session transcript. Our site then refused it as `UntrustedIssuer`, because it cannot trust the EU's issuers yet. The released app refuses to run on an emulator, and on a real phone Google Play services failed before the app was asked. [The details.](design/eu-age-trust.md#first-test-with-the-eus-app-28-december-2026)
+**The EU's app itself**, on 28 December 2026: a debug build of its release `2026.11-1`, on an Android emulator, answered a ZeroProofly site through Chrome with a zero-knowledge proof of `age_over_18`. `ZeroProofly.Longfellow` accepts that proof, and refuses it with a changed session transcript. That site refused it as `UntrustedIssuer`, because it did not trust the EU's issuers. With the EU's reference authority as an `AuthorityIssuer`, the same answer is accepted (`EuAgeAppTests`). The released app refuses to run on an emulator, and on a real phone Google Play services failed before the app was asked. [The details.](design/eu-age-trust.md#first-test-with-the-eus-app-28-december-2026)
 
-**Not tested:** this API with a real wallet in a real browser on a phone or a computer, the released EU app, and an EU issuer in production.
+**Not tested:** this API with a real wallet in a real browser on a phone or a computer, the released EU app, an EU issuer in production, and a credential without a proof, or the `av://` link, from the EU's app itself. Those are tested only with the EU's examples and `TestWallet`.

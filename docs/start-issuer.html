@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Issuing to a Multipaz wallet · ZeroProofly</title>
+<meta name="description" content="Give credentials to a wallet built with Multipaz, with ZeroProofly.Issuer.AspNetCore.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#before">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+<li><a href="science.html">The science</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><span class="nav-sub-label">Where to start</span><ul class="start-nav">
+<li><a href="start-eu-issuer.html">Issuing to the EU's age app</a></li>
+<li><a href="start-issuer.html" aria-current="page">Issuing to a Multipaz wallet</a><ul class="sub-nav"><li><a href="#before">Before you start</a></li><li><a href="#install">Install</a></li><li><a href="#configure">Configure</a></li><li><a href="#check">What to check</a></li><li><a href="#tested">What is tested</a></li><li><a href="#next">Read next</a></li></ul></li>
+<li><a href="start-eu-verifier.html">Accepting the EU's age app</a></li>
+<li><a href="start-verifier.html">Accepting a Multipaz wallet</a></li>
+</ul></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="before">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Where to start</div>
+<h1>Issuing to a Multipaz wallet <a class="anchor" href="#before" aria-label="Link to this section">#</a></h1>
+<p class="lede">Let your users prove facts that you know about them, with a wallet built with <a href="https://github.com/openwallet-foundation/multipaz">Multipaz</a> or another that follows the same standards. Use <code>ZeroProofly.Issuer.AspNetCore</code>.</p>
+<p>You need:</p>
+<ul>
+<li>Facts that you already know about your users, such as a date of birth that you have checked.</li>
+<li>A public HTTPS address for the issuer, with no path, such as <code>https://id.example</code>.</li>
+<li>Verifiers that agree to trust you. You sign your own certificate, so nobody trusts you until you give them your <a href="issuer.html#for-verifiers">text</a>.</li>
+</ul>
+<p>This is not for the EU's age verification app. For that, see <a href="start-eu-issuer.html">Issuing to the EU's age app</a>.</p>
+</div>
+</div>
+</section>
+<section class="section" id="install">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Step 1</div>
+<h2>Install <a class="anchor" href="#install" aria-label="Link to this section">#</a></h2>
+<p>Nothing is on NuGet yet, so <a href="install.html#your-app">refer to the projects</a> in your copy of the code. <code>ZeroProofly.Redis</code> is for storage that survives a restart.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Add it to an app beside your copy</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet add reference ../zeroproofly/src/ZeroProofly.Issuer.AspNetCore
+dotnet add reference ../zeroproofly/src/ZeroProofly.Redis</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="configure">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Step 2</div>
+<h2>Configure <a class="anchor" href="#configure" aria-label="Link to this section">#</a></h2>
+<ol>
+<li>Write a class that looks up a user, here <code>UserRecords</code>. It returns what you know, and <code>null</code> for someone who may not have credentials. <a href="issuer.html#users">More about it.</a></li>
+<li>Name the facts that you state, and map the addresses that wallets call, with a rate limit.</li>
+<li>Offer a credential to a user who is signed in. Show <code>offer.Link</code> as a button or a QR code, and <code>offer.TransactionCode</code> beside it.</li>
+<li>Publish the text for verifiers at one HTTPS address on your own domain.</li>
+</ol>
+<p>In production, <a href="going-live.html#keys">make keys</a> and put them in the settings <code>ZeroProofly:Issuer:Key</code>, <code>ZeroProofly:Issuer:Certificate</code> and <code>ZeroProofly:Issuer:NonceKey</code>.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">An issuer</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Bank.cs">builder.Services.AddZeroProoflyIssuer&lt;UserRecords&gt;("https://id.example", issuer =&gt;
+{
+    issuer.Facts.Add(Fact.AgeAtLeast(18));
+    if (builder.Environment.IsDevelopment())
+    {
+        issuer.UseDevelopmentDefaults();
+    }
+});
+
+var app = builder.Build();
+app.UseRateLimiter();
+app.MapZeroProoflyIssuer().RequireRateLimiting("wallets");</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Offer it</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Bank.cs">var offer = await issuer.CreateOfferAsync(userId, "age_over_18");
+if (offer is null)
+{
+    return Results.Text("We can't confirm this for you."); // Not over 18, or not known.
+}
+return Results.Json(new { offer.Link, offer.TransactionCode });</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">The text for verifiers</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Bank.cs">var description = await issuer.GetDescriptionAsync();
+return description.ToText();</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="check">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Step 3</div>
+<h2>What to check <a class="anchor" href="#check" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong>Only state what you have checked.</strong> Verifiers rely on your word.</li>
+<li><strong>Tell verifiers before a key changes.</strong> Your text changes when you <a href="going-live.html#replace-keys">replace a key</a>.</li>
+<li><strong>Stop refills when a fact stops being true:</strong> change your records, then call <code>issuer.StopUserAsync(userId)</code>. A credential already in a wallet works until it expires.</li>
+<li><strong>All facts of one issuer have one document type.</strong> A <a href="facts.html#second-issuer">fact of your own</a> needs a second issuer.</li>
+<li>The <a href="going-live.html#checklist">checklist for going live</a>: Redis with <code>noeviction</code>, rate limits, clocks, and the health check.</li>
+</ul>
+</div>
+</div>
+</section>
+<section class="section" id="tested">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Status</div>
+<h2>What is tested, and what is not <a class="anchor" href="#tested" aria-label="Link to this section">#</a></h2>
+<p><strong>Tested:</strong> the Multipaz library collects credentials from our issuers, in our <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">interop test</a> on desktop Java, and in a small <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/android/README.md">test app</a> on an Android emulator.</p>
+<p><strong>Not tested:</strong> Multipaz's own wallet app, other wallets, and a real phone.</p>
+</div>
+</div>
+</section>
+<section class="section" id="next">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">More</div>
+<h2>Read next <a class="anchor" href="#next" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><a href="issuer.html">Issuing</a>: users, offers, refills and options, in full.</li>
+<li><a href="going-live.html">Going live</a>: keys, storage, proxies, clocks and rate limits.</li>
+<li><a href="trust.html">Trust lists</a>: how verifiers can follow many issuers.</li>
+<li><a href="security.html">Security and limits</a>: what this does not protect against.</li>
+</ul>
+</div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="start-eu-issuer.html"><span>Previous</span>Issuing to the EU's age app</a><a class="next" href="start-eu-verifier.html"><span>Next</span>Accepting the EU's age app</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

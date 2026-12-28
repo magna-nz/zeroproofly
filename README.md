@@ -13,12 +13,21 @@
 
 > **This is currently in preview.** See [what works](STATUS.md) and the [limits](https://magna-nz.github.io/zeroproofly/security.html#limits).
 
+## Where to start
+
+A verifier is the website or app that asks for a fact.
+
+| You are | With the EU's age app | With a wallet built with Multipaz |
+|---|---|---|
+| **An issuer** | `ZeroProofly.EuAge.Issuer`. [Guide](https://magna-nz.github.io/zeroproofly/start-eu-issuer.html) | `ZeroProofly.Issuer.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-issuer.html) |
+| **A verifier** | `ZeroProofly.EuAge`, with `ZeroProofly.Verifier.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-eu-verifier.html) | `ZeroProofly.Verifier.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-verifier.html) |
+
 ## What it is
 
 ZeroProofly is a .NET library for the two server sides:
 
 - **Issuers** give people credentials, with OpenID4VCI.
-- **Verifiers** ask for zero-knowledge proofs and check them, with OpenID4VP or the browser's Digital Credentials API. A verifier is the website or app that asks for a fact. `ZeroProofly.Longfellow` checks the mathematics.
+- **Verifiers** ask for zero-knowledge proofs and check them, with OpenID4VP or the browser's Digital Credentials API. `ZeroProofly.Longfellow` checks the mathematics.
 
 **It is not a wallet, and nothing in it runs on a phone.** It uses the standards that the EU chose for age verification: ISO mdoc, OpenID4VCI, OpenID4VP and Longfellow. It is not only for age: an issuer can also give [facts of its own](https://magna-nz.github.io/zeroproofly/facts.html), such as "club member".
 
@@ -42,6 +51,7 @@ Nothing is on NuGet yet.
 | `ZeroProofly.Verifier.AspNetCore` | Asking for a fact and checking the proof, in an ASP.NET Core app |
 | `ZeroProofly.Longfellow` | Checking real proofs, on Linux x64 |
 | `ZeroProofly.EuAge` | Accepting the EU's age verification app, by trusting the issuers on the EU's list |
+| `ZeroProofly.EuAge.Issuer` | Giving credentials to the EU's age verification app, with a certificate from an authority |
 | `ZeroProofly.Redis` | Shared storage, for an app on more than one server |
 | `ZeroProofly.Testing` | Testing without a phone, with a pretend wallet |
 
@@ -49,7 +59,7 @@ Nothing is on NuGet yet.
 
 | Wallet | What works | Not tried yet |
 |---|---|---|
-| **The EU's age verification app** | A test build's proof holds, and a verifier that trusts the EU's test list with `ZeroProofly.EuAge` accepts it. Verifiers meet the EU's rules for verifiers, except the issuer list. [Details](https://magna-nz.github.io/zeroproofly/standards.html#wallets) | The released app on a real phone, a credential sent without a proof, and a production issuer. Our issuers cannot give it credentials |
+| **The EU's age verification app** | A test build's proof holds, and a verifier that trusts the EU's test list with `ZeroProofly.EuAge` accepts it. Verifiers meet the EU's rules for verifiers, except the issuer list. [Details](https://magna-nz.github.io/zeroproofly/standards.html#wallets) | The released app on a real phone, a credential sent without a proof, a production issuer, and the app collecting from `ZeroProofly.EuAge.Issuer` |
 | **[Multipaz](https://github.com/openwallet-foundation/multipaz)** | Its library collects from our issuers and proves to our verifiers in the [interop test](interop/README.md), also in our [Android test app](interop/android/README.md) | Multipaz's own wallet app, and a real phone |
 
 ## Limits

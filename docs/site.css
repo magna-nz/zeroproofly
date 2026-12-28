@@ -176,6 +176,10 @@ code, pre, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, mon
 .sidebar .sub-nav { margin: 2px 0 6px 10px; border-left: 1px solid var(--rule); }
 .sidebar .sub-nav a { font-size: 13px; padding-left: 12px; }
 .sidebar .sub-nav a.active { color: var(--accent); font-weight: 600; }
+/* The four guides under "Getting started": always shown, also on phones. */
+.sidebar .nav-sub-label { display: block; padding: 8px 10px 2px; font-size: 12px; color: var(--faint); font-weight: 600; }
+.sidebar .start-nav { margin: 2px 0 6px 10px; border-left: 1px solid var(--rule); }
+.sidebar .start-nav > li > a { font-size: 13px; padding-left: 12px; }
 
 /* ---------- main ---------- */
 

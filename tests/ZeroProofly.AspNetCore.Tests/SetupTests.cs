@@ -26,20 +26,20 @@ public class SetupTests
 {
     private static readonly MdocClaim Member = new("example.member.1", "example.member.1", "member");
     private static readonly NewKey Bank = NewKey.ForIssuerAsync("Bank", MdocClaim.AgeOver18.DocType).Result, Other = NewKey.ForIssuerAsync("Other", MdocClaim.AgeOver18.DocType).Result,
-        Club = NewKey.ForIssuerAsync("Club", Member.DocType).Result, Shop = NewKey.ForSiteAsync("shop.example").Result;
+        Club = NewKey.ForIssuerAsync("Club", Member.DocType).Result, Shop = NewKey.ForVerifierAsync("shop.example").Result;
 
     private static string TextOf(NewKey key, string id = "https://id.example") => new IssuerDescription(id, 2, [Convert.FromBase64String(key.Certificate)]).ToText();
 
     internal static Dictionary<string, string?> Good() => new()
     {
         ["ZeroProofly:Issuer:Key"] = Bank.Key, ["ZeroProofly:Issuer:Certificate"] = Bank.Certificate, ["ZeroProofly:Issuer:NonceKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
-        ["ZeroProofly:Site:Key"] = Shop.Key, ["ZeroProofly:Site:Certificate"] = Shop.Certificate, ["ZeroProofly:Site:Issuers:Bank"] = TextOf(Bank),
+        ["ZeroProofly:Verifier:Key"] = Shop.Key, ["ZeroProofly:Verifier:Certificate"] = Shop.Certificate, ["ZeroProofly:Verifier:Issuers:Bank"] = TextOf(Bank),
     };
 
     private static IResult Show(HttpContext http, ProofResult result) => Results.Text(result.IsValid ? "Welcome" : $"No: {result.Failure}");
 
     internal static async Task<LiveApp> StartAsync(Dictionary<string, string?>? settings, string environment = "Production", bool isDevelopment = false, MdocClaim? trustedFor = null,
-        Action<WebApplication>? use = null, Action<WebApplicationBuilder>? change = null, Action<IssuerSetup>? issuer = null, Action<SiteSetup>? site = null)
+        Action<WebApplication>? use = null, Action<WebApplicationBuilder>? change = null, Action<IssuerSetup>? issuer = null, Action<VerifierSetup>? verifier = null)
     {
         var (builder, logs) = LiveApp.CreateBuilder(environment);
         builder.Configuration.AddInMemoryCollection(settings ?? []);
@@ -55,7 +55,7 @@ public class SetupTests
             setup.Trust("Bank", trustedFor ?? MdocClaim.AgeOver18);
             setup.Proofs = _ => new PretendProofs();
             if (isDevelopment) setup.UseDevelopmentDefaults();
-            site?.Invoke(setup);
+            verifier?.Invoke(setup);
         });
         change?.Invoke(builder);
         var app = builder.Build();
@@ -132,7 +132,7 @@ public class SetupTests
             using var browser = app.Browser();
             foreach (var (text, expected) in new[] { (TextOf(Other), "No: UntrustedIssuer"), ("damaged", "No: TrustUnavailable"), ("", "No: TrustUnavailable"), (TextOf(Bank), "Welcome") })
             {
-                app.App.Configuration["ZeroProofly:Site:Issuers:Bank"] = text; // As when the configuration reloads.
+                app.App.Configuration["ZeroProofly:Verifier:Issuers:Bank"] = text; // As when the configuration reloads.
                 Assert.Equal(expected, (await VisitAsync(app, browser)).Page);
             }
         }
@@ -150,10 +150,10 @@ public class SetupTests
     [InlineData("Issuer:NonceKey", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= AAAA", "Issuer:NonceKey is too short")]
     [InlineData("Issuer:Certificate", "?secret?", "not base64")]
     [InlineData("Issuer:Certificate", "AAAA", "Not a valid certificate")]
-    [InlineData("Site:Key", null, "Site:Key is not set")]
-    [InlineData("Site:Certificate", null, "Site:Certificate is not set")]
-    [InlineData("Site:Issuers:Bank", null, "Site:Issuers:Bank is not set")]
-    [InlineData("Site:Issuers:Bank", "?secret?", "Site:Issuers:Bank cannot be used")]
+    [InlineData("Verifier:Key", null, "Verifier:Key is not set")]
+    [InlineData("Verifier:Certificate", null, "Verifier:Certificate is not set")]
+    [InlineData("Verifier:Issuers:Bank", null, "Verifier:Issuers:Bank is not set")]
+    [InlineData("Verifier:Issuers:Bank", "?secret?", "Verifier:Issuers:Bank cannot be used")]
     public async Task A_missing_or_wrong_setting_stops_the_app_and_is_named(string name, string? value, string expected)
     {
         var settings = Good();
@@ -166,8 +166,8 @@ public class SetupTests
     [Fact]
     public async Task Certificates_of_the_wrong_kind_or_host_stop_the_app()
     {
-        var elsewhere = await NewKey.ForSiteAsync("elsewhere.example");
-        foreach (var (side, key, expected) in new[] { ("Issuer", Shop, "cannot be used by an issuer"), ("Issuer", Club, "is for example.member.1, not eu.europa.ec.av.1"), ("Site", Bank, "for an issuer, not shop.example"), ("Site", elsewhere, "for elsewhere.example, not shop.example") })
+        var elsewhere = await NewKey.ForVerifierAsync("elsewhere.example");
+        foreach (var (side, key, expected) in new[] { ("Issuer", Shop, "cannot be used by an issuer"), ("Issuer", Club, "is for example.member.1, not eu.europa.ec.av.1"), ("Verifier", Bank, "for an issuer, not shop.example"), ("Verifier", elsewhere, "for elsewhere.example, not shop.example") })
         {
             var settings = Good();
             (settings[$"ZeroProofly:{side}:Key"], settings[$"ZeroProofly:{side}:Certificate"]) = (key.Key, key.Certificate);
@@ -182,7 +182,7 @@ public class SetupTests
     public async Task Development_defaults_stop_the_app_anywhere_else(string environment, bool isIssuer)
     {
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(Good(), environment,
-            issuer: s => { if (isIssuer) s.UseDevelopmentDefaults(); }, site: s => { if (!isIssuer) s.UseDevelopmentDefaults(); }));
+            issuer: s => { if (isIssuer) s.UseDevelopmentDefaults(); }, verifier: s => { if (!isIssuer) s.UseDevelopmentDefaults(); }));
         Assert.Contains("only when the environment is Development", error.Message);
     }
 
@@ -190,10 +190,10 @@ public class SetupTests
     [Fact]
     public async Task Development_defaults_do_not_hide_mistakes()
     {
-        Assert.Contains("Site:Certificate is not set", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            StartAsync(new() { ["ZeroProofly:Site:Key"] = Shop.Key }, "Development", isDevelopment: true))).Message);
-        Assert.Contains("Site:Key is not set", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            StartAsync(new() { ["ZeroProofly:Site:Certificate"] = Shop.Certificate }, "Development", isDevelopment: true))).Message);
+        Assert.Contains("Verifier:Certificate is not set", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            StartAsync(new() { ["ZeroProofly:Verifier:Key"] = Shop.Key }, "Development", isDevelopment: true))).Message);
+        Assert.Contains("Verifier:Key is not set", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            StartAsync(new() { ["ZeroProofly:Verifier:Certificate"] = Shop.Certificate }, "Development", isDevelopment: true))).Message);
 
         var (builder, _) = LiveApp.CreateBuilder("Development");
         builder.Services.AddZeroProoflyVerifier("https://shop.example", s => { s.Trust("Bank", MdocClaim.AgeOver18); s.Proofs = _ => new PretendProofs(); s.UseDevelopmentDefaults(); });
@@ -204,7 +204,7 @@ public class SetupTests
     public async Task Without_development_defaults_an_issuer_in_the_same_app_still_needs_its_text()
     {
         var settings = Good();
-        settings.Remove("ZeroProofly:Site:Issuers:Bank");
+        settings.Remove("ZeroProofly:Verifier:Issuers:Bank");
         await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(settings, "Development"));
     }
 
@@ -303,22 +303,22 @@ public class SetupTests
 
     [Theory]
     [InlineData("2028-01-03", null)]
-    [InlineData("2028-01-04", "Site:Certificate cannot be used. The current certificate ends on 2028-01-04")]
-    [InlineData("2028-01-05", "Site:Certificate cannot be used. The current certificate ends on 2028-01-04")]
+    [InlineData("2028-01-04", "Verifier:Certificate cannot be used. The current certificate ends on 2028-01-04")]
+    [InlineData("2028-01-05", "Verifier:Certificate cannot be used. The current certificate ends on 2028-01-04")]
     public async Task A_site_does_not_start_with_a_certificate_that_ends_too_soon(string today, string? expected)
     {
         var made = new FixedClock(new(2027, 1, 4, 0, 0, 0, TimeSpan.Zero));
-        await AssertStartsAsync(today, expected, null, await NewKey.ForSiteAsync("shop.example", clock: made));
+        await AssertStartsAsync(today, expected, null, await NewKey.ForVerifierAsync("shop.example", clock: made));
     }
 
     /// <summary>The other side gets a key that is new on that day.</summary>
     private static async Task AssertStartsAsync(string today, string? expected, NewKey? issuer, NewKey? site)
     {
         var clock = new FixedClock(DateTimeOffset.Parse(today + "T00:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
-        var (bank, shop) = (issuer ?? await NewKey.ForIssuerAsync("Bank", MdocClaim.AgeOver18.DocType, clock: clock), site ?? await NewKey.ForSiteAsync("shop.example", clock: clock));
+        var (bank, shop) = (issuer ?? await NewKey.ForIssuerAsync("Bank", MdocClaim.AgeOver18.DocType, clock: clock), site ?? await NewKey.ForVerifierAsync("shop.example", clock: clock));
         var settings = Good();
-        (settings["ZeroProofly:Issuer:Key"], settings["ZeroProofly:Issuer:Certificate"], settings["ZeroProofly:Site:Issuers:Bank"]) = (bank.Key, bank.Certificate, TextOf(bank));
-        (settings["ZeroProofly:Site:Key"], settings["ZeroProofly:Site:Certificate"]) = (shop.Key, shop.Certificate);
+        (settings["ZeroProofly:Issuer:Key"], settings["ZeroProofly:Issuer:Certificate"], settings["ZeroProofly:Verifier:Issuers:Bank"]) = (bank.Key, bank.Certificate, TextOf(bank));
+        (settings["ZeroProofly:Verifier:Key"], settings["ZeroProofly:Verifier:Certificate"]) = (shop.Key, shop.Certificate);
         var error = await Record.ExceptionAsync(async () => await (await StartAsync(settings, change: b => b.Services.AddSingleton<TimeProvider>(clock))).DisposeAsync());
         if (expected is null) Assert.Null(error);
         else Assert.Contains(expected, Assert.IsType<InvalidOperationException>(error).Message);
@@ -330,8 +330,8 @@ public class SetupTests
     {
         var old = await NewKey.ForIssuerAsync("Old", Member.DocType, clock: new FixedClock(DateTimeOffset.UtcNow.AddYears(-2)));
         var settings = Good();
-        settings["ZeroProofly:Site:Issuers:Old"] = TextOf(old, "https://old.example");
-        await using var app = await StartAsync(settings, site: s => s.Trust("Old", Member));
+        settings["ZeroProofly:Verifier:Issuers:Old"] = TextOf(old, "https://old.example");
+        await using var app = await StartAsync(settings, verifier: s => s.Trust("Old", Member));
         Assert.Contains("https://old.example", Assert.Single(app.Logs.From(LogLevel.Warning), l => l.Contains("has ended")));
     }
 
@@ -341,7 +341,7 @@ public class SetupTests
     {
         var old = await NewKey.ForIssuerAsync("Bank", MdocClaim.AgeOver18.DocType, clock: new FixedClock(DateTimeOffset.UtcNow.AddYears(-2)));
         var settings = Good();
-        settings["ZeroProofly:Site:Issuers:Bank"] = new IssuerDescription("https://id.example", 2, [Convert.FromBase64String(old.Certificate), Convert.FromBase64String(Bank.Certificate)]).ToText();
+        settings["ZeroProofly:Verifier:Issuers:Bank"] = new IssuerDescription("https://id.example", 2, [Convert.FromBase64String(old.Certificate), Convert.FromBase64String(Bank.Certificate)]).ToText();
         await using var app = await StartAsync(settings);
         Assert.DoesNotContain("has ended", app.Logs.All);
     }
@@ -349,13 +349,13 @@ public class SetupTests
     [Fact]
     public async Task A_site_starts_until_the_last_second_that_its_certificate_covers_a_request()
     {
-        var key = await NewKey.ForSiteAsync("shop.example");
+        var key = await NewKey.ForVerifierAsync("shop.example");
         using var certificate = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadCertificate(Convert.FromBase64String(key.Certificate));
         var last = new DateTimeOffset(certificate.NotAfter.ToUniversalTime()) - new OpenIdVerifierOptions { Host = "a", RequestUriBase = "a", ResponseUriBase = "a", ReturnUri = "a", Proofs = new PretendProofs() }.RequestLifetime;
         foreach (var (now, starts) in new[] { (last, true), (last.AddSeconds(1), false) })
         {
             var (builder, _) = LiveApp.CreateBuilder("Production");
-            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["ZeroProofly:Site:Key"] = key.Key, ["ZeroProofly:Site:Certificate"] = key.Certificate, ["ZeroProofly:Site:Issuers:Bank"] = TextOf(Bank) });
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["ZeroProofly:Verifier:Key"] = key.Key, ["ZeroProofly:Verifier:Certificate"] = key.Certificate, ["ZeroProofly:Verifier:Issuers:Bank"] = TextOf(Bank) });
             builder.Services.AddSingleton<TimeProvider>(new FixedClock(now)).AddSingleton<ITransactionStore>(new InMemoryTransactionStore());
             builder.Services.AddZeroProoflyVerifier("https://shop.example", s => { s.Trust("Bank", MdocClaim.AgeOver18); s.Proofs = _ => new PretendProofs(); });
             await using var app = builder.Build();
@@ -372,10 +372,10 @@ public class SetupTests
     [InlineData("\r\n")]
     public async Task Old_and_new_keys_can_be_listed_together(string separator)
     {
-        var next = await NewKey.ForSiteAsync("shop.example", isReplacement: true);
+        var next = await NewKey.ForVerifierAsync("shop.example", isReplacement: true);
         var settings = Good();
-        settings["ZeroProofly:Site:Key"] = Shop.Key + separator + next.Key;
-        settings["ZeroProofly:Site:Certificate"] = Shop.Certificate + separator + next.Certificate;
+        settings["ZeroProofly:Verifier:Key"] = Shop.Key + separator + next.Key;
+        settings["ZeroProofly:Verifier:Certificate"] = Shop.Certificate + separator + next.Certificate;
         settings["ZeroProofly:Issuer:NonceKey"] += separator + Convert.ToBase64String(new byte[32]);
         await using var app = await StartAsync(settings);
         using var browser = app.Browser();
@@ -387,8 +387,8 @@ public class SetupTests
     public async Task Each_issuer_is_trusted_only_for_its_own_facts()
     {
         var settings = Good();
-        settings["ZeroProofly:Site:Issuers:Club"] = TextOf(Club, "https://club.example");
-        await using var app = await StartAsync(settings, site: s => s.Trust("Club", Member));
+        settings["ZeroProofly:Verifier:Issuers:Club"] = TextOf(Club, "https://club.example");
+        await using var app = await StartAsync(settings, verifier: s => s.Trust("Club", Member));
         var trusted = (await app.App.Services.GetRequiredService<ITrustSource>().GetAsync()).Issuers.ToDictionary(i => i.Issuer.IssuerId, i => i.AllowedClaims.Single());
         Assert.Equal(new() { ["https://id.example"] = MdocClaim.AgeOver18, ["https://club.example"] = Member }, trusted);
     }
@@ -399,12 +399,12 @@ public class SetupTests
         foreach (var (text, expected) in new[] { (TextOf(Club), "have the same address"), (SharedKeyText(), "share a key") })
         {
             var settings = Good();
-            settings["ZeroProofly:Site:Issuers:Club"] = text;
-            Assert.Contains(expected, (await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(settings, site: s => s.Trust("Club", Member)))).Message);
+            settings["ZeroProofly:Verifier:Issuers:Club"] = text;
+            Assert.Contains(expected, (await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(settings, verifier: s => s.Trust("Club", Member)))).Message);
         }
 
         // The same for one in this app, which is known only once it runs.
-        await using var app = await StartAsync(new() { ["ZeroProofly:Site:Issuers:Club"] = TextOf(Club) }, "Development", isDevelopment: true, site: s => s.Trust("Club", Member));
+        await using var app = await StartAsync(new() { ["ZeroProofly:Verifier:Issuers:Club"] = TextOf(Club) }, "Development", isDevelopment: true, verifier: s => s.Trust("Club", Member));
         Assert.Contains("have the same address", (await Assert.ThrowsAsync<TrustUnavailableException>(async () => await app.App.Services.GetRequiredService<ITrustSource>().GetAsync())).Message);
     }
 
@@ -421,10 +421,10 @@ public class SetupTests
     public async Task A_site_does_not_start_if_an_issuer_cannot_prove_the_facts_it_is_trusted_for()
     {
         var settings = Good();
-        settings["ZeroProofly:Site:Issuers:Club"] = TextOf(Other, "https://club.example");
-        Assert.Contains("club.example is for another document type", (await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(settings, site: s => s.Trust("Club", Member)))).Message);
-        settings["ZeroProofly:Site:Issuers:Club"] = TextOf(Club, "https://club.example");
-        Assert.Contains("facts of two document types", (await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(settings, site: s => s.Trust("Club", Member, MdocClaim.AgeOver18)))).Message);
+        settings["ZeroProofly:Verifier:Issuers:Club"] = TextOf(Other, "https://club.example");
+        Assert.Contains("club.example is for another document type", (await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(settings, verifier: s => s.Trust("Club", Member)))).Message);
+        settings["ZeroProofly:Verifier:Issuers:Club"] = TextOf(Club, "https://club.example");
+        Assert.Contains("facts of two document types", (await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(settings, verifier: s => s.Trust("Club", Member, MdocClaim.AgeOver18)))).Message);
     }
 
     /// <summary>There is no safe default, in development either.</summary>
@@ -435,7 +435,7 @@ public class SetupTests
     {
         foreach (var proofs in new Func<IServiceProvider, IZeroKnowledgeProofs>?[] { null, _ => null! })
             Assert.Contains("Nothing can check proofs", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                StartAsync(environment == "Production" ? Good() : null, environment, environment == "Development", site: s => s.Proofs = proofs))).Message);
+                StartAsync(environment == "Production" ? Good() : null, environment, environment == "Development", verifier: s => s.Proofs = proofs))).Message);
     }
 
     /// <summary>A second setup would replace part of the first, and could leave its development defaults running.</summary>
@@ -491,7 +491,7 @@ public class SetupTests
     [Fact]
     public async Task A_key_service_that_is_missing_is_not_replaced_by_the_settings()
     {
-        Assert.Contains("returned null in the setup for ZeroProofly:Site", (await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(Good(), site: s => s.Keys = _ => null!))).Message);
+        Assert.Contains("returned null in the setup for ZeroProofly:Verifier", (await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(Good(), verifier: s => s.Keys = _ => null!))).Message);
         Assert.Contains("returned null in the setup for ZeroProofly:Issuer", (await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(Good(), issuer: s => s.Keys = _ => null!))).Message);
     }
 
@@ -499,9 +499,9 @@ public class SetupTests
     public async Task A_key_service_can_replace_the_key_settings()
     {
         var settings = Good();
-        foreach (var name in new[] { "Issuer:Key", "Issuer:Certificate", "Site:Key", "Site:Certificate" }) settings.Remove($"ZeroProofly:{name}");
+        foreach (var name in new[] { "Issuer:Key", "Issuer:Certificate", "Verifier:Key", "Verifier:Certificate" }) settings.Remove($"ZeroProofly:{name}");
         static StaticKeyRing Ring(NewKey key) => new(new CertifiedKey(new SoftwareSigningKey(Convert.FromBase64String(key.Key)), Convert.FromBase64String(key.Certificate)));
-        await using var app = await StartAsync(settings, issuer: s => s.Keys = _ => Ring(Bank), site: s => s.Keys = _ => Ring(Shop));
+        await using var app = await StartAsync(settings, issuer: s => s.Keys = _ => Ring(Bank), verifier: s => s.Keys = _ => Ring(Shop));
         using var browser = app.Browser();
         Assert.Equal("Welcome", (await VisitAsync(app, browser)).Page);
     }

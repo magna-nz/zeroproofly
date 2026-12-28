@@ -139,7 +139,7 @@ internal static class AuthorityCredentials
 
     /// <summary>A <c>Document</c> that shows the credential, with the device's signature over <c>DeviceAuthentication</c> for this transcript.</summary>
     /// <param name="docType">What the wallet states. By default the credential's own.</param>
-    /// <param name="mac">Write a <c>deviceMac</c> instead of a signature, as a wallet with a key shared with the site would.</param>
+    /// <param name="mac">Write a <c>deviceMac</c> instead of a signature, as a wallet with a key shared with the verifier would.</param>
     /// <param name="deviceNamespaces">The device's own elements, as <c>24(map)</c>. By default <c>24({})</c>.</param>
     public static async Task<byte[]> CreateDocumentAsync(byte[] issuerSigned, ISigningKey device, byte[] transcript, string? docType = null, bool mac = false,
         byte[]? deviceNamespaces = null, CancellationToken ct = default)

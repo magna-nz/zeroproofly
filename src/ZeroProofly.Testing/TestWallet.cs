@@ -11,7 +11,7 @@ using ZeroProofly.Core.Trust;
 namespace ZeroProofly.Testing;
 
 /// <summary>
-/// A pretend wallet for testing issuers and sites. It follows every wallet rule, except that the caller decides when it refills, and that its proofs are
+/// A pretend wallet for testing issuers and verifiers. It follows every wallet rule, except that the caller decides when it refills, and that its proofs are
 /// <see cref="PretendProofs"/>. Keeps keys in memory. Not for real use.
 /// It throws <see cref="WalletRefusedException"/> when a server breaks a rule. May be used by several threads.
 /// </summary>
@@ -52,7 +52,7 @@ public sealed class TestWallet
     public async Task<int> CollectAsync(string offerLink, string? transactionCode, int count = 10, CancellationToken ct = default)
     {
         RequireCount(count);
-        var text = SiteRequest.ReadLink(offerLink, "openid-credential-offer")["credential_offer"] ?? throw Json.Refuse("The link has no credential_offer.");
+        var text = VerifierRequest.ReadLink(offerLink, "openid-credential-offer")["credential_offer"] ?? throw Json.Refuse("The link has no credential_offer.");
         JsonElement offer;
         try
         {
@@ -104,7 +104,7 @@ public sealed class TestWallet
             var (credentials, refill) = await session.CollectAsync(grant, count, ct).ConfigureAwait(false);
             lock (_lock)
             {
-                // Sites refuse these: they have expired, or the issuer's key, lifetime or allowed facts changed. They would be used before the new ones.
+                // Verifiers refuse these: they have expired, or the issuer's key, lifetime or allowed facts changed. They would be used before the new ones.
                 // Worked out first, so that an error in between cannot leave the list half changed.
                 var now = _clock.GetUtcNow();
                 var refused = _credentials.Where(c => c.IssuerId == issuerId && (now >= c.Validity.ValidUntil
@@ -138,7 +138,7 @@ public sealed class TestWallet
         ArgumentNullException.ThrowIfNull(consent);
         ArgumentNullException.ThrowIfNull(requestLink);
         if (requestLink.StartsWith(EuAgeRequest.Scheme + ":", StringComparison.Ordinal)) return await PresentEuAgeAsync(requestLink, consent, ct).ConfigureAwait(false);
-        var request = await SiteRequest.FetchAsync(_http, requestLink, _clock, ct).ConfigureAwait(false);
+        var request = await VerifierRequest.FetchAsync(_http, requestLink, _clock, ct).ConfigureAwait(false);
         var reply = request.Reply!;
         if (Agree(request.Groups, request.Host, request.ExpiresAt, consent, CanProve) is not { } agreed)
             return await PostAsync(reply, new() { ["error"] = "access_denied", ["state"] = reply.State }, ct).ConfigureAwait(false);
@@ -189,7 +189,7 @@ public sealed class TestWallet
         }
         else
         {
-            var request = SiteRequest.ReadFromBrowser(data.RequiredText("request", "The request"), origin, _clock);
+            var request = VerifierRequest.ReadFromBrowser(data.RequiredText("request", "The request"), origin, _clock);
             if (Agree(request.Groups, page.Host, request.ExpiresAt, consent, CanProve) is not { } agreed) return null;
             var token = await ProveAsync(agreed, request, ct).ConfigureAwait(false);
             if (request.EncryptionKey is { } key) answer["response"] = Encrypt(key, new() { ["vp_token"] = token });
@@ -207,7 +207,7 @@ public sealed class TestWallet
     private async Task<string?> PresentEuAgeAsync(string requestLink, Func<ConsentRequest, bool> consent, CancellationToken ct)
     {
         var request = EuAgeRequest.Read(requestLink);
-        var reply = new SiteReply(request.ResponseUri, request.State ?? "");
+        var reply = new VerifierReply(request.ResponseUri, request.State ?? "");
         Dictionary<string, string> Form(string name, string value) => request.State is null ? new() { [name] = value } : new() { [name] = value, ["state"] = request.State };
         if (Agree([[request.Fact]], request.Host, DateTimeOffset.MaxValue, consent, c => c.FromAuthority) is not { } agreed)
             return await PostAsync(reply, Form("error", "access_denied"), ct).ConfigureAwait(false);
@@ -234,7 +234,7 @@ public sealed class TestWallet
 
         if (!consent(new ConsentRequest(host, [.. chosen.Select(c => new ConsentFact(c.Claim, c.IssuerId))]))) return null;
 
-        // Forgotten before anything is sent. If sending fails they stay forgotten, because the site may have seen them.
+        // Forgotten before anything is sent. If sending fails they stay forgotten, because the verifier may have seen them.
         lock (_lock)
         {
             if (!chosen.All(_credentials.Contains)) throw Json.Refuse("Another request used these credentials first. Try again.");
@@ -249,7 +249,7 @@ public sealed class TestWallet
     }
 
     /// <summary>The <c>vp_token</c>.</summary>
-    private async Task<JsonObject> ProveAsync(Agreed agreed, SiteRequest request, CancellationToken ct)
+    private async Task<JsonObject> ProveAsync(Agreed agreed, VerifierRequest request, CancellationToken ct)
     {
         var transcript = request.SessionTranscript();
         var token = new JsonObject();
@@ -263,7 +263,7 @@ public sealed class TestWallet
 
     private static string Encrypt(JsonElement key, JsonObject content) => AnswerEncryption.Encrypt(key, Encoding.UTF8.GetBytes(content.ToJsonString()));
 
-    private async Task<string?> PostAsync(SiteReply to, Dictionary<string, string> form, CancellationToken ct)
+    private async Task<string?> PostAsync(VerifierReply to, Dictionary<string, string> form, CancellationToken ct)
     {
         var reply = await _http.PostAsync(to.Uri, new FormUrlEncodedContent(form), NoHeaders, ct).ConfigureAwait(false);
         var next = StrictJson.Text(reply, "redirect_uri");

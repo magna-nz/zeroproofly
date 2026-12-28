@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How it works · ZeroProofly</title>
-<meta name="description" content="What the issuer, the wallet and the site do in each step, and what each of them learns.">
+<meta name="description" content="What the issuer, the wallet and the verifier do in each step, and what each of them learns.">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site.css">
 <script>document.documentElement.classList.add('js')</script>
@@ -53,11 +53,11 @@
 <h1>How it works <a class="anchor" href="#steps" aria-label="Link to this section">#</a></h1>
 <p class="lede">The bank signs a fact. The wallet proves that it has that signature, without showing it.</p>
 <figure><picture><source media="(prefers-reduced-motion: reduce)" srcset="how-it-works.png"><img src="how-it-works.gif" alt="Animation in five steps. A bank checks its own records and gives Alice&#39;s wallet a signed credential that says over 18. A wine shop asks if she is over 18. She agrees, and her wallet makes a new proof. The shop learns only that the answer is yes and that her bank signed it. Another site gets a different proof, and nothing in the two proofs shows that both came from Alice." width="960" height="540"></picture></figure>
-<p>An ordinary signed document has a problem. If Alice shows the same one to two sites, both see the same signature. They can compare notes and learn that it was the same person.</p>
+<p>An ordinary signed document has a problem. If Alice shows the same one to two verifiers, both see the same signature. They can compare notes and learn that it was the same person.</p>
 <p>So her wallet never shows the credential. It sends a <strong>proof</strong> that it holds one. The wallet makes a new proof each time, and two proofs from one credential look unrelated.</p>
 <p>ZeroProofly is the code for the bank's server and the shop's server. The wallet is an app on Alice's phone, made by someone else, for example with <a href="https://github.com/openwallet-foundation/multipaz">Multipaz</a>. <a href="standards.html#wallets">See which wallets have been tried.</a></p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">What the site ends up with</span><span class="cb-lang">text</span></div><pre><code class="language-text">Fact       age_over_18 is true
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">What the verifier ends up with</span><span class="cb-lang">text</span></div><pre><code class="language-text">Fact       age_over_18 is true
 Issuer     https://id.example
 Time       the moment of the proof</code></pre></div><p class="rail-note">Nothing else about the person reaches your code. The time is checked and then dropped.</p></div>
 </div>
@@ -83,7 +83,7 @@ Time       the moment of the proof</code></pre></div><p class="rail-note">Nothin
   "deviceKey": "the wallet's public key",
   "validFrom": "2026-12-21T00:00:00Z",
   "validUntil": "2027-01-11T00:00:00Z"
-}</code></pre></div><p class="rail-note">The real one is binary, and the bank signs it. The site never sees the key, the dates or the signature.</p></div>
+}</code></pre></div><p class="rail-note">The real one is binary, and the bank signs it. The verifier never sees the key, the dates or the signature.</p></div>
 </div>
 </section>
 <section class="section" id="proving">
@@ -93,11 +93,11 @@ Time       the moment of the proof</code></pre></div><p class="rail-note">Nothin
 <h2>Proving the fact <a class="anchor" href="#proving" aria-label="Link to this section">#</a></h2>
 <ol>
 <li>Alice presses a button on the shop's page. It opens her wallet with a link to the shop's request.</li>
-<li>The wallet fetches the request. It is signed, and says which site is asking and for what.</li>
+<li>The wallet fetches the request. It is signed, and says which verifier is asking and for what.</li>
 <li>The wallet asks Alice. If she says no, the shop is told only that.</li>
 <li>If she agrees, the wallet makes a proof for this one request. It encrypts the answer so that only the shop can read it.</li>
 </ol>
-<p>A shop can also ask <a href="site.html#browser">through the browser</a>. The browser then finds the wallet, and tells it which site is asking.</p>
+<p>A shop can also ask <a href="site.html#browser">through the browser</a>. The browser then finds the wallet, and tells it which verifier is asking.</p>
 <p>The proof shows all of this at once:</p>
 <ul>
 <li>the wallet holds a credential that says "over 18"</li>
@@ -142,8 +142,8 @@ Time       the moment of the proof</code></pre></div><p class="rail-note">Nothin
 <div class="eyebrow">Privacy</div>
 <h2>Who learns what <a class="anchor" href="#who-learns" aria-label="Link to this section">#</a></h2>
 <div class="table-wrap"><table><thead><tr><th></th><th>Learns</th><th>Does not learn</th></tr></thead><tbody>
-<tr><td><strong>Issuer</strong></td><td>That the person collected a credential, and when</td><td>Which sites they use it on</td></tr>
-<tr><td><strong>Site</strong></td><td>The fact, which issuer signed it, and that it was valid now</td><td>The credential, its dates or its key. Whether two proofs came from one person</td></tr>
+<tr><td><strong>Issuer</strong></td><td>That the person collected a credential, and when</td><td>Which verifiers they use it on</td></tr>
+<tr><td><strong>Verifier</strong></td><td>The fact, which issuer signed it, and that it was valid now</td><td>The credential, its dates or its key. Whether two proofs came from one person</td></tr>
 <tr><td><strong>Wallet</strong></td><td>Everything its owner does with it, so choose it with care</td><td></td></tr>
 </tbody></table></div>
 <p>The <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">interop test</a> looks for anything that repeats in answers from a real wallet library, and finds nothing that would show who it was. It does not test the mathematics. For that we rely on Longfellow.</p>

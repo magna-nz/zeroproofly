@@ -22,7 +22,7 @@ public static class WineShop
         var builder = WebApplication.CreateBuilder(args);
         var isDevelopment = builder.Environment.IsDevelopment();
 
-        // Always set ZeroProofly:Site:Issuers:ExampleBank. In production, also set ZeroProofly:Site:Key and Certificate. See "Keys and storage" in the docs.
+        // Always set ZeroProofly:Verifier:Issuers:ExampleBank. In production, also set ZeroProofly:Verifier:Key and Certificate. See "Keys and storage" in the docs.
         builder.Services.AddZeroProoflyVerifier(builder.Configuration["Address"]!, verifier =>
         {
             verifier.Trust("ExampleBank", MdocClaim.AgeOver18, AgeOver65);

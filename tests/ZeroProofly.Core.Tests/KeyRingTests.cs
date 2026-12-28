@@ -164,7 +164,7 @@ public class KeyRingTests
     [Fact]
     public async Task Works_for_a_sites_certificate_too()
     {
-        var certificate = await Certificates.CreateSiteAsync(Site, "shop.example", NotBefore, NotAfter);
+        var certificate = await Certificates.CreateVerifierAsync(Site, "shop.example", NotBefore, NotAfter);
         _secrets.Give(SiteSeed);
         _certificates = [certificate];
         AssertSignsFor(certificate, (await Ring().GetAsync()).Current(Now));

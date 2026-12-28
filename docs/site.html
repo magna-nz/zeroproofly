@@ -49,25 +49,25 @@
 <section class="section" id="set-up">
 <div class="row">
 <div class="prose">
-<div class="eyebrow">Site guide</div>
+<div class="eyebrow">Verifier guide</div>
 <h1>Asking for a proof <a class="anchor" href="#set-up" aria-label="Link to this section">#</a></h1>
 <p class="lede">Name the issuers you trust, say what checks the proofs, and put a button on your page.</p>
-<p><code>Trust</code> names an issuer and the facts that you accept from it. The name is your own. The issuer's details come from the setting <code>ZeroProofly:Site:Issuers:ExampleBank</code>. Its value is the <a href="issuer.html#for-sites">text that the issuer publishes</a>. Get it over HTTPS from the issuer's own domain, because this is what your trust rests on.</p>
+<p><code>Trust</code> names an issuer and the facts that you accept from it. The name is your own. The issuer's details come from the setting <code>ZeroProofly:Verifier:Issuers:ExampleBank</code>. Its value is the <a href="issuer.html#for-verifiers">text that the issuer publishes</a>. Get it over HTTPS from the issuer's own domain, because this is what your trust rests on.</p>
 <p><code>Proofs</code> is what checks the proofs themselves. In development it can be <code>PretendProofs</code>, which works only with the <a href="testing.html">pretend wallet</a>. For real ones, call <code>UseLongfellow</code>, from the package <code>ZeroProofly.Longfellow</code>. It runs on Linux x64 only, and the mathematics is checked by other people's code, which we have not reviewed. <a href="checking.html">Checking the proofs</a> says what the server needs.</p>
 <p><code>MapZeroProoflyVerifier</code> adds the addresses that wallets call, under <code>/zeroproofly</code>. Give them a <a href="going-live.html#limits">rate limit</a>: here one called "visitors", which you set up with <code>AddRateLimiter</code>. In production you also need <a href="going-live.html#keys">keys and storage</a>.</p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">A site</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">builder.Services.AddZeroProoflyVerifier("https://shop.example", site =&gt;
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">A verifier</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">builder.Services.AddZeroProoflyVerifier("https://shop.example", verifier =&gt;
 {
-    site.Trust("ExampleBank", MdocClaim.AgeOver18);
-    site.Trust("ExampleClub", Member);
+    verifier.Trust("ExampleBank", MdocClaim.AgeOver18);
+    verifier.Trust("ExampleClub", Member);
     if (builder.Environment.IsDevelopment())
     {
-        site.Proofs = _ =&gt; new PretendProofs(); // Works only with the test wallet.
-        site.UseDevelopmentDefaults();
+        verifier.Proofs = _ =&gt; new PretendProofs(); // Works only with the test wallet.
+        verifier.UseDevelopmentDefaults();
     }
     else
     {
-        site.UseLongfellow(); // Real proofs. On Linux x64 only.
+        verifier.UseLongfellow(); // Real proofs. On Linux x64 only.
     }
 });
 
@@ -85,7 +85,7 @@ app.MapZeroProoflyVerifier().RequireRateLimiting("visitors");</code></pre></div>
 <p>Your page needs one form. It must be a POST.</p>
 <p>Your code gets a <code>result</code>. If <code>result.IsValid</code> is true, the fact is proved. <strong>Remember that in your own session</strong>, because each result can be read only once.</p>
 <p>The path that you choose, plus <code>/finish</code>, is used too: here <code>/age-check</code> and <code>/age-check/finish</code>.</p>
-<p>If your page sends a Content-Security-Policy with <code>form-action</code>, it must allow <code>'self' openid4vp:</code>, and also <code>av:</code> if the site trusts the EU's age issuers. Otherwise the browser does not open the wallet.</p>
+<p>If your page sends a Content-Security-Policy with <code>form-action</code>, it must allow <code>'self' openid4vp:</code>, and also <code>av:</code> if the verifier trusts the EU's age issuers. Otherwise the browser does not open the wallet.</p>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Your page</span><span class="cb-lang">html</span></div><pre><code class="language-html">&lt;form method="post" action="/age-check"&gt;
   &lt;button&gt;Prove I'm over 18&lt;/button&gt;
@@ -154,24 +154,25 @@ app.MapPost("/scan/finish", async (HttpContext http, BrowserProofs proofs, Cance
 <div class="prose">
 <div class="eyebrow">ZeroProofly.EuAge</div>
 <h2>Trusting the EU's age issuers <a class="anchor" href="#eu" aria-label="Link to this section">#</a></h2>
-<p>The package <code>ZeroProofly.EuAge</code> trusts the issuers on the EU's age verification list, for <code>age_over_NN</code> only. This is how a site accepts the EU's age verification app. Call <code>TrustEuAgeList</code> once, beside <code>Trust</code>. Your own issuers keep working if the EU's list cannot be read.</p>
+<p>The package <code>ZeroProofly.EuAge</code> trusts the issuers on the EU's age verification list, for <code>age_over_NN</code> only. This is how a verifier accepts the EU's age verification app. Call <code>TrustEuAgeList</code> once, beside <code>Trust</code>. Your own issuers keep working if the EU's list cannot be read.</p>
 <ul>
-<li>It reads the EU's signed list in the background, never while a visitor waits, and checks it against the Commission's signers, which ship with the package.</li>
+<li>It reads the EU's signed list in the background, never while a visitor waits, and checks it against the Commission's signers, which ship with the package. If fetches keep failing, the list held is used for at most 7 days after it was last fetched. <code>maxAge:</code> sets this, from 1 hour to 30 days.</li>
+<li>Providers that share a key or a first certificate are left out whole, judged over the whole list before <code>only:</code>. An expired revocation list can still say a certificate is revoked, but never that it is not.</li>
 <li><code>EuAgeList.Test</code> is the EU's test list. Never use it for real visitors: its issuers give credentials to anyone.</li>
 <li><code>only:</code> takes some countries, and <code>ages:</code> the ages you accept. Without <code>ages:</code>, it is 18 only.</li>
 <li>It follows the EU's defaults. A certificate whose revocation status is unknown is accepted, with a warning. An issuer that uses many new signing certificates, which could mark people, is only reported. <code>refuseUnknownRevocation</code> and <code>blockAboveLimit</code> make both stricter.</li>
 </ul>
-<p>For these issuers only, as the EU's rules ask, the site also accepts a credential sent without a proof when a phone cannot make one, and can ask with the EU's <code>av://</code> link. So the site meets the EU's age verification rules for sites, except the issuer list, which is for issuers. <strong>Without a proof, the site sees the credential</strong>: the fact, the issuer's certificate, rounded dates and a one-use device key. The <code>av://</code> link is not signed, and its answer is not encrypted. The EU accepts this. Your code still gets only the fact and the issuer.</p>
+<p>For these issuers only, as the EU's rules ask, the verifier also accepts a credential sent without a proof when a phone cannot make one, and can ask with the EU's <code>av://</code> link. So the verifier meets the EU's age verification rules for verifiers, except the issuer list, which is for issuers. <strong>Without a proof, the verifier sees the credential</strong>: the fact, the issuer's certificate, rounded dates and a one-use device key. The <code>av://</code> link is not signed, and its answer is not encrypted. The EU accepts this. Your code still gets only the fact and the issuer.</p>
 <p>A Content-Security-Policy with <code>form-action</code> must then allow <code>av:</code> too.</p>
 <div class="note"><p><strong>Not tried:</strong> the EU's real app sending a credential without a proof, or using the <code>av://</code> link, the released app on a real phone, and a production EU issuer. A debug build's proof, on an emulator, is accepted with the EU's test list.</p></div>
 <p><a href="https://github.com/magna-nz/zeroproofly/blob/main/src/ZeroProofly.EuAge/README.md">The package's README</a> says exactly what it does.</p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Trust the EU's list</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/EuIssuers.cs">builder.Services.AddZeroProoflyVerifier("https://shop.example", site =&gt;
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Trust the EU's list</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/EuIssuers.cs">builder.Services.AddZeroProoflyVerifier("https://shop.example", verifier =&gt;
 {
-    site.Trust("ExampleBank", MdocClaim.AgeOver18);
-    site.UseLongfellow();
-    site.TrustEuAgeList(EuAgeList.Live); // Or EuAgeList.Test, never for real visitors.
-});</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Some countries and ages</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/EuIssuers.cs">site.TrustEuAgeList(EuAgeList.Live, only: ["DK"], ages: [18, 21]);</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Stricter than the EU</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/EuIssuers.cs">site.TrustEuAgeList(EuAgeList.Live, refuseUnknownRevocation: true, blockAboveLimit: true);</code></pre></div></div>
+    verifier.Trust("ExampleBank", MdocClaim.AgeOver18);
+    verifier.UseLongfellow();
+    verifier.TrustEuAgeList(EuAgeList.Live); // Or EuAgeList.Test, never for real visitors.
+});</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Some countries and ages</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/EuIssuers.cs">verifier.TrustEuAgeList(EuAgeList.Live, only: ["DK"], ages: [18, 21]);</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Stricter than the EU</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/EuIssuers.cs">verifier.TrustEuAgeList(EuAgeList.Live, refuseUnknownRevocation: true, blockAboveLimit: true);</code></pre></div></div>
 </div>
 </section>
 <section class="section" id="several">

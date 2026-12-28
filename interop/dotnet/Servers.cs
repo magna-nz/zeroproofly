@@ -83,7 +83,7 @@ internal sealed class Servers(LinuxProofs proofs, X509Certificate2 tls, bool por
     public async Task<OpenIdVerifier> StartSiteAsync(string host, TrustSnapshot trust, bool encrypt = true, Clock? clock = null, string? onlySystem = null, Action<JsonObject, byte[]>? change = null)
     {
         var key = new SoftwareSigningKey(RandomNumberGenerator.GetBytes(32));
-        var certified = new CertifiedKey(key, await Certificates.CreateSiteAsync(key, host, Monday.AddDays(-7), Monday.AddYears(1))); // From last week, because a clock can be behind.
+        var certified = new CertifiedKey(key, await Certificates.CreateVerifierAsync(key, host, Monday.AddDays(-7), Monday.AddYears(1))); // From last week, because a clock can be behind.
         var (origin, port) = Address(host);
         var options = new OpenIdVerifierOptions
         {

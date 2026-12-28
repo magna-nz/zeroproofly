@@ -27,7 +27,7 @@ internal sealed class PlainDocument
         var deviceAuth = deviceSigned.TakeMap("deviceAuth");
         if (deviceAuth.Has("deviceMac"))
         {
-            // Needs a key that the site shares with the device, which neither of the EU's ways of asking gives. A signature found next to it is reported as unknown.
+            // Needs a key that the verifier shares with the device, which neither of the EU's ways of asking gives. A signature found next to it is reported as unknown.
             UsesMac = true;
             deviceAuth.TakeEncoded("deviceMac");
         }
@@ -54,7 +54,7 @@ internal sealed class PlainDocument
     /// Checks the device signature with the credential's device key, over <c>24(["DeviceAuthentication", transcript, docType, 24({})])</c> with this session's
     /// transcript, over the received bytes. False for a MAC, an attached payload, or anything but ES256.
     /// </summary>
-    /// <param name="sessionTranscript">The site's own, never one from the answer.</param>
+    /// <param name="sessionTranscript">The verifier's own, never one from the answer.</param>
     public bool VerifyDevice(byte[] sessionTranscript)
     {
         if (_deviceSignature is not { Payload: null } signature || !HasNoDeviceElements) return false;

@@ -10,21 +10,21 @@ internal static class EuIssuers
 {
     public static void Build(WebApplicationBuilder builder)
     {
-        builder.Services.AddZeroProoflyVerifier("https://shop.example", site =>
+        builder.Services.AddZeroProoflyVerifier("https://shop.example", verifier =>
         {
-            site.Trust("ExampleBank", MdocClaim.AgeOver18);
-            site.UseLongfellow();
-            site.TrustEuAgeList(EuAgeList.Live); // Or EuAgeList.Test, never for real visitors.
+            verifier.Trust("ExampleBank", MdocClaim.AgeOver18);
+            verifier.UseLongfellow();
+            verifier.TrustEuAgeList(EuAgeList.Live); // Or EuAgeList.Test, never for real visitors.
         });
     }
 
-    public static void Limit(SiteSetup site)
+    public static void Limit(VerifierSetup verifier)
     {
-        site.TrustEuAgeList(EuAgeList.Live, only: ["DK"], ages: [18, 21]);
+        verifier.TrustEuAgeList(EuAgeList.Live, only: ["DK"], ages: [18, 21]);
     }
 
-    public static void Stricter(SiteSetup site)
+    public static void Stricter(VerifierSetup verifier)
     {
-        site.TrustEuAgeList(EuAgeList.Live, refuseUnknownRevocation: true, blockAboveLimit: true);
+        verifier.TrustEuAgeList(EuAgeList.Live, refuseUnknownRevocation: true, blockAboveLimit: true);
     }
 }

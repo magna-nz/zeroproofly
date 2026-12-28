@@ -71,7 +71,7 @@ public class CurrentCertificateTests
     {
         Assert.Throws<FormatException>(() => Describe(Present, [1, 2, 3]).CurrentCertificate(Now));
         Assert.Throws<FormatException>(() => Describe(Present, Flip(Future, 200)).CurrentCertificate(Now));
-        var site = await Certificates.CreateSiteAsync(Site, "shop.example", Monday.AddDays(-7), NotAfter);
+        var site = await Certificates.CreateVerifierAsync(Site, "shop.example", Monday.AddDays(-7), NotAfter);
         Assert.Throws<FormatException>(() => Describe(Present, site).CurrentCertificate(Now));
     }
 }

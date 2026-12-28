@@ -39,7 +39,7 @@ internal static class RequestObject
             metadata["jwks"] = new JsonObject { ["keys"] = new JsonArray(encryptionKey.DeepClone()) };
             metadata["encrypted_response_enc_values_supported"] = new JsonArray("A256GCM");
         }
-        // No list for the device: the site never sees that signature, and Multipaz refuses a list nobody can check.
+        // No list for the device: the verifier never sees that signature, and Multipaz refuses a list nobody can check.
         metadata["vp_formats_supported"] = new JsonObject { [Format] = new JsonObject { ["issuerauth_alg_values"] = new JsonArray(P256.CoseAlgorithm) } };
 
         return new JsonObject

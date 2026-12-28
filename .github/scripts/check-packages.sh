@@ -71,7 +71,7 @@ using ZeroProofly.Verifier.OpenId;
 
 var fact = Fact.AgeAtLeast(18);
 var bank = Read(await NewKey.ForIssuerAsync("Example Bank", fact.Claim.DocType));
-var shop = Read(await NewKey.ForSiteAsync("shop.example"));
+var shop = Read(await NewKey.ForVerifierAsync("shop.example"));
 var secrets = new StaticSecretSource(new Dictionary<string, IReadOnlyList<byte[]>> { ["zeroproofly-nonce-keys"] = [new byte[32]] });
 var issuer = new OpenIdIssuer(new() { IssuerId = "https://id.example", Facts = [fact] }, new StaticKeyRing(bank), secrets, new Users(), new InMemoryTransactionStore());
 var trust = new StaticTrustSource(new([new(await issuer.GetDescriptionAsync(), new HashSet<MdocClaim> { fact.Claim })], []));
@@ -146,7 +146,7 @@ start() {
 start Issuer
 [ "$(curl -sS --fail --max-time 30 "$address/health")" = Healthy ] || { echo "::error::Issuer is not healthy"; exit 1; }
 description=$(curl -sS --fail --max-time 30 "$address/for-verifiers")
-start Website --ZeroProofly:Site:Issuers:ExampleBank "$description"
+start Website --ZeroProofly:Verifier:Issuers:ExampleBank "$description"
 [ "$(curl -sS --fail --max-time 30 "$address/health")" = Healthy ] || { echo "::error::Website is not healthy"; exit 1; }
 wallet=$(curl -sS --fail --max-time 30 -X POST -o /dev/null -w '%{redirect_url}' "$address/age-check")
 [[ $wallet == *request_uri=* ]] || { echo "::error::Website sent the visitor to \"$wallet\", not to a wallet"; exit 1; }

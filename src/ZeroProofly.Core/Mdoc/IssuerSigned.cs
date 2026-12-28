@@ -79,7 +79,7 @@ public sealed class IssuerSigned
     }
 
     /// <summary>The two parts exactly as received, always in the same order, and nothing else. No signature covers the order, so an issuer could use it to mark a user.</summary>
-    internal byte[] EncodeForSite() => Encode(_receivedNamespaces.Span, _receivedIssuerAuth.Span);
+    internal byte[] EncodeForVerifier() => Encode(_receivedNamespaces.Span, _receivedIssuerAuth.Span);
 
     private static byte[] Encode(ReadOnlySpan<byte> namespaces, ReadOnlySpan<byte> issuerAuth)
     {

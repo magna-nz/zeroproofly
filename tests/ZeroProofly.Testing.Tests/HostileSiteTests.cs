@@ -98,7 +98,7 @@ public class HostileSiteTests
     [Fact]
     public async Task The_signature_and_certificate_are_checked()
     {
-        async Task<string> Certificate(string host, DateTimeOffset from, DateTimeOffset to) => Convert.ToBase64String(await Certificates.CreateSiteAsync(TestKeys.Site, host, from, to));
+        async Task<string> Certificate(string host, DateTimeOffset from, DateTimeOffset to) => Convert.ToBase64String(await Certificates.CreateVerifierAsync(TestKeys.Site, host, from, to));
         var good = await Certificate("shop.example", TestKeys.NotBefore, TestKeys.NotAfter);
         foreach (var (x5c, key, type, message) in new (JsonNode?, SoftwareSigningKey?, string, string)[]
         {

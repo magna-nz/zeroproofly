@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace ZeroProofly.AspNetCore;
 
 /// <summary>Reads keys from .NET configuration, and stops the app from starting if they are missing or wrong. Compiled into both hosting packages.</summary>
-/// <param name="section">Such as <c>ZeroProofly:Site</c>.</param>
+/// <param name="section">Such as <c>ZeroProofly:Verifier</c>.</param>
 internal sealed class Settings(IServiceProvider services, string section, bool isDevelopment)
 {
     private const int MinNonceKeySize = 32;
@@ -39,7 +39,7 @@ internal sealed class Settings(IServiceProvider services, string section, bool i
 
     /// <param name="own">From the setup. Not checked here, because it may be a key service that is briefly unreachable. The health check does that.</param>
     /// <param name="host">What the certificate must be for. Null for an issuer.</param>
-    /// <param name="docType">What an issuer's certificate must be for. Null for a site.</param>
+    /// <param name="docType">What an issuer's certificate must be for. Null for a verifier.</param>
     /// <param name="neededUntil">Given now, when the last thing signed now ends.</param>
     public IKeyRing Keys(Func<IServiceProvider, IKeyRing>? own, string? host, string? docType, Func<TimeProvider, Task<NewKey>> create, Func<DateTimeOffset, DateTimeOffset> neededUntil)
     {
@@ -61,7 +61,7 @@ internal sealed class Settings(IServiceProvider services, string section, bool i
             var current = Core.Crypto.Certificates.Read(ring.GetAsync().AsTask().GetAwaiter().GetResult().Current(now).CertificateDer);
             foreach (var certificate in Certificates().Select(Core.Crypto.Certificates.Read))
             {
-                if (host is null && certificate.Host is not null) throw new InvalidOperationException("A site's certificate cannot be used by an issuer.");
+                if (host is null && certificate.Host is not null) throw new InvalidOperationException("A verifier's certificate cannot be used by an issuer.");
                 if (certificate.Host != host) throw new InvalidOperationException($"A certificate is for {certificate.Host ?? "an issuer"}, not {host}.");
                 if (certificate.DocType != docType) throw new InvalidOperationException($"A certificate is for {certificate.DocType ?? "no document type"}, not {docType}. A new document type needs a new key.");
             }

@@ -8,7 +8,7 @@ using ZeroProofly.Verifier.OpenId;
 namespace ZeroProofly.Testing;
 
 /// <summary>
-/// Stands in for a real proof system, to test a site with <see cref="TestWallet"/>. It checks what a real one would, so a wrong answer still fails. But each
+/// Stands in for a real proof system, to test a verifier with <see cref="TestWallet"/>. It checks what a real one would, so a wrong answer still fails. But each
 /// proof holds the whole credential, so it hides nothing. No real wallet can use it.
 /// </summary>
 public sealed class PretendProofs : IZeroKnowledgeProofs
@@ -28,7 +28,7 @@ public sealed class PretendProofs : IZeroKnowledgeProofs
 
     /// <summary>
     /// Like a real proof, this does not say which document type or namespace the credential has. The namespace can be changed by anyone, and the type is only what
-    /// the holder says it is. The site must find both out from the issuer's key.
+    /// the holder says it is. The verifier must find both out from the issuer's key.
     /// </summary>
     private static bool Holds(ZeroKnowledgeProof proof)
     {

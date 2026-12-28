@@ -38,7 +38,7 @@ public static class Bank
         return Results.Json(new { offer.Link, offer.TransactionCode });
     }
 
-    public static async Task<string> TextForSitesAsync(OpenIdIssuer issuer)
+    public static async Task<string> TextForVerifiersAsync(OpenIdIssuer issuer)
     {
         var description = await issuer.GetDescriptionAsync();
         return description.ToText();

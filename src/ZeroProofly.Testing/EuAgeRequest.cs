@@ -18,7 +18,7 @@ internal sealed record EuAgeRequest(AskedFact Fact, string Host, string ClientId
 
     public static EuAgeRequest Read(string link)
     {
-        var query = SiteRequest.ReadLink(link, Scheme);
+        var query = VerifierRequest.ReadLink(link, Scheme);
         Json.Require(query["request"] is null && query["request_uri"] is null, "The EU's profile sends the whole request in the link, with no request or request_uri.");
         Json.Require(query["response_type"] == "vp_token", "response_type must be vp_token.");
         Json.Require(query["response_mode"] == "direct_post", "response_mode must be direct_post. The EU's profile has no encryption.");

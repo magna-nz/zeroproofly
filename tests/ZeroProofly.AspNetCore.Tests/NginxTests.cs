@@ -44,7 +44,7 @@ public class NginxTests
     {
         var shared = await Shared.CreateAsync();
         shared.Trust = new StaticTrustSource(Shared.Trusting(shared.Issuer, MdocClaim.AgeOver18, Over21));
-        await using var app = await StartSiteAsync(shared);
+        await using var app = await StartVerifierAsync(shared);
         await using var nginx = await Nginx.StartAsync(app.Port, "", Raised);
         using NginxClient normal = nginx.Browser(0), raised = nginx.Browser(1);
 
@@ -71,7 +71,7 @@ public class NginxTests
     public async Task The_documented_setting_lets_through_all_that_a_site_accepts()
     {
         var shared = await Shared.CreateAsync();
-        await using var app = await StartSiteAsync(shared);
+        await using var app = await StartVerifierAsync(shared);
         await using var nginx = await Nginx.StartAsync(app.Port, Raised);
         using var http = nginx.Browser(0);
         var (path, _, _) = await AnswerAsync(shared, http, "two");
@@ -83,7 +83,7 @@ public class NginxTests
     }
 
     /// <summary>Plain HTTP on this computer, because nginx has the certificate.</summary>
-    private static async Task<LiveApp> StartSiteAsync(Shared shared)
+    private static async Task<LiveApp> StartVerifierAsync(Shared shared)
     {
         var (builder, logs) = LiveApp.CreateBuilder("Production", isBehindProxy: true);
         builder.Services.AddSingleton(shared.Store);
@@ -102,7 +102,7 @@ public class NginxTests
     private static async Task<(string Path, Func<HttpContent> Body, long Bytes)> AnswerAsync(Shared shared, NginxClient http, string facts)
     {
         var link = await LiveApp.PostAsync(http, $"/{facts}/ask");
-        var request = await SiteRequest.FetchAsync(new WalletHttp(http.Handler), link, TimeProvider.System, default);
+        var request = await VerifierRequest.FetchAsync(new WalletHttp(http.Handler), link, TimeProvider.System, default);
         var token = new JsonObject();
         foreach (var fact in request.Groups.Single())
             token[fact.Id] = new JsonArray(System.Buffers.Text.Base64Url.EncodeToString(PretendProofs.Write(BigProofs.Prove(fact.Claim, request.SessionTranscript()), fact.Claim, shared.Issuer.CertificateDer, DateTimeOffset.UtcNow)));

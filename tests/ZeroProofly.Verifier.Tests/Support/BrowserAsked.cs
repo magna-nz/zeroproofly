@@ -13,14 +13,14 @@ using ZeroProofly.Verifier.OpenId;
 namespace ZeroProofly.Verifier.Tests.Support;
 
 /// <summary>A request through the browser's API, with what a wallet needs to answer it.</summary>
-internal sealed class BrowserAsked(Site site, BrowserProofRequest request, string session)
+internal sealed class BrowserAsked(TestVerifier site, BrowserProofRequest request, string session)
 {
     public const string Iso = "org-iso-mdoc", Signed = "openid4vp-v1-signed";
     public const string Origin = "https://shop.example";
     public static readonly string[] Both = [Iso, Signed];
 
-    public static async Task<BrowserAsked> AskAsync(Site site, ProofPolicy? policy = null, string session = Site.Session) =>
-        new(site, await site.Verifier.CreateBrowserRequestAsync(session, policy ?? Site.Over18), session);
+    public static async Task<BrowserAsked> AskAsync(TestVerifier site, ProofPolicy? policy = null, string session = TestVerifier.Session) =>
+        new(site, await site.Verifier.CreateBrowserRequestAsync(session, policy ?? TestVerifier.Over18), session);
 
     public string Text => request.Json;
     public JsonElement Requests => JsonElement.Parse(request.Json).GetProperty("requests");
@@ -37,7 +37,7 @@ internal sealed class BrowserAsked(Site site, BrowserProofRequest request, strin
     public async Task<byte[]> ProveAsync(byte[] transcript, MdocClaim? claim = null, int? requestId = null)
     {
         claim ??= MdocClaim.AgeOver18;
-        var issuer = claim.DocType == Site.Member.DocType ? Site.Club : claim.DocType == Site.Resident.DocType ? Site.City : TestKeys.CertifiedIssuer;
+        var issuer = claim.DocType == TestVerifier.Member.DocType ? TestVerifier.Club : claim.DocType == TestVerifier.Resident.DocType ? TestVerifier.City : TestKeys.CertifiedIssuer;
         var device = new SoftwareSigningKey(P256.GeneratePrivateKey());
         var credential = await IssuerSigned.CreateAsync(issuer, claim, device.PublicKey, ValidityPeriod.For(TestKeys.Now, 2));
         var proof = await DeviceResponse.CreateAsync(credential, device, PretendProofs.Bind(transcript, PretendProofs.Format(site.Clock.Now), claim.DocType));

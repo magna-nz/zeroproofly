@@ -33,7 +33,7 @@
 <li><a href="going-live.html">Going live</a></li>
 </ul></div>
 <div class="nav-group"><p class="nav-label">Guides</p><ul>
-<li><a href="issuer.html" aria-current="page">Issuing</a><ul class="sub-nav"><li><a href="#set-up">Set up</a></li><li><a href="#users">Look up a user</a></li><li><a href="#offer">Offer a credential</a></li><li><a href="#for-sites">What sites need</a></li><li><a href="#refills">Refills and stopping</a></li><li><a href="#options">More options</a></li></ul></li>
+<li><a href="issuer.html" aria-current="page">Issuing</a><ul class="sub-nav"><li><a href="#set-up">Set up</a></li><li><a href="#users">Look up a user</a></li><li><a href="#offer">Offer a credential</a></li><li><a href="#for-verifiers">What verifiers need</a></li><li><a href="#refills">Refills and stopping</a></li><li><a href="#options">More options</a></li></ul></li>
 <li><a href="site.html">Asking for a proof</a></li>
 <li><a href="checking.html">Checking the proofs</a></li>
 <li><a href="facts.html">Facts of your own</a></li>
@@ -51,7 +51,7 @@
 <div class="prose">
 <div class="eyebrow">Issuer guide</div>
 <h1>Issuing <a class="anchor" href="#set-up" aria-label="Link to this section">#</a></h1>
-<p class="lede">If you already know facts about your users, you can let them prove those facts to other sites.</p>
+<p class="lede">If you already know facts about your users, you can let them prove those facts to other verifiers.</p>
 <p>Three things are yours: the <strong>facts</strong> you can state, a class that <strong>looks up a user</strong>, and a page where a signed-in user can <strong>ask for a credential</strong>. The library does the rest.</p>
 <p><code>MapZeroProoflyIssuer</code> adds the five addresses that wallets call. Give them a <a href="going-live.html#limits">rate limit</a>: here one called "wallets", which you set up with <code>AddRateLimiter</code>. The address you pass must be the public HTTPS address of the app, with no path.</p>
 <p><code>UseDevelopmentDefaults</code> gives you throwaway keys and storage in memory. In production you need <a href="going-live.html#keys">keys and storage</a> of your own.</p>
@@ -83,7 +83,7 @@ app.MapZeroProoflyIssuer().RequireRateLimiting("wallets");</code></pre></div></d
 <li><code>Fact.AgeAtLeast</code> reads <code>birth_date</code>.</li>
 </ul>
 <p>What it returns stays on your server. Only the answer to a rule goes into a credential, and only when the answer is yes. The library asks again before each batch, so changes take effect at the next one.</p>
-<p>How sure you are of a fact is up to you. Sites rely on your word, so do not state an age that the user typed in themselves.</p>
+<p>How sure you are of a fact is up to you. Verifiers rely on your word, so do not state an age that the user typed in themselves.</p>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Your user records</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Issuer/UserRecords.cs">public Task&lt;UserAttributes?&gt; GetAsync(string userId, CancellationToken ct = default)
 {
@@ -122,17 +122,17 @@ if (offer is null)
 return Results.Json(new { offer.Link, offer.TransactionCode });</code></pre></div></div>
 </div>
 </section>
-<section class="section" id="for-sites">
+<section class="section" id="for-verifiers">
 <div class="row">
 <div class="prose">
 <div class="eyebrow">Trust</div>
-<h2>What sites need from you <a class="anchor" href="#for-sites" aria-label="Link to this section">#</a></h2>
-<p>A site trusts you by your exact certificate. Give it the text from <code>ToText()</code>, which holds your address, your certificates and how long your credentials last. Nothing in it is secret.</p>
-<p>Publish it at one public address, so that everyone gets the same. A site must be sure that it came from you, so use HTTPS on your own domain.</p>
-<p>The text changes when you <a href="going-live.html#replace-keys">replace a key</a>. Tell the sites before the new key starts. If there are many, a <a href="trust.html">trust list</a> does this for you.</p>
+<h2>What verifiers need from you <a class="anchor" href="#for-verifiers" aria-label="Link to this section">#</a></h2>
+<p>A verifier trusts you by your exact certificate. Give it the text from <code>ToText()</code>, which holds your address, your certificates and how long your credentials last. Nothing in it is secret.</p>
+<p>Publish it at one public address, so that everyone gets the same. A verifier must be sure that it came from you, so use HTTPS on your own domain.</p>
+<p>The text changes when you <a href="going-live.html#replace-keys">replace a key</a>. Tell the verifiers before the new key starts. If there are many, a <a href="trust.html">trust list</a> does this for you.</p>
 <p>Also say publicly what each fact means and how you check it. The rule itself is in your metadata, at <code>/.well-known/openid-credential-issuer</code>, in the field <code>zeroproofly_rule</code>.</p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">The text for sites</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Bank.cs">var description = await issuer.GetDescriptionAsync();
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">The text for verifiers</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Bank.cs">var description = await issuer.GetDescriptionAsync();
 return description.ToText();</code></pre></div></div>
 </div>
 </section>
@@ -164,7 +164,7 @@ return description.ToText();</code></pre></div></div>
 <tr><td><code>AllowRefills</code></td><td>Yes</td><td></td></tr>
 <tr><td><code>RefillLifetime</code></td><td>90 days</td><td>1 hour to 366 days</td></tr>
 </tbody></table></div>
-<p>Each app can have one issuer and one site.</p>
+<p>Each app can have one issuer and one verifier.</p>
 </div>
 </div>
 </section>

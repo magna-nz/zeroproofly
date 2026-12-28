@@ -47,7 +47,7 @@ public sealed record KeySet(IReadOnlyList<CertifiedKey> Keys, IReadOnlyList<byte
     internal static bool IsPair(CertifiedKey key, CertificateInfo certificate) => certificate.PublicKey.AsSpan().SequenceEqual(key.Key.PublicKey);
 }
 
-/// <summary>An issuer's or site's keys. Ask again for every use, so that keys rotate without a restart.</summary>
+/// <summary>An issuer's or verifier's keys. Ask again for every use, so that keys rotate without a restart.</summary>
 public interface IKeyRing
 {
     ValueTask<KeySet> GetAsync(CancellationToken ct = default);

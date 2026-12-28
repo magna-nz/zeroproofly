@@ -21,7 +21,7 @@ public class PublishedTermsTests
     private static readonly CertifiedKey Old = TestKeys.CertifiedIssuer;
     private static readonly CertifiedKey New = Make(41, Replacement);
 
-    private readonly Site _site = new() { Trust = Trust(2, Old, New) };
+    private readonly TestVerifier _site = new() { Trust = Trust(2, Old, New) };
 
     private static CertifiedKey Make(byte seed, DateTimeOffset start, DateTimeOffset? end = null)
     {
@@ -30,7 +30,7 @@ public class PublishedTermsTests
     }
 
     private static Core.Trust.TrustSnapshot Trust(int weeks, params CertifiedKey[] keys) =>
-        new([Site.Issuer(Site.IssuerId, weeks, [.. keys.Select(k => k.CertificateDer)], MdocClaim.AgeOver18)], []);
+        new([TestVerifier.Issuer(TestVerifier.IssuerId, weeks, [.. keys.Select(k => k.CertificateDer)], MdocClaim.AgeOver18)], []);
 
     private async Task<ProofFailure> TryAsync(DateTimeOffset now, CertifiedKey issuer, DateTimeOffset signed, int weeks = 2)
     {
@@ -153,10 +153,10 @@ public class PublishedTermsTests
     public async Task Each_fact_is_checked_against_its_own_issuer()
     {
         // The club replaced its key at the same time as the age issuer, but its credentials last twice as long.
-        var clubNew = new CertifiedKey(new SoftwareSigningKey(TestKeys.Seed(47)), await Certificates.CreateIssuerAsync(new SoftwareSigningKey(TestKeys.Seed(47)), "x", Site.Member.DocType, Replacement, Replacement.AddYears(1)));
-        _site.Trust = new([Trust(2, Old, New).Issuers[0], Site.Issuer(Site.ClubId, 4, [Site.Club.CertificateDer, clubNew.CertificateDer], Site.Member)], []);
+        var clubNew = new CertifiedKey(new SoftwareSigningKey(TestKeys.Seed(47)), await Certificates.CreateIssuerAsync(new SoftwareSigningKey(TestKeys.Seed(47)), "x", TestVerifier.Member.DocType, Replacement, Replacement.AddYears(1)));
+        _site.Trust = new([Trust(2, Old, New).Issuers[0], TestVerifier.Issuer(TestVerifier.ClubId, 4, [TestVerifier.Club.CertificateDer, clubNew.CertificateDer], TestVerifier.Member)], []);
         _site.Clock.Now = Replacement + (3 * Week);
-        var policy = ProofPolicy.AllOf(MdocClaim.AgeOver18, Site.Member);
+        var policy = ProofPolicy.AllOf(MdocClaim.AgeOver18, TestVerifier.Member);
 
         async Task<ProofResult> SendAsync(CertifiedKey age, CertifiedKey club)
         {
@@ -164,13 +164,13 @@ public class PublishedTermsTests
             var now = _site.Clock.Now;
             var token = Asked.Token(
                 ("f0", await asked.ProveAsync(issuer: age, dates: ValidityPeriod.For(now, 2))),
-                ("f1", await asked.ProveAsync(Site.Member, issuer: club, dates: ValidityPeriod.For(now, 4))));
+                ("f1", await asked.ProveAsync(TestVerifier.Member, issuer: club, dates: ValidityPeriod.For(now, 4))));
             return await _site.CompleteAsync(Asked.Code(await asked.SendAsync(token)), policy);
         }
 
-        foreach (var club in new[] { Site.Club, clubNew })
+        foreach (var club in new[] { TestVerifier.Club, clubNew })
         {
-            Assert.Equal([new(MdocClaim.AgeOver18, Site.IssuerId), new(Site.Member, Site.ClubId)], (await SendAsync(New, club)).Facts);
+            Assert.Equal([new(MdocClaim.AgeOver18, TestVerifier.IssuerId), new(TestVerifier.Member, TestVerifier.ClubId)], (await SendAsync(New, club)).Facts);
             Assert.Equal(ProofFailure.UntrustedIssuer, (await SendAsync(Old, club)).Failure);
         }
     }
@@ -182,13 +182,13 @@ public class PublishedTermsTests
     public async Task An_issuer_described_wrongly_proves_nothing(string problem)
     {
         var good = Old.CertificateDer;
-        Core.TrustedIssuer Described(int weeks, params byte[][] certificates) => Site.Issuer(Site.IssuerId, weeks, certificates, MdocClaim.AgeOver18);
+        Core.TrustedIssuer Described(int weeks, params byte[][] certificates) => TestVerifier.Issuer(TestVerifier.IssuerId, weeks, certificates, MdocClaim.AgeOver18);
         _site.Trust = new([problem switch
         {
             "same start" => Described(2, good, Make(48, Start).CertificateDer),
             "same certificate" => Described(2, good, good),
             "not a certificate" => Described(2, good, [1, 2, 3]),
-            "a site's" => Described(2, good, await Certificates.CreateSiteAsync(TestKeys.Site, "shop.example", Replacement, Replacement.AddYears(1))),
+            "a site's" => Described(2, good, await Certificates.CreateVerifierAsync(TestKeys.Site, "shop.example", Replacement, Replacement.AddYears(1))),
             "lifetime 0" => Described(0, good),
             "lifetime 13" => Described(13, good),
             _ => throw new ArgumentException(problem),
@@ -205,7 +205,7 @@ public class PublishedTermsTests
         {
             Core.TrustedIssuer[] split = [Trust(2, Old).Issuers[0], Trust(2, New).Issuers[0]];
             if (!oldFirst) Array.Reverse(split);
-            _site.Trust = new([.. split, Site.Issuer("https://other.example", [other.CertificateDer], MdocClaim.AgeOver18)], []);
+            _site.Trust = new([.. split, TestVerifier.Issuer("https://other.example", [other.CertificateDer], MdocClaim.AgeOver18)], []);
             Assert.Equal(ProofFailure.TrustUnavailable, await TryAsync(now, Old, signed: now));
             Assert.Equal(ProofFailure.None, await TryAsync(now, other, signed: now));
         }

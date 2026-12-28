@@ -25,7 +25,9 @@ internal static class Certs
     /// <summary>The same self-signed authority, renewed: the same name and key, in another certificate.</summary>
     public static X509Certificate2 Renewed(X509Certificate2 authority, string? crl = null)
     {
-        var key = authority.GetECDsaPrivateKey()!;
+        // A copy of the key, as the platform's key in the certificate cannot always sign again and again.
+        var key = ECDsa.Create();
+        key.ImportPkcs8PrivateKey(authority.GetECDsaPrivateKey()!.ExportPkcs8PrivateKey(), out _);
         var request = new CertificateRequest(authority.SubjectName, key, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
@@ -36,13 +38,16 @@ internal static class Certs
 
     /// <summary>A document signing certificate with a P-256 key, as an issuer makes them.</summary>
     /// <param name="crl">Its list's address. Several, separated by spaces, for one distribution point each.</param>
-    public static X509Certificate2 Signer(X509Certificate2 authority, string name = "Test DS", string? crl = null, string? issuerAt = null)
+    /// <param name="extra">An extension of any content.</param>
+    public static X509Certificate2 Signer(X509Certificate2 authority, string name = "Test DS", string? crl = null, string? issuerAt = null, DateTimeOffset? notAfter = null,
+        X509Extension? extra = null)
     {
         var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest($"CN={name}", key, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
         Add(request, crl, issuerAt);
-        return Issue(request, authority).CopyWithPrivateKey(key);
+        if (extra is not null) request.CertificateExtensions.Add(extra);
+        return Issue(request, authority, notAfter).CopyWithPrivateKey(key);
     }
 
     public static X509Certificate2 SelfSigned(string name = "Test self-signed", AsymmetricAlgorithm? key = null)
@@ -54,16 +59,24 @@ internal static class Certs
         return request.CreateSelfSigned(NotBefore, NotAfter);
     }
 
+    /// <summary>A certificate for key agreement only, of this P-256 key, signed by it. Without its private key, which .NET would not join to it.</summary>
+    public static X509Certificate2 KeyAgreementOnly(ECDsa key)
+    {
+        var request = new CertificateRequest("CN=Key agreement only", key, HashAlgorithmName.SHA256);
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyAgreement, true));
+        return request.Create(request.SubjectName, X509SignatureGenerator.CreateForECDsa(key), NotBefore, NotAfter, RandomNumberGenerator.GetBytes(8));
+    }
+
     private static void Add(CertificateRequest request, string? crl, string? issuerAt)
     {
         if (crl is not null) request.CertificateExtensions.Add(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension(crl.Split(' ')));
         if (issuerAt is not null) request.CertificateExtensions.Add(new X509AuthorityInformationAccessExtension(null, [issuerAt]));
     }
 
-    private static X509Certificate2 Issue(CertificateRequest request, X509Certificate2 authority)
+    private static X509Certificate2 Issue(CertificateRequest request, X509Certificate2 authority, DateTimeOffset? notAfter = null)
     {
         var generator = authority.GetECDsaPrivateKey() is { } ec ? X509SignatureGenerator.CreateForECDsa(ec) : X509SignatureGenerator.CreateForRSA(authority.GetRSAPrivateKey()!, RSASignaturePadding.Pkcs1);
-        return request.Create(authority.SubjectName, generator, NotBefore, NotAfter, RandomNumberGenerator.GetBytes(8));
+        return request.Create(authority.SubjectName, generator, NotBefore, notAfter ?? NotAfter, RandomNumberGenerator.GetBytes(8));
     }
 
     /// <summary>A revocation list signed by <paramref name="issuer"/>.</summary>
@@ -72,6 +85,35 @@ internal static class Certs
         var builder = new CertificateRevocationListBuilder();
         foreach (var certificate in revoked) builder.AddEntry(certificate, thisUpdate);
         return builder.Build(issuer, BigInteger.One, nextUpdate, HashAlgorithmName.SHA256, issuer.GetRSAPublicKey() is null ? null : RSASignaturePadding.Pkcs1, thisUpdate);
+    }
+
+    /// <summary>A revocation list that puts these certificates on hold.</summary>
+    public static byte[] HoldCrl(X509Certificate2 issuer, DateTimeOffset thisUpdate, DateTimeOffset nextUpdate, params X509Certificate2[] held)
+    {
+        var builder = new CertificateRevocationListBuilder();
+        foreach (var certificate in held) builder.AddEntry(certificate, thisUpdate, X509RevocationReason.CertificateHold);
+        return builder.Build(issuer, BigInteger.One, nextUpdate, HashAlgorithmName.SHA256, null, thisUpdate);
+    }
+
+    /// <summary>
+    /// A revocation list with an issuing distribution point: for authorities only, or for one distribution point. Made with BouncyCastle, as .NET cannot
+    /// add that extension.
+    /// </summary>
+    public static byte[] LimitedCrl(X509Certificate2 issuer, DateTimeOffset thisUpdate, DateTimeOffset nextUpdate, bool onlyAuthorities = false, string? point = null,
+        params X509Certificate2[] revoked)
+    {
+        var generator = new Org.BouncyCastle.X509.X509V2CrlGenerator();
+        generator.SetIssuerDN(new Org.BouncyCastle.X509.X509CertificateParser().ReadCertificate(issuer.RawData).SubjectDN);
+        generator.SetThisUpdate(thisUpdate.UtcDateTime);
+        generator.SetNextUpdate(nextUpdate.UtcDateTime);
+        foreach (var certificate in revoked)
+            generator.AddCrlEntry(new Org.BouncyCastle.Math.BigInteger(1, certificate.SerialNumberBytes.ToArray()), thisUpdate.UtcDateTime, 0);
+        var name = point is null ? null : new Org.BouncyCastle.Asn1.X509.DistributionPointName(Org.BouncyCastle.Asn1.X509.DistributionPointName.FullName,
+            new Org.BouncyCastle.Asn1.X509.GeneralNames(new Org.BouncyCastle.Asn1.X509.GeneralName(Org.BouncyCastle.Asn1.X509.GeneralName.UniformResourceIdentifier, point)));
+        generator.AddExtension(Org.BouncyCastle.Asn1.X509.X509Extensions.IssuingDistributionPoint, true,
+            new Org.BouncyCastle.Asn1.X509.IssuingDistributionPoint(name, false, onlyAuthorities, null, false, false));
+        var key = Org.BouncyCastle.Security.PrivateKeyFactory.CreateKey(issuer.GetECDsaPrivateKey()!.ExportPkcs8PrivateKey());
+        return generator.Generate(new Org.BouncyCastle.Crypto.Operators.Asn1SignatureFactory("SHA256WITHECDSA", key)).GetEncoded();
     }
 
     /// <summary>The addresses of its lists, as text.</summary>

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Checking the proofs · ZeroProofly</title>
-<meta name="description" content="How a ZeroProofly site checks real Longfellow proofs, what its server needs, and whose code does the mathematics.">
+<meta name="description" content="How a ZeroProofly verifier checks real Longfellow proofs, what its server needs, and whose code does the mathematics.">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site.css">
 <script>document.documentElement.classList.add('js')</script>
@@ -49,21 +49,21 @@
 <section class="section" id="use">
 <div class="row">
 <div class="prose">
-<div class="eyebrow">Site guide</div>
+<div class="eyebrow">Verifier guide</div>
 <h1>Checking the proofs <a class="anchor" href="#use" aria-label="Link to this section">#</a></h1>
-<p class="lede">Add the package <code>ZeroProofly.Longfellow</code>, and call <code>UseLongfellow</code> where you add the site.</p>
+<p class="lede">Add the package <code>ZeroProofly.Longfellow</code>, and call <code>UseLongfellow</code> where you add the verifier.</p>
 <p>The rest of ZeroProofly checks everything around the proof: the request, the issuer, the time, and that an answer is used once. This package checks the proof itself.</p>
 <div class="note"><p><strong>The mathematics is checked by someone else's code, which we have not reviewed.</strong> It is Google's Longfellow, inside a package by another company. <a href="#whose">What we know about it.</a></p></div>
-<div class="note"><p><strong>It runs on Linux x64 only.</strong> Not on Windows, macOS, Arm or Alpine Linux. There, a site that calls <code>UseLongfellow</code> does not start, and the error says what to do. In development, use <code>PretendProofs</code>, which works on any system.</p></div>
+<div class="note"><p><strong>It runs on Linux x64 only.</strong> Not on Windows, macOS, Arm or Alpine Linux. There, a verifier that calls <code>UseLongfellow</code> does not start, and the error says what to do. In development, use <code>PretendProofs</code>, which works on any system.</p></div>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Real proofs outside development</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">if (builder.Environment.IsDevelopment())
 {
-    site.Proofs = _ =&gt; new PretendProofs(); // Works only with the test wallet.
-    site.UseDevelopmentDefaults();
+    verifier.Proofs = _ =&gt; new PretendProofs(); // Works only with the test wallet.
+    verifier.UseDevelopmentDefaults();
 }
 else
 {
-    site.UseLongfellow(); // Real proofs. On Linux x64 only.
+    verifier.UseLongfellow(); // Real proofs. On Linux x64 only.
 }</code></pre></div><p class="rail-note">Nothing is on NuGet yet, so <a href="install.html#your-app">refer to the project</a> in your copy of the code for now. The library that it uses is on NuGet, and comes with it.</p></div>
 </div>
 </section>
@@ -92,7 +92,7 @@ else
 <p><strong>If the server runs out of memory during a check, the whole app ends.</strong> Set a lower number if your app needs much memory itself.</p>
 <p>A check that is not done after 10 seconds counts as <code>CheckUnavailable</code>. If you see that in the log, the server is too busy or the library is failing. If a check never ends, its place is lost until the app restarts, and the health check below notices when it can no longer get one itself. A <a href="going-live.html#limits">rate limit</a> keeps one visitor from doing this to the others.</p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Choose the number yourself</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Checking.cs">site.UseLongfellow(maxAtOnce: 2);</code></pre></div></div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Choose the number yourself</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Checking.cs">verifier.UseLongfellow(maxAtOnce: 2);</code></pre></div></div>
 </div>
 </section>
 <section class="section" id="health">
@@ -100,14 +100,14 @@ else
 <div class="prose">
 <div class="eyebrow">Running it</div>
 <h2>Health check <a class="anchor" href="#health" aria-label="Link to this section">#</a></h2>
-<p>The site's own health check does not try the proof checker. Add <code>AddZeroProoflyLongfellow</code> for that.</p>
+<p>The verifier's own health check does not try the proof checker. Add <code>AddZeroProoflyLongfellow</code> for that.</p>
 <div class="table-wrap"><table><thead><tr><th>Result</th><th>What it means</th></tr></thead><tbody>
 <tr><td>Healthy</td><td>It gave the right answers about two stored proofs in the last minute: one that holds, and one that does not</td></tr>
 <tr><td>Degraded</td><td>Too busy to check the stored proofs in 10 seconds, but still answering others. ASP.NET Core still replies 200</td></tr>
 <tr><td>Unhealthy</td><td>The library gives a wrong answer, fails, answers nothing, or has not finished the stored proofs after a minute. The log has the error</td></tr>
 </tbody></table></div>
 <p>It checks the stored proofs at most once a minute while all is well, and at most every 10 seconds when it is not, however often it is asked. An answer can take 10 seconds, so give whatever reads your health page longer than that.</p>
-<p>In development it is healthy with <code>PretendProofs</code> too. Anywhere else, it is unhealthy if the site does not use <code>LongfellowProofs</code>.</p>
+<p>In development it is healthy with <code>PretendProofs</code> too. Anywhere else, it is unhealthy if the verifier does not use <code>LongfellowProofs</code>.</p>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Both checks</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Website/Program.cs">builder.Services.AddHealthChecks().AddZeroProoflyVerifier().AddZeroProoflyLongfellow();</code></pre></div></div>
 </div>
@@ -137,7 +137,7 @@ else
 <ul>
 <li><strong>Check every value that you are given.</strong> If you skip one, such as the time or the session transcript, old or copied proofs could pass.</li>
 <li>Return <code>false</code> for a bad proof. Throw only when you could not check it.</li>
-<li><code>SystemIds</code> lists the circuits that you support, best first. Your site offers these to wallets, so list only what you can check.</li>
+<li><code>SystemIds</code> lists the circuits that you support, best first. Your verifier offers these to wallets, so list only what you can check.</li>
 <li>Limit how many checks run at once, and how many wait.</li>
 </ul>
 <p>Test it with proofs that must fail as well as ones that must pass: another fact, another time, another issuer, another request, and one changed bit. <a href="https://github.com/magna-nz/zeroproofly/blob/main/tests/ZeroProofly.Longfellow.Tests/ProofTests.cs">Our tests</a> do this, with two real proofs that you can use.</p>

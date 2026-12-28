@@ -54,7 +54,7 @@
 <p class="lede">See a whole proof on your own computer, without a phone. It takes a few minutes.</p>
 <p>You need git and the <a href="https://dotnet.microsoft.com/download">.NET 10 SDK</a>.</p>
 <p>The sample runs an issuer, a shop and a pretend wallet in one program. Alice collects 10 credentials, and then visits the shop twice.</p>
-<div class="note"><p><strong>The proofs in this sample are pretend ones.</strong> They follow the same steps, but they hide nothing. Only the pretend wallet can make them. Real proofs need a real wallet, and a site that <a href="checking.html">checks real proofs</a>.</p></div>
+<div class="note"><p><strong>The proofs in this sample are pretend ones.</strong> They follow the same steps, but they hide nothing. Only the pretend wallet can make them. Real proofs need a real wallet, and a verifier that <a href="checking.html">checks real proofs</a>.</p></div>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Get the code and run the sample</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">git clone https://github.com/magna-nz/zeroproofly
 cd zeroproofly
@@ -84,7 +84,7 @@ dotnet run --project samples/Over18</code></pre></div><div class="codeblock"><di
 <p>Then open <a href="https://localhost:7001/sign-in/alice">the bank as Alice</a> and <a href="https://localhost:7002">the shop</a>. The bank makes a new key each time it starts, so start the shop again too.</p>
 <p>Their buttons open a wallet, and you probably have none. To see both apps used from start to finish, run <a href="testing.html">the tests</a>.</p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">First terminal: the bank</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet run --project samples/Issuer</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Second terminal: the shop</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">export ZeroProofly__Site__Issuers__ExampleBank=$(curl -sk https://localhost:7001/for-verifiers)
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">First terminal: the bank</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet run --project samples/Issuer</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Second terminal: the shop</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">export ZeroProofly__Verifier__Issuers__ExampleBank=$(curl -sk https://localhost:7001/for-verifiers)
 dotnet run --project samples/Website</code></pre></div><p class="rail-note">If your computer does not trust the .NET development certificate, the browser shows a warning. <code>dotnet dev-certs https --trust</code> fixes that.</p></div>
 </div>
 </section>
@@ -108,7 +108,7 @@ dotnet run --project samples/Website</code></pre></div><p class="rail-note">If y
 <li>You want to ask visitors for a fact: <a href="site.html">Asking for a proof</a>.</li>
 </ul>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Add a site to an app beside your copy</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet add reference ../zeroproofly/src/ZeroProofly.Verifier.AspNetCore
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Add a verifier to an app beside your copy</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet add reference ../zeroproofly/src/ZeroProofly.Verifier.AspNetCore
 dotnet add reference ../zeroproofly/src/ZeroProofly.Longfellow
 dotnet add reference ../zeroproofly/src/ZeroProofly.Redis
 dotnet add reference ../zeroproofly/src/ZeroProofly.Testing</code></pre></div><p class="rail-note">They need .NET 10. <code>ZeroProofly.Longfellow</code> builds on any system, and checks proofs on Linux x64 only.</p></div>

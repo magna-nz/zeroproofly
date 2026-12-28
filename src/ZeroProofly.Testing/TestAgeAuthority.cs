@@ -7,9 +7,9 @@ using ZeroProofly.Core.Trust;
 namespace ZeroProofly.Testing;
 
 /// <summary>
-/// A pretend age issuer with an authority, as the EU's issuers have, to test a site with <see cref="TestWallet"/>. It makes an authority and a document signing
+/// A pretend age issuer with an authority, as the EU's issuers have, to test a verifier with <see cref="TestWallet"/>. It makes an authority and a document signing
 /// certificate in memory, and gives credentials straight to a wallet, with the EU's dates: from the start of the day, for 90 days. A <see cref="TestWallet"/>
-/// shows these without a proof, where the site's request allows that, because <see cref="PretendProofs"/> work only with ZeroProofly's own issuers.
+/// shows these without a proof, where the verifier's request allows that, because <see cref="PretendProofs"/> work only with ZeroProofly's own issuers.
 /// Keeps keys in memory. Not for real use.
 /// </summary>
 public sealed class TestAgeAuthority : IDisposable
@@ -18,7 +18,7 @@ public sealed class TestAgeAuthority : IDisposable
     private readonly ECDsa _signerKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
     private readonly TimeProvider _clock;
 
-    /// <param name="issuerId">What a site's code sees as the issuer, such as <c>eu-av:XX:test</c>.</param>
+    /// <param name="issuerId">What a verifier's code sees as the issuer, such as <c>eu-av:XX:test</c>.</param>
     public TestAgeAuthority(string issuerId = "eu-av:XX:test", TimeProvider? clock = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(issuerId);
@@ -40,12 +40,12 @@ public sealed class TestAgeAuthority : IDisposable
     }
 
     public string IssuerId { get; }
-    /// <summary>The anchor that a site lists, in DER.</summary>
+    /// <summary>The anchor that a verifier lists, in DER.</summary>
     public byte[] AuthorityCertificate { get; }
     /// <summary>The document signing certificate, in DER, which each credential holds.</summary>
     public byte[] SignerCertificate { get; }
 
-    /// <summary>What a site trusts, for these facts. <c>age_over_18</c> if none are given.</summary>
+    /// <summary>What a verifier trusts, for these facts. <c>age_over_18</c> if none are given.</summary>
     public AuthorityIssuer Issuer(params MdocClaim[] facts) =>
         new(IssuerId, new HashSet<MdocClaim>(facts is { Length: > 0 } ? facts : [MdocClaim.AgeOver18]), [AuthorityCertificate]);
 

@@ -67,7 +67,7 @@ public static class TrustList
         }
     }
 
-    /// <summary>An issuer without its facts, because the site that reads it decides those.</summary>
+    /// <summary>An issuer without its facts, because the verifier that reads it decides those.</summary>
     internal static JsonObject WriteDescription(IssuerDescription issuer) => new()
     {
         ["issuer_id"] = issuer.IssuerId,

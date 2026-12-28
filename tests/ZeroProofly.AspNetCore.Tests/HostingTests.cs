@@ -95,7 +95,7 @@ public class HostingTests
     {
         var (builder, logs) = LiveApp.CreateBuilder("Development");
         var issuer = await NewKeyAsync(k => Certificates.CreateIssuerAsync(k, "Test", MdocClaim.AgeOver18.DocType, Monday, Monday.AddYears(1)));
-        var site = await NewKeyAsync(k => Certificates.CreateSiteAsync(k, "shop.example", Monday, Monday.AddYears(1)));
+        var site = await NewKeyAsync(k => Certificates.CreateVerifierAsync(k, "shop.example", Monday, Monday.AddYears(1)));
         var trust = new StaticTrustSource(new([], []));
         builder.Services.AddSingleton<ISecretSource>(new StaticSecretSource(new Dictionary<string, IReadOnlyList<byte[]>> { ["zeroproofly-nonce-keys"] = [new byte[32]] }));
         builder.Services.AddSingleton<ITransactionStore>(new InMemoryTransactionStore());
@@ -475,7 +475,7 @@ public class HostingTests
     public void Only_these_types_are_public()
     {
         Assert.Equal(["IssuerHosting", "IssuerSetup"], typeof(IssuerHosting).Assembly.GetExportedTypes().Select(t => t.Name));
-        Assert.Equal(["BrowserProofs", "SiteSetup", "VerifierHosting"], typeof(VerifierHosting).Assembly.GetExportedTypes().Select(t => t.Name).Order());
+        Assert.Equal(["BrowserProofs", "VerifierHosting", "VerifierSetup"], typeof(VerifierHosting).Assembly.GetExportedTypes().Select(t => t.Name).Order());
     }
 
     /// <summary>Sends exactly this text, which HttpClient would not.</summary>

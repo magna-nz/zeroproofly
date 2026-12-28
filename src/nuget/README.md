@@ -1,6 +1,6 @@
 # ZeroProofly
 
-.NET libraries that let a person prove one fact, such as being over 18, with a zero-knowledge proof. A site learns that the answer is yes and who vouches for it. It does not receive a name, a date of birth, or anything it could recognise the person by.
+.NET libraries that let a person prove one fact, such as being over 18, with a zero-knowledge proof. A verifier learns that the answer is yes and who vouches for it. It does not receive a name, a date of birth, or anything it could recognise the person by.
 
 Built on ISO mdoc, OpenID4VCI, OpenID4VP and Longfellow proofs.
 
@@ -12,10 +12,10 @@ Built on ISO mdoc, OpenID4VCI, OpenID4VP and Longfellow proofs.
 |---|---|
 | `ZeroProofly.Issuer.AspNetCore` | An ASP.NET Core app that gives credentials to its users |
 | `ZeroProofly.Verifier.AspNetCore` | An ASP.NET Core app that asks for a fact and checks the answer |
-| `ZeroProofly.Longfellow` | Checking real proofs for a site, on Linux x64 |
+| `ZeroProofly.Longfellow` | Checking real proofs for a verifier, on Linux x64 |
 | `ZeroProofly.EuAge` | Accepting proofs from the EU's age verification app, by trusting the issuers on the EU's signed list |
 | `ZeroProofly.Redis` | Shared storage, when an app runs on more than one server |
-| `ZeroProofly.Testing` | Testing an issuer or a site with a pretend wallet and pretend proofs |
+| `ZeroProofly.Testing` | Testing an issuer or a verifier with a pretend wallet and pretend proofs |
 | `ZeroProofly.Issuer`, `ZeroProofly.Verifier`, `ZeroProofly.Core` | Installed by the packages above. Use the first two directly to host them without ASP.NET Core |
 
 They need .NET 10. Use the same version of every ZeroProofly package.

@@ -471,7 +471,7 @@ public class SigningKeyTests
             // Credentials made now last until 11 January.
             case "ends early": _world.Keys = Only(key, await Certificates.CreateIssuerAsync(key, "x", MdocClaim.AgeOver18.DocType, World.Monday, World.Monday.AddDays(21).AddSeconds(-1))); break;
             case "not started": _world.Keys = Only(key, await Certificates.CreateIssuerAsync(key, "x", MdocClaim.AgeOver18.DocType, World.Monday.AddDays(7), World.Monday.AddYears(1))); break;
-            case "site": _world.Keys = Only(key, await Certificates.CreateSiteAsync(key, "shop.example", World.Monday, World.Monday.AddYears(1))); break;
+            case "site": _world.Keys = Only(key, await Certificates.CreateVerifierAsync(key, "shop.example", World.Monday, World.Monday.AddYears(1))); break;
             case "missing key": _world.Keys = new KeySet([], [World.Certificate]); break;
             case "wrong key": _world.Keys = Only(key, World.Certificate); break;
             case "same start": _world.Keys = new KeySet(good.Keys, [await Certificates.CreateIssuerAsync(key, "x", MdocClaim.AgeOver18.DocType, World.Monday, World.Monday.AddYears(1))]); break;

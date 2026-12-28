@@ -55,7 +55,7 @@
 <div class="table-wrap"><table><thead><tr><th>Part</th><th>Standard</th><th>What is supported</th></tr></thead><tbody>
 <tr><td>Credentials</td><td><a href="https://www.iso.org/standard/69084.html">ISO/IEC 18013-5</a> (mdoc), also used for mobile driving licences</td><td>One fact in each credential, always "true"</td></tr>
 <tr><td>Collecting them</td><td><a href="https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html">OpenID4VCI 1.0</a></td><td>The pre-authorized code flow, with batches and refresh tokens. Not the authorization code flow</td></tr>
-<tr><td>Asking for proofs</td><td><a href="https://openid.net/specs/openid-4-verifiable-presentations-1_0.html">OpenID4VP 1.0</a></td><td>Signed requests, with the answer sent straight to the site, or through the browser. For the EU's issuers only, also the EU's unsigned <code>av://</code> link</td></tr>
+<tr><td>Asking for proofs</td><td><a href="https://openid.net/specs/openid-4-verifiable-presentations-1_0.html">OpenID4VP 1.0</a></td><td>Signed requests, with the answer sent straight to the verifier, or through the browser. For the EU's issuers only, also the EU's unsigned <code>av://</code> link</td></tr>
 <tr><td>The EU's issuers</td><td>The EU's age verification profile, and its trusted list, in the format of ETSI TS 119 612</td><td>With <code>ZeroProofly.EuAge</code>: <code>age_over_NN</code> only, and a credential without a proof when a phone cannot make one</td></tr>
 <tr><td>Asking through the browser</td><td><a href="https://www.w3.org/TR/digital-credentials/">Digital Credentials API</a>, a W3C draft</td><td><code>org-iso-mdoc</code>, from ISO 18013-7, and <code>openid4vp-v1-signed</code></td></tr>
 <tr><td>Tokens tied to a key</td><td><a href="https://www.rfc-editor.org/rfc/rfc9449">RFC 9449</a> (DPoP)</td><td>Always required from wallets that collect</td></tr>
@@ -72,7 +72,7 @@
 <div class="eyebrow">Our own choices</div>
 <h2>What is not standard <a class="anchor" href="#ours" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><strong>How a site asks for these proofs has no final standard.</strong> We use the names that the Multipaz library reads: <code>mso_mdoc_zk</code> and <code>zk_system_type</code>. They may change, and then we would have to change too.</li>
+<li><strong>How a verifier asks for these proofs has no final standard.</strong> We use the names that the Multipaz library reads: <code>mso_mdoc_zk</code> and <code>zk_system_type</code>. They may change, and then we would have to change too.</li>
 <li><strong>An issuer's certificate names its document type.</strong> This rule is ours. It guards against <a href="facts.html#second-issuer">mixing up two types</a>.</li>
 <li><strong>Trust is by exact certificate</strong>, not by a chain of certificates. The EU's issuers are the exception: an authority on the EU's list may sign their certificates, with nothing between.</li>
 <li><strong>The signed <a href="trust.html">trust list</a></strong> is our own format.</li>
@@ -87,29 +87,29 @@
 <div class="prose">
 <div class="eyebrow">Who can use it</div>
 <h2>Wallets <a class="anchor" href="#wallets" aria-label="Link to this section">#</a></h2>
-<p><strong>ZeroProofly is not a wallet.</strong> It is a .NET library for the two server sides: issuers, which give credentials with OpenID4VCI, and sites, which ask for zero-knowledge proofs and check them, with OpenID4VP or the browser's Digital Credentials API. <code>ZeroProofly.Longfellow</code> checks the mathematics. Nothing in it runs on a phone. It is built on the same standards that the EU chose for age verification, and it is not only for age: an issuer can also give <a href="facts.html">facts of its own</a>.</p>
+<p><strong>ZeroProofly is not a wallet.</strong> It is a .NET library for the two server sides: issuers, which give credentials with OpenID4VCI, and verifiers, which ask for zero-knowledge proofs and check them, with OpenID4VP or the browser's Digital Credentials API. <code>ZeroProofly.Longfellow</code> checks the mathematics. Nothing in it runs on a phone. It is built on the same standards that the EU chose for age verification, and it is not only for age: an issuer can also give <a href="facts.html">facts of its own</a>.</p>
 <h3>Who builds what</h3>
 <div class="table-wrap"><table><thead><tr><th>Role</th><th>Built with</th></tr></thead><tbody>
 <tr><td><strong>Issuer</strong></td><td>ZeroProofly (.NET)</td></tr>
-<tr><td><strong>Site</strong></td><td>ZeroProofly (.NET) and <code>ZeroProofly.Longfellow</code></td></tr>
+<tr><td><strong>Verifier</strong></td><td>ZeroProofly (.NET) and <code>ZeroProofly.Longfellow</code></td></tr>
 <tr><td><strong>Wallet</strong></td><td><a href="https://github.com/openwallet-foundation/multipaz">Multipaz</a> (Kotlin, for Android, iOS and desktop, Apache 2.0, from the OpenWallet Foundation), or an existing wallet that follows the same standards</td></tr>
 </tbody></table></div>
-<p><strong>No released wallet app has been tried with ZeroProofly.</strong> A debug build of the EU's age verification app sent a proof that a site accepts, when the site trusts the EU's issuers.</p>
+<p><strong>No released wallet app has been tried with ZeroProofly.</strong> A debug build of the EU's age verification app sent a proof that a verifier accepts, when the verifier trusts the EU's issuers.</p>
 <h3>What a wallet needs</h3>
 <ul>
 <li>ISO mdoc credentials with P-256 keys</li>
 <li>OpenID4VCI with a pre-authorized code, and DPoP</li>
-<li>OpenID4VP with a signed request, and an encrypted answer sent to the site. Or the browser's Digital Credentials API, <a href="site.html#browser">if the site turns it on</a></li>
+<li>OpenID4VP with a signed request, and an encrypted answer sent to the verifier. Or the browser's Digital Credentials API, <a href="site.html#browser">if the verifier turns it on</a></li>
 <li>Longfellow proofs, with the names above.</li>
 </ul>
 <p>The names used to ask for zero-knowledge proofs over OpenID4VP are not standardised yet, and may change.</p>
 <h3>The EU's age verification app</h3>
 <p>This is how it stands today:</p>
 <ul>
-<li><strong>A proof from it holds.</strong> On 28 December 2026, a debug build of its release 2026.11-1, on an Android emulator, sent a ZeroProofly site a zero-knowledge proof through the browser. <code>ZeroProofly.Longfellow</code> accepts that proof, and a site that trusts the EU's test list accepts the answer. CI keeps that answer as a test, so a change that stops us reading it fails.</li>
-<li><strong>Sites can trust the EU's issuers</strong>, with the package <code>ZeroProofly.EuAge</code>. It reads the EU's signed list in the background. <a href="site.html#eu">How to set it up</a></li>
-<li><strong>A site then meets the EU's age verification rules for sites</strong>, except being on the issuer list, which is for issuers. For the EU's issuers only, it also accepts a credential sent without a proof when a phone cannot make one, and can ask the EU's OpenID4VP way, with an <code>av://</code> link. ZeroProofly's own issuers keep proofs only and signed requests.</li>
-<li><strong>That has a privacy cost, which the EU accepts.</strong> Without a proof, the site sees the credential: the <code>age_over_NN</code> element, the issuer's certificate, rounded dates and a one-use device key. The EU's <code>av://</code> link can be swapped, and its answer is not encrypted.</li>
+<li><strong>A proof from it holds.</strong> On 28 December 2026, a debug build of its release 2026.11-1, on an Android emulator, sent a ZeroProofly verifier a zero-knowledge proof through the browser. <code>ZeroProofly.Longfellow</code> accepts that proof, and a verifier that trusts the EU's test list accepts the answer. CI keeps that answer as a test, so a change that stops us reading it fails.</li>
+<li><strong>Verifiers can trust the EU's issuers</strong>, with the package <code>ZeroProofly.EuAge</code>. It reads the EU's signed list in the background. <a href="site.html#eu">How to set it up</a></li>
+<li><strong>A verifier then meets the EU's age verification rules for verifiers</strong>, except being on the issuer list, which is for issuers. For the EU's issuers only, it also accepts a credential sent without a proof when a phone cannot make one, and can ask the EU's OpenID4VP way, with an <code>av://</code> link. ZeroProofly's own issuers keep proofs only and signed requests.</li>
+<li><strong>That has a privacy cost, which the EU accepts.</strong> Without a proof, the verifier sees the credential: the <code>age_over_NN</code> element, the issuer's certificate, rounded dates and a one-use device key. The EU's <code>av://</code> link can be swapped, and its answer is not encrypted.</li>
 <li><strong>ZeroProofly's issuers cannot give credentials to the EU app.</strong> It collects only from issuers that are built into it and registered on the EU's list, under the EU's certificate rules.</li>
 <li><strong>Not tried:</strong> the EU's real app sending a credential without a proof, or using the <code>av://</code> link. Those are tested with the EU's two published examples and our test wallet. Also not tried: the released app on a real phone, which refused to run on an emulator, and a production EU issuer, such as Denmark's AltID.</li>
 </ul>
@@ -117,7 +117,7 @@
 <h3>Multipaz</h3>
 <p>This is how it stands today:</p>
 <ul>
-<li><strong>Its library works with ZeroProofly in our tests.</strong> Multipaz 0.103.0, on desktop Java, collects from our issuers and proves to our sites in <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">the interop test</a>.</li>
+<li><strong>Its library works with ZeroProofly in our tests.</strong> Multipaz 0.103.0, on desktop Java, collects from our issuers and proves to our verifiers in <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">the interop test</a>.</li>
 <li><strong>Our Android test app is built with it.</strong> <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/android/README.md">That app</a> passed 33 checks on an Android emulator. It is only for the test.</li>
 <li><strong>A team can build a wallet with Multipaz.</strong> A real wallet still needs its own screens, consent, PIN or fingerprint, backup, a release in the app stores, and a security review.</li>
 </ul>

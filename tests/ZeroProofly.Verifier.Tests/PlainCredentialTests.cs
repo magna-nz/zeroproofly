@@ -67,7 +67,7 @@ public class PlainCredentialTests
 
         public Task<ProofResult> CheckAsync(byte[] response, ProofPolicy? policy = null, byte[]? transcript = null, bool allowPlain = true) =>
             new AnswerChecker(new StaticTrustSource(Trust), Clock, Proofs, WithStore ? new UsedCredentials(Used, "shop.example") : null)
-                .CheckIsoAsync(policy ?? Site.Over18, transcript ?? Transcript, response, relayProtected: true, TestContext.Current.CancellationToken, allowPlain);
+                .CheckIsoAsync(policy ?? TestVerifier.Over18, transcript ?? Transcript, response, relayProtected: true, TestContext.Current.CancellationToken, allowPlain);
     }
 
     private static SoftwareSigningKey NewDevice() => new(P256.GeneratePrivateKey());
@@ -146,7 +146,7 @@ public class PlainCredentialTests
     {
         var setup = new Setup();
         var device = NewDevice();
-        var asked = Site.Over18;
+        var asked = TestVerifier.Over18;
         byte[] Credential(IReadOnlyList<Item>? disclosed = null, Func<byte[], byte[]>? changeDigest = null, ValidityPeriod? dates = null, MdocClaim? claim = null) =>
             Eu.CreateCredential(claim ?? MdocClaim.AgeOver18, device.PublicKey, dates ?? Dates, disclosed, changeDigest: changeDigest);
         var response = problem switch
@@ -248,10 +248,10 @@ public class PlainCredentialTests
         var device = NewDevice();
         var credential = await IssuerSigned.CreateAsync(TestKeys.CertifiedIssuer, MdocClaim.AgeOver18, device.PublicKey, ValidityPeriod.For(TestKeys.Now, 2));
         var setup = new Setup();
-        setup.Trust = setup.Trust with { Issuers = [Site.Issuer(Site.IssuerId, [TestKeys.IssuerCertificate], MdocClaim.AgeOver18)] };
+        setup.Trust = setup.Trust with { Issuers = [TestVerifier.Issuer(TestVerifier.IssuerId, [TestKeys.IssuerCertificate], MdocClaim.AgeOver18)] };
         Assert.Equal(ProofFailure.ProfileViolation, (await setup.CheckAsync(await ShowAsync(credential, device))).Failure);
         // Nor where nobody with an authority is trusted.
-        setup.Trust = Site.Trusting(TestKeys.IssuerCertificate, MdocClaim.AgeOver18);
+        setup.Trust = TestVerifier.Trusting(TestKeys.IssuerCertificate, MdocClaim.AgeOver18);
         Assert.Equal(ProofFailure.ProfileViolation, (await setup.CheckAsync(await ShowAsync(credential, device))).Failure);
         Assert.Empty(setup.Used.Marks);
     }
@@ -352,17 +352,17 @@ public class PlainCredentialTests
     private static async Task<byte[]> ProveMemberAsync(DateTimeOffset now, byte[]? transcript = null)
     {
         var device = NewDevice();
-        var credential = await IssuerSigned.CreateAsync(Site.Club, Site.Member, device.PublicKey, ValidityPeriod.For(TestKeys.Now, 2));
-        var proof = await DeviceResponse.CreateAsync(credential, device, PretendProofs.Bind(transcript ?? Transcript, PretendProofs.Format(now), Site.Member.DocType));
-        return PretendProofs.WriteDocument(proof, Site.Member, Site.Club.CertificateDer, now, requestId: 1);
+        var credential = await IssuerSigned.CreateAsync(TestVerifier.Club, TestVerifier.Member, device.PublicKey, ValidityPeriod.For(TestKeys.Now, 2));
+        var proof = await DeviceResponse.CreateAsync(credential, device, PretendProofs.Bind(transcript ?? Transcript, PretendProofs.Format(now), TestVerifier.Member.DocType));
+        return PretendProofs.WriteDocument(proof, TestVerifier.Member, TestVerifier.Club.CertificateDer, now, requestId: 1);
     }
 
-    private static readonly ProofPolicy AgeAndMember = ProofPolicy.AllOf(MdocClaim.AgeOver18, Site.Member);
+    private static readonly ProofPolicy AgeAndMember = ProofPolicy.AllOf(MdocClaim.AgeOver18, TestVerifier.Member);
 
     private static Setup WithMembers(IZeroKnowledgeProofs? proofs = null)
     {
         var setup = proofs is null ? new Setup() : new Setup { Proofs = proofs };
-        setup.Trust = setup.Trust with { Issuers = [Site.Issuer(Site.ClubId, [Site.Club.CertificateDer], Site.Member)] };
+        setup.Trust = setup.Trust with { Issuers = [TestVerifier.Issuer(TestVerifier.ClubId, [TestVerifier.Club.CertificateDer], TestVerifier.Member)] };
         return setup;
     }
 
@@ -377,7 +377,7 @@ public class PlainCredentialTests
         Assert.Empty(setup.Used.Marks);
         var result = await setup.CheckAsync(AuthorityCredentials.WriteResponse([plain], [await ProveMemberAsync(setup.Clock.Now)]), AgeAndMember);
         Assert.Equal(ProofFailure.None, result.Failure);
-        Assert.Equal([MdocClaim.AgeOver18, Site.Member], result.Facts.Select(f => f.Claim));
+        Assert.Equal([MdocClaim.AgeOver18, TestVerifier.Member], result.Facts.Select(f => f.Claim));
         Assert.Equal(ProofFailure.AlreadyUsed, (await setup.CheckAsync(AuthorityCredentials.WriteResponse([plain]))).Failure);
     }
 

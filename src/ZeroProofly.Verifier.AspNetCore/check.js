@@ -8,9 +8,9 @@
 
   const protocols = ["org-iso-mdoc", "openid4vp-v1-signed"];
   const startTime = 4000; // Browsers open a wallet only for about 5 seconds after a press.
-  const answerTime = 120000; // Longer than the site takes at most.
-  const leaveTime = 10000; // For the site to reply to a form. Until then the page is still there.
-  let busy = false; // One at a time, because the site keeps only the newest request of each visitor.
+  const answerTime = 120000; // Longer than the verifier takes at most.
+  const leaveTime = 10000; // For the verifier to reply to a form. Until then the page is still there.
+  let busy = false; // One at a time, because the verifier keeps only the newest request of each visitor.
   let giveUp = null; // Stops waiting for a wallet. False if it was only just asked.
   let finishing = 0; // Until when no press counts, because the last step of a check is on its way.
   let linking = 0; // Until when forms are sent as usual, because a wallet asked now would spoil the link that is on its way.
@@ -89,7 +89,7 @@
       const reply = await post(`${check}/browser/answer`, answer, answerTime);
       if (reply.ok) code = (await reply.json()).response_code;
     } catch {
-      // Then the site says that it did not work.
+      // Then the verifier says that it did not work.
     }
     finishing = Date.now() + leaveTime;
     finish(check, code);

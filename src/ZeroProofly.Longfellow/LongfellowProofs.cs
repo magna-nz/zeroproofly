@@ -16,7 +16,7 @@ public sealed class LongfellowProofs : IZeroKnowledgeProofs
 {
     /// <summary>A check needed up to 170 MB when we measured it.</summary>
     private const long MemoryForEach = 200_000_000;
-    /// <summary>As much as a site reads in one answer. A real proof has about 360 KB.</summary>
+    /// <summary>As much as a verifier reads in one answer. A real proof has about 360 KB.</summary>
     private const int MaxProofSize = 512 * 1024;
 
     /// <summary>For each one that is checked. A check takes about 0.3 seconds and a visitor's is given up after 10, so any more would hardly ever have their turn.</summary>
@@ -137,7 +137,7 @@ public sealed class LongfellowProofs : IZeroKnowledgeProofs
     internal static int DefaultAtOnce(long memory, int processors) => (int)Math.Clamp(memory / 2 / MemoryForEach, 1, Math.Max(1, processors - 1));
 
     private const string WhatToDo =
-        "In development, use PretendProofs from the package ZeroProofly.Testing instead. For real proofs, run the site on Linux x64, for example in the image mcr.microsoft.com/dotnet/aspnet:10.0-noble.";
+        "In development, use PretendProofs from the package ZeroProofly.Testing instead. For real proofs, run the verifier on Linux x64, for example in the image mcr.microsoft.com/dotnet/aspnet:10.0-noble.";
 
     internal const string CannotLoad =
         "The library that checks proofs could not be loaded. It needs glibc 2.32, OpenSSL 3, zlib, zstd, and libstdc++ from GCC 11, or later ones. " +

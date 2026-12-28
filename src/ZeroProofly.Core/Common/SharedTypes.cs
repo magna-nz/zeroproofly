@@ -30,7 +30,7 @@ public sealed record IssuerDescription(string IssuerId, int LifetimeWeeks, IRead
         && CurrentCertificate(dates.Signed) is { } current && current.AsSpan().SequenceEqual(certificate)
         && Crypto.Certificates.Read(certificate).NotAfter >= dates.ValidUntil;
 
-    /// <summary>Whether a credential made with this certificate could still be valid now, for a site that cannot see the credential's own dates.</summary>
+    /// <summary>Whether a credential made with this certificate could still be valid now, for a verifier that cannot see the credential's own dates.</summary>
     /// <exception cref="FormatException">A certificate of this issuer is not allowed, or two start together.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lifetime is not allowed.</exception>
     internal bool CouldBeInUse(byte[] certificate, DateTimeOffset now)
@@ -45,7 +45,7 @@ public sealed record IssuerDescription(string IssuerId, int LifetimeWeeks, IRead
     // Leaves the + in base64 as it is.
     private static readonly System.Text.Json.JsonSerializerOptions Compact = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    /// <summary>One line of text to give to sites that trust this issuer. It holds nothing secret, but a site must get it in a way that nobody can change.</summary>
+    /// <summary>One line of text to give to verifiers that trust this issuer. It holds nothing secret, but a verifier must get it in a way that nobody can change.</summary>
     /// <exception cref="FormatException">Something in it is not allowed.</exception>
     public string ToText()
     {

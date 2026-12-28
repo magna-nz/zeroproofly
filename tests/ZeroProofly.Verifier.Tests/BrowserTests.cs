@@ -17,10 +17,10 @@ namespace ZeroProofly.Verifier.Tests;
 /// <summary>Section 13: proofs through the browser's Digital Credentials API.</summary>
 public class BrowserTests
 {
-    private const string Session = Site.Session;
-    private static readonly ProofPolicy Two = ProofPolicy.AllOf(MdocClaim.AgeOver18, Site.Member);
-    private static readonly ProofPolicy Either = ProofPolicy.AnyOf(Site.Over18, ProofPolicy.Require(Site.Member));
-    private readonly Site _site = new();
+    private const string Session = TestVerifier.Session;
+    private static readonly ProofPolicy Two = ProofPolicy.AllOf(MdocClaim.AgeOver18, TestVerifier.Member);
+    private static readonly ProofPolicy Either = ProofPolicy.AnyOf(TestVerifier.Over18, ProofPolicy.Require(TestVerifier.Member));
+    private readonly TestVerifier _site = new();
 
     public BrowserTests() => _site.Options = _site.Options with { Origin = Origin };
 
@@ -49,7 +49,7 @@ public class BrowserTests
                 .Set("requestInfo", Cbor.Map((Cbor.Text("zkRequest"), proof.Encode())));
             return Cbor.Map((Cbor.Text("itemsRequest"), Cbor.Embedded(items.Encode())));
         }
-        var expected = new Fields().Set("version", Cbor.Text("1.0")).Set("docRequests", Cbor.List(Items(MdocClaim.AgeOver18), Items(Site.Member))).Encode();
+        var expected = new Fields().Set("version", Cbor.Text("1.0")).Set("docRequests", Cbor.List(Items(MdocClaim.AgeOver18), Items(TestVerifier.Member))).Encode();
         Assert.Equal(Convert.ToHexString(expected), Convert.ToHexString(Base64Url.Decode(data.GetProperty("deviceRequest").GetString()!)));
     }
 
@@ -78,9 +78,9 @@ public class BrowserTests
     {
         var asked = await AskAsync(Either);
         Assert.Equal([Signed], asked.Requests.EnumerateArray().Select(r => r.GetProperty("protocol").GetString()));
-        var response = Response(await asked.ProveAsync(asked.Transcript(Signed), Site.Member));
+        var response = Response(await asked.ProveAsync(asked.Transcript(Signed), TestVerifier.Member));
         var result = await asked.ResultAsync(asked.OpenIdBody(Asked.Token(("f1", response))), Either);
-        Assert.Equal((ProofFailure.None, Site.Member), (result.Failure, result.Facts.Single().Claim));
+        Assert.Equal((ProofFailure.None, TestVerifier.Member), (result.Failure, result.Facts.Single().Claim));
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public class BrowserTests
         Assert.Equal(ProofFailure.NotAnswered, (await _site.CompleteAsync(code + "A")).Failure);
         Assert.Equal(ProofFailure.NotAnswered, (await _site.CompleteAsync(code, Two)).Failure);
         var result = await _site.CompleteAsync(code);
-        Assert.Equal((ProofFailure.None, new ProvedFact(MdocClaim.AgeOver18, Site.IssuerId), true), (result.Failure, result.Facts.Single(), result.RelayProtected));
+        Assert.Equal((ProofFailure.None, new ProvedFact(MdocClaim.AgeOver18, TestVerifier.IssuerId), true), (result.Failure, result.Facts.Single(), result.RelayProtected));
         Assert.Equal(ProofFailure.NotAnswered, (await _site.CompleteAsync(code)).Failure);
     }
 
@@ -171,10 +171,10 @@ public class BrowserTests
     {
         var asked = await AskAsync(Two);
         var transcript = asked.Transcript(Iso);
-        byte[][] documents = [await asked.ProveAsync(transcript, requestId: firstId), await asked.ProveAsync(transcript, Site.Member, secondId)];
+        byte[][] documents = [await asked.ProveAsync(transcript, requestId: firstId), await asked.ProveAsync(transcript, TestVerifier.Member, secondId)];
         var result = await asked.ResultAsync(asked.IsoBody(Response(reversed ? [documents[1], documents[0]] : documents)), Two);
-        Assert.Equal([MdocClaim.AgeOver18, Site.Member], result.Facts.Select(f => f.Claim));
-        Assert.Equal([Site.IssuerId, Site.ClubId], result.Facts.Select(f => f.IssuerId));
+        Assert.Equal([MdocClaim.AgeOver18, TestVerifier.Member], result.Facts.Select(f => f.Claim));
+        Assert.Equal([TestVerifier.IssuerId, TestVerifier.ClubId], result.Facts.Select(f => f.IssuerId));
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public class BrowserTests
     {
         var asked = await AskAsync(Two);
         var transcript = asked.Transcript(Signed);
-        var token = Asked.Token(("f0", Response(await asked.ProveAsync(transcript))), ("f1", Response(await asked.ProveAsync(transcript, Site.Member))));
+        var token = Asked.Token(("f0", Response(await asked.ProveAsync(transcript))), ("f1", Response(await asked.ProveAsync(transcript, TestVerifier.Member))));
         Assert.Equal(2, (await asked.ResultAsync(asked.OpenIdBody(token), Two)).Facts.Count);
     }
 
@@ -441,7 +441,7 @@ public class BrowserTests
         var asked = await AskAsync(Two);
         var transcript = asked.Transcript(Iso);
         async Task<byte[]> Age(int? id = null) => await asked.ProveAsync(transcript, requestId: id);
-        async Task<byte[]> Club(int? id = null) => await asked.ProveAsync(transcript, Site.Member, id);
+        async Task<byte[]> Club(int? id = null) => await asked.ProveAsync(transcript, TestVerifier.Member, id);
         static byte[] With(byte[] document, string name, byte[] value) => [(byte)(document[0] + 1), .. document[1..], .. Cbor.Text(name), .. value];
         async Task<byte[]> Shown()
         {
@@ -450,7 +450,7 @@ public class BrowserTests
         }
         var response = problem switch
         {
-            "another claim" => Response(await Age(), await asked.ProveAsync(transcript, Site.Resident)),
+            "another claim" => Response(await Age(), await asked.ProveAsync(transcript, TestVerifier.Resident)),
             "one of two" => Response(await Age()),
             "the same twice" => Response(await Age(), await Age()),
             "one more" => Response(await Age(), await Club(), await Club()),
@@ -518,7 +518,7 @@ public class BrowserTests
         foreach (var protocol in Both)
         {
             var asked = await AskAsync();
-            Assert.Equal(ProofFailure.WrongClaim, (await asked.ResultAsync(await asked.AnswerAsync(protocol, Site.Member))).Failure);
+            Assert.Equal(ProofFailure.WrongClaim, (await asked.ResultAsync(await asked.AnswerAsync(protocol, TestVerifier.Member))).Failure);
             asked = await AskAsync();
             var body = await asked.AnswerAsync(protocol);
             var trust = _site.Trust;
@@ -625,7 +625,7 @@ public class BrowserTests
     {
         foreach (var bad in new[] { "", new string('a', 1025) })
         {
-            await Assert.ThrowsAsync<ArgumentException>(() => _site.Verifier.CreateBrowserRequestAsync(bad, Site.Over18));
+            await Assert.ThrowsAsync<ArgumentException>(() => _site.Verifier.CreateBrowserRequestAsync(bad, TestVerifier.Over18));
             await Assert.ThrowsAsync<ArgumentException>(() => _site.Verifier.ReceiveBrowserAnswerAsync(bad, "application/json", new byte[2]));
         }
     }

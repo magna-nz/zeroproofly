@@ -106,7 +106,7 @@ internal sealed class ZeroKnowledgeResponse
         return read;
     }
 
-    /// <summary>Anything extra could tell the site who this is.</summary>
+    /// <summary>Anything extra could tell the verifier who this is.</summary>
     private static void RequireNothingElse(params CborFields[] maps)
     {
         var unknown = new List<string>();

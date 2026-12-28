@@ -40,7 +40,7 @@ public sealed class ProofPolicy : IEquatable<ProofPolicy>
         return new([[.. claims]]);
     }
 
-    /// <summary>Any one of up to 4 options, with one or two facts each. The site learns which option was used.</summary>
+    /// <summary>Any one of up to 4 options, with one or two facts each. The verifier learns which option was used.</summary>
     public static ProofPolicy AnyOf(params ProofPolicy[] options)
     {
         ArgumentNullException.ThrowIfNull(options);

@@ -1,6 +1,6 @@
 # Test on Android
 
-A small wallet app for Android, made with the published [Multipaz](https://github.com/openwallet-foundation/multipaz) library. One command starts our own issuers and sites on your computer, uses the app as its owner would, and checks what the sites got. The proofs are real, made on the Android device and checked by Longfellow.
+A small wallet app for Android, made with the published [Multipaz](https://github.com/openwallet-foundation/multipaz) library. One command starts our own issuers and verifiers on your computer, uses the app as its owner would, and checks what the verifiers got. The proofs are real, made on the Android device and checked by Longfellow.
 
 **It has run on an Android emulator. Nobody has run it on a real phone yet.**
 
@@ -42,9 +42,9 @@ It installs the app, uses it by tapping the screen, and removes it at the end. A
 
 | Part | What it does |
 |---|---|
-| `src/main` | The app. It opens an issuer's `openid-credential-offer://` link and a site's `openid4vp://` link, asks its owner, and collects or proves. The keys are P-256 keys in Android Keystore |
+| `src/main` | The app. It opens an issuer's `openid-credential-offer://` link and a verifier's `openid4vp://` link, asks its owner, and collects or proves. The keys are P-256 keys in Android Keystore |
 | `src/debug` | What only the test build has: trust in the test authority, for names under `.example` |
-| `trial` | Our issuers and sites, from [the other interop test](../README.md), and the code that reads the screen, types and taps |
+| `trial` | Our issuers and verifiers, from [the other interop test](../README.md), and the code that reads the screen, types and taps |
 | `run` | Builds and starts everything. It makes the test authority too, whose key stays in `build` |
 
 HTTPS is checked as usual. In the test build, names under `.example` lead to the computer through `adb reverse`, but the server's certificate must still be right for the name.
@@ -54,9 +54,9 @@ HTTPS is checked as usual. In the test build, names under `.example` lead to the
 On 28 December 2026, with Multipaz 0.103.0 on Android 15 in an emulator, all 33 checks passed:
 
 - **Collecting:** over 18 with a transaction code, and a fact of our own without one. The issuer hears nothing before the owner agrees. A wrong code gives nothing. After three wrong codes, the right one does not work either. An offer works once.
-- **Proving:** over 18, a fact of our own, and two facts from two issuers in one answer. Also after the app was closed and opened again, and for a site that is open on another device. The app shows who asks, for what, and which issuer says so.
-- **Not being recognised:** two sites get answers that differ only in the proof, its size and the time. The two proofs share no run of 16 bytes, and none of the credential's six identifying values is in them. This does not test the cryptography, which we rely on Longfellow for.
-- **Refusing:** if the owner refuses, no proof is made, and the site learns only that. The app refuses a site that asks for the credential itself instead of a proof, or that does not name itself, or whose question nothing in the app fits. The site refuses a proof from an issuer that it does not trust, an answer that is sent a second time, and a proof that was made for another request. Requests that have expired fail in the app and at the site.
+- **Proving:** over 18, a fact of our own, and two facts from two issuers in one answer. Also after the app was closed and opened again, and for a verifier that is open on another device. The app shows who asks, for what, and which issuer says so.
+- **Not being recognised:** two verifiers get answers that differ only in the proof, its size and the time. The two proofs share no run of 16 bytes, and none of the credential's six identifying values is in them. This does not test the cryptography, which we rely on Longfellow for.
+- **Refusing:** if the owner refuses, no proof is made, and the verifier learns only that. The app refuses a verifier that asks for the credential itself instead of a proof, or that does not name itself, or whose question nothing in the app fits. The verifier refuses a proof from an issuer that it does not trust, an answer that is sent a second time, and a proof that was made for another request. Requests that have expired fail in the app and at the verifier.
 - **HTTPS:** the app does not connect to a site whose certificate is from another authority or for another name.
 
 ## Numbers
@@ -67,7 +67,7 @@ On 28 December 2026, with Multipaz 0.103.0 on Android 15 in an emulator, all 33 
 |---|---|---|
 | Making a proof, usual | 0.4 s | 5.9 s |
 | Making a proof, fastest and slowest of 11 | 0.38 to 0.42 s | 5.4 to 6.9 s |
-| From the owner's yes to the site's reply, for one fact, usual | 0.9 s | 6.6 s |
+| From the owner's yes to the verifier's reply, for one fact, usual | 0.9 s | 6.6 s |
 | Reading the proof circuits, once each time the app starts | 0.3 s | 0.7 s |
 | Memory while making a proof, on top of the app's own | 145 MB | 135 MB |
 | Memory of the whole app at that moment | 344 MB | 319 MB |
@@ -80,8 +80,8 @@ The test build of the app is 16 MB. It holds the proof code for two kinds of pro
 
 ## Limits of the app
 
-- To show who asks, it must first fetch the site's request, so the site knows that the link was opened. A site can also ask which kinds of proof the app can make at that moment. If the app cannot do what is asked, it tells the site so without asking its owner.
-- It names an issuer or site without its port. For an issuer, that is where the credential was collected.
+- To show who asks, it must first fetch the verifier's request, so the verifier knows that the link was opened. A verifier can also ask which kinds of proof the app can make at that moment. If the app cannot do what is asked, it tells the verifier so without asking its owner.
+- It names an issuer or verifier without its port. For an issuer, that is where the credential was collected.
 
 ## Not tested
 

@@ -12,13 +12,13 @@ internal sealed class SettingsTrust : ITrustSource
     private sealed record Loaded(string?[] Texts, TrustSnapshot Trust);
 
     private readonly Settings _settings;
-    private readonly SiteSetup _setup;
+    private readonly VerifierSetup _setup;
     private readonly LocalIssuer? _localIssuer;
     private readonly string[] _names;
     private volatile Loaded? _loaded;
 
     /// <exception cref="InvalidOperationException">A text is missing or wrong.</exception>
-    public SettingsTrust(Settings settings, SiteSetup setup, LocalIssuer? localIssuer, TimeProvider clock, ILogger logger)
+    public SettingsTrust(Settings settings, VerifierSetup setup, LocalIssuer? localIssuer, TimeProvider clock, ILogger logger)
     {
         (_settings, _setup, _localIssuer, _names) = (settings, setup, setup.IsDevelopment ? localIssuer : null, [.. setup.Trusted.Keys]);
         try
@@ -30,7 +30,7 @@ internal sealed class SettingsTrust : ITrustSource
             throw new InvalidOperationException(e.Message, e);
         }
 
-        // Only a warning, so that one issuer cannot stop the site from starting.
+        // Only a warning, so that one issuer cannot stop the verifier from starting.
         var now = clock.GetUtcNow();
         foreach (var issuer in _loaded.Trust.Issuers.Where(i => i.Issuer.Certificates.All(c => Certificates.Read(c).NotAfter < now)))
             logger.LogWarning("Every certificate of {Issuer} has ended. Ask it for its new text.", issuer.Issuer.IssuerId);
@@ -65,7 +65,7 @@ internal sealed class SettingsTrust : ITrustSource
 
     /// <summary>Null for one that is not set, which is allowed only if there is an issuer in this app to use instead.</summary>
     private string?[] ReadTexts() => [.. _names.Select(name => _settings[$"Issuers:{name}"] ?? (_localIssuer is not null ? null
-        : throw new InvalidOperationException($"ZeroProofly:Site:Issuers:{name} is not set. The issuer gives you this text, from IssuerDescription.ToText.")))];
+        : throw new InvalidOperationException($"ZeroProofly:Verifier:Issuers:{name} is not set. The issuer gives you this text, from IssuerDescription.ToText.")))];
 
     private Loaded Load(string?[] texts)
     {
@@ -79,7 +79,7 @@ internal sealed class SettingsTrust : ITrustSource
             }
             catch (FormatException e)
             {
-                throw new FormatException($"ZeroProofly:Site:Issuers:{name} cannot be used. {e.Message}", e);
+                throw new FormatException($"ZeroProofly:Verifier:Issuers:{name} cannot be used. {e.Message}", e);
             }
         }
         RequireSeparate(issuers);

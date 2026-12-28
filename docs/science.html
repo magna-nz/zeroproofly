@@ -25,7 +25,7 @@
 <div class="nav-group"><ul>
 <li><a href="index.html">Introduction</a></li>
 <li><a href="how-it-works.html">How it works</a></li>
-<li><a href="science.html" aria-current="page">The science</a><ul class="sub-nav"><li><a href="#idea">The idea</a></li><li><a href="#credential">The credential</a></li><li><a href="#statement">What a proof states</a></li><li><a href="#longfellow">Longfellow</a></li><li><a href="#unlinkable">Why proofs cannot be matched</a></li><li><a href="#learns">What the site still learns</a></li><li><a href="#reviews">Reviews</a></li><li><a href="#limits">Limits</a></li><li><a href="#sources">Sources</a></li></ul></li>
+<li><a href="science.html" aria-current="page">The science</a><ul class="sub-nav"><li><a href="#idea">The idea</a></li><li><a href="#credential">The credential</a></li><li><a href="#statement">What a proof states</a></li><li><a href="#longfellow">Longfellow</a></li><li><a href="#unlinkable">Why proofs cannot be matched</a></li><li><a href="#learns">What the verifier still learns</a></li><li><a href="#reviews">Reviews</a></li><li><a href="#limits">Limits</a></li><li><a href="#sources">Sources</a></li></ul></li>
 </ul></div>
 <div class="nav-group"><p class="nav-label">Getting started</p><ul>
 <li><a href="install.html">Your first proof</a></li>
@@ -52,11 +52,11 @@
 <div class="eyebrow">Concepts</div>
 <h1>The science <a class="anchor" href="#idea" aria-label="Link to this section">#</a></h1>
 <p class="lede">A zero-knowledge proof shows that a statement is true, and nothing more. Here the statement is: "my bank signed a credential that says over 18, it is valid now, and I hold its key."</p>
-<p>The wallet does not send the credential. It runs a fixed program, called a <strong>circuit</strong>, over the credential, and sends a proof that the circuit said yes. The site checks that proof against the few values it may see. Everything else stays in the wallet.</p>
+<p>The wallet does not send the credential. It runs a fixed program, called a <strong>circuit</strong>, over the credential, and sends a proof that the circuit said yes. The verifier checks that proof against the few values it may see. Everything else stays in the wallet.</p>
 <figure class="zk-anim" aria-labelledby="zk-title">
 <svg viewBox="0 0 960 370" role="img" aria-labelledby="zk-title zk-desc" xmlns="http://www.w3.org/2000/svg">
 <title id="zk-title">How a proof is made, in four steps</title>
-<desc id="zk-desc">The wallet holds a credential with the fact, the issuer's signature, the device key, salts and dates. The circuit checks the hidden parts. Only "over 18: yes", the issuer and the time reach the site. A second site gets a second proof that looks unrelated to the first.</desc>
+<desc id="zk-desc">The wallet holds a credential with the fact, the issuer's signature, the device key, salts and dates. The circuit checks the hidden parts. Only "over 18: yes", the issuer and the time reach the verifier. A second verifier gets a second proof that looks unrelated to the first.</desc>
 <defs><marker id="zk-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="zk-arrowhead"/></marker></defs>
 <g class="zk-step" data-step="1">
 <rect class="zk-box" x="20" y="40" width="250" height="300" rx="18"/>
@@ -96,8 +96,8 @@
 <ol class="zk-text">
 <li data-step="1"><strong>The credential stays in the wallet.</strong> It holds the fact, and the parts that could mark the person: the issuer's signature, the device key, a random salt and the dates.</li>
 <li data-step="2"><strong>The circuit checks the hidden parts.</strong> The issuer's key signed the credential, it holds <code>age_over_18</code> with the value true, it is valid at the stated time, and the device key signed this session.</li>
-<li data-step="3"><strong>Only the answer reaches the site:</strong> over 18 is yes, which issuer vouches for it, and the time. The site checks the proof against these, and its own request.</li>
-<li data-step="4"><strong>Another site gets another proof.</strong> The wallet makes a new one each time, from new random values, so two proofs from one credential look unrelated.</li>
+<li data-step="3"><strong>Only the answer reaches the verifier:</strong> over 18 is yes, which issuer vouches for it, and the time. The verifier checks the proof against these, and its own request.</li>
+<li data-step="4"><strong>Another verifier gets another proof.</strong> The wallet makes a new one each time, from new random values, so two proofs from one credential look unrelated.</li>
 </ol>
 </figcaption>
 </figure>
@@ -117,7 +117,7 @@
 <li>Beside the digest are the wallet's public <strong>device key</strong>, and the dates from which and until which the credential is valid.</li>
 <li>The issuer signs all of this with <strong>ECDSA on the P-256 curve</strong> (ES256), in a COSE signature, and adds its certificate.</li>
 </ul>
-<p>An ordinary mdoc wallet shows the item, the signed part and the signature to the site. The site can then check the signature itself. But the signature, the device key and the digest are the same on every site where the wallet shows that credential, so sites could match them. Wallets get around this with many credentials, one for each use. A zero-knowledge proof needs no such trick.</p>
+<p>An ordinary mdoc wallet shows the item, the signed part and the signature to the verifier. The verifier can then check the signature itself. But the signature, the device key and the digest are the same on every verifier where the wallet shows that credential, so verifiers could match them. Wallets get around this with many credentials, one for each use. A zero-knowledge proof needs no such trick.</p>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Inside, simplified from SPEC.md section 3</span><span class="cb-lang">text</span></div><pre><code class="language-text">item      = { digestID: 0,
               random: 32 bytes,          the salt
@@ -137,8 +137,8 @@ issuerAuth = ECDSA P-256 signature over signed,
 <div class="prose">
 <div class="eyebrow">Step 2</div>
 <h2>What a proof states <a class="anchor" href="#statement" aria-label="Link to this section">#</a></h2>
-<p>A proof has two kinds of input. The <strong>public</strong> ones are known to both sides, and the site checks the proof against them. The <strong>hidden</strong> ones are known only to the wallet. The proof shows that hidden values exist that make the circuit say yes for these public ones.</p>
-<div class="table-wrap"><table><thead><tr><th>Public: the site gives or sees these</th><th>Hidden: they stay in the wallet</th></tr></thead><tbody>
+<p>A proof has two kinds of input. The <strong>public</strong> ones are known to both sides, and the verifier checks the proof against them. The <strong>hidden</strong> ones are known only to the wallet. The proof shows that hidden values exist that make the circuit say yes for these public ones.</p>
+<div class="table-wrap"><table><thead><tr><th>Public: the verifier gives or sees these</th><th>Hidden: they stay in the wallet</th></tr></thead><tbody>
 <tr><td>The issuer's public key, from the certificate that the wallet sends with the proof</td><td>The issuer's signature</td></tr>
 <tr><td>The document type, and the element with the value true</td><td>The item's salt, and its digest</td></tr>
 <tr><td>The time of the proof</td><td>The dates the credential is valid</td></tr>
@@ -152,7 +152,7 @@ issuerAuth = ECDSA P-256 signature over signed,
 <li>The time is from <code>validFrom</code> to <code>validUntil</code>.</li>
 <li>The device key in the signed part signed this session's transcript. So the wallet holds the private key, and made the proof for this request and no other.</li>
 </ol>
-<p>The site then knows the statement is true, if the proof system is sound, without seeing why. The site's <a href="how-it-works.html#checking">other checks</a> make sure the public inputs are the right ones: this site's own saved request, a trusted issuer whose certificate is in use, and a time within 5 minutes of now.</p>
+<p>The verifier then knows the statement is true, if the proof system is sound, without seeing why. The verifier's <a href="how-it-works.html#checking">other checks</a> make sure the public inputs are the right ones: this verifier's own saved request, a trusted issuer whose certificate is in use, and a time within 5 minutes of now.</p>
 </div>
 </div>
 </section>
@@ -169,9 +169,9 @@ issuerAuth = ECDSA P-256 signature over signed,
 <li><strong>A sumcheck protocol</strong> checks that the circuit was computed right.</li>
 </ul>
 <p>The protocol is written up as an Internet-Draft of the IRTF's Crypto Forum Research Group, <a href="https://datatracker.ietf.org/doc/draft-irtf-cfrg-longfellow/">draft-irtf-cfrg-longfellow</a>, which replaced the earlier <a href="https://datatracker.ietf.org/doc/draft-google-cfrg-libzk/">draft-google-cfrg-libzk</a>. A draft is not a standard, and may change.</p>
-<p><strong>In ZeroProofly.</strong> The site offers two circuits, and the wallet chooses. A proof is about 630 KB for one fact. Checking one took about 0.3 seconds in our test. <a href="checking.html">Checking the proofs</a> says whose code does it, and what the server needs.</p>
+<p><strong>In ZeroProofly.</strong> The verifier offers two circuits, and the wallet chooses. A proof is about 630 KB for one fact. Checking one took about 0.3 seconds in our test. <a href="checking.html">Checking the proofs</a> says whose code does it, and what the server needs.</p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">A circuit, as the site names it</span><span class="cb-lang">text</span></div><pre><code class="language-text">longfellow-libzk-v1_7_1_4151_4096_8d07...
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">A circuit, as the verifier names it</span><span class="cb-lang">text</span></div><pre><code class="language-text">longfellow-libzk-v1_7_1_4151_4096_8d07...
 
 system           longfellow-libzk-v1
 version          7
@@ -186,12 +186,12 @@ circuit_hash     8d07...</code></pre></div><p class="rail-note">The library look
 <div class="prose">
 <div class="eyebrow">Privacy</div>
 <h2>Why two proofs cannot be matched <a class="anchor" href="#unlinkable" aria-label="Link to this section">#</a></h2>
-<p>Two sites could compare what they received, to find out whether they met the same person. With a proof, they have nothing to compare:</p>
+<p>Two verifiers could compare what they received, to find out whether they met the same person. With a proof, they have nothing to compare:</p>
 <ul>
 <li><strong>The proof reveals nothing beyond its statement.</strong> That is what zero-knowledge means. Each proof is made from new random values, so two proofs from one credential are two different strings of bytes.</li>
 <li><strong>The public inputs are the same for many people.</strong> Everyone with a credential from that issuer for that fact has the same issuer key and the same element.</li>
 <li><strong>The dates do not mark anyone.</strong> They are hidden. Even so, everyone who collects in the same week gets the <a href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md#2-weekly-dates">same dates</a>.</li>
-<li><strong>The transcript and the time come from the site</strong> and the moment, not from the person.</li>
+<li><strong>The transcript and the time come from the verifier</strong> and the moment, not from the person.</li>
 </ul>
 <p>This rests on the mathematics being right. Separately, the <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">interop test</a> looks at answers from a real wallet library for anything that repeats, and finds nothing that would show who it was. That test cannot check the mathematics itself.</p>
 </div>
@@ -201,14 +201,14 @@ circuit_hash     8d07...</code></pre></div><p class="rail-note">The library look
 <div class="row row-wide">
 <div class="prose">
 <div class="eyebrow">Privacy</div>
-<h2>What the site still learns <a class="anchor" href="#learns" aria-label="Link to this section">#</a></h2>
+<h2>What the verifier still learns <a class="anchor" href="#learns" aria-label="Link to this section">#</a></h2>
 <ul>
 <li><strong>The fact.</strong> That is the point.</li>
-<li><strong>The issuer.</strong> The site needs it to decide whether to trust the answer. If few people use an issuer, that says more about them.</li>
+<li><strong>The issuer.</strong> The verifier needs it to decide whether to trust the answer. If few people use an issuer, that says more about them.</li>
 <li><strong>The time of the proof.</strong> ZeroProofly checks that it is within 5 minutes of now, and then drops it.</li>
 <li><strong>Which of its two circuits the wallet chose.</strong></li>
 </ul>
-<p>A proof cannot hide what is outside it. Cookies, accounts and IP addresses still identify people. The issuer does not learn where a credential is used, but the wallet sees every site that asks.</p>
+<p>A proof cannot hide what is outside it. Cookies, accounts and IP addresses still identify people. The issuer does not learn where a credential is used, but the wallet sees every verifier that asks.</p>
 </div>
 </div>
 </section>

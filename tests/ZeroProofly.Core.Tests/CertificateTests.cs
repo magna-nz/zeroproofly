@@ -101,7 +101,7 @@ public class CertificateTests
     [InlineData("a23456789012345678901234567890123456789012345678901234567890.b23456789012345678901234567890.example")] // Longer than a common name may be.
     public async Task Creates_a_site_certificate(string host)
     {
-        var info = Certificates.Read(await Certificates.CreateSiteAsync(Site, host, NotBefore, NotAfter));
+        var info = Certificates.Read(await Certificates.CreateVerifierAsync(Site, host, NotBefore, NotAfter));
         Assert.Equal(Site.PublicKey, info.PublicKey);
         Assert.Equal((NotBefore, NotAfter, host, null), (info.NotBefore, info.NotAfter, info.Host, info.DocType));
     }
@@ -137,7 +137,7 @@ public class CertificateTests
     [InlineData("::1")]
     public async Task Refuses_a_host_that_is_not_a_dns_name(string host)
     {
-        await Assert.ThrowsAsync<ArgumentException>(() => Certificates.CreateSiteAsync(Site, host, NotBefore, NotAfter));
+        await Assert.ThrowsAsync<ArgumentException>(() => Certificates.CreateVerifierAsync(Site, host, NotBefore, NotAfter));
         AssertRefused(host == "" ? "" : "bad host", b => b.SetNames(new GeneralName(GeneralName.DnsName, host)));
     }
 
@@ -145,7 +145,7 @@ public class CertificateTests
     public async Task Refuses_to_create_one_that_ends_before_it_starts()
     {
         await Assert.ThrowsAsync<ArgumentException>(() => Certificates.CreateIssuerAsync(Issuer, "Test", MdocClaim.AgeOver18.DocType, NotBefore, NotBefore));
-        await Assert.ThrowsAsync<ArgumentException>(() => Certificates.CreateSiteAsync(Site, "shop.example", NotAfter, NotBefore));
+        await Assert.ThrowsAsync<ArgumentException>(() => Certificates.CreateVerifierAsync(Site, "shop.example", NotAfter, NotBefore));
     }
 
     private sealed class WrongKey : ISigningKey
@@ -243,7 +243,7 @@ public class CertificateTests
     [Fact]
     public async Task Dotnet_accepts_what_we_make()
     {
-        foreach (var der in new[] { IssuerCertificate, await Certificates.CreateSiteAsync(Site, "shop.example", NotBefore, NotAfter) })
+        foreach (var der in new[] { IssuerCertificate, await Certificates.CreateVerifierAsync(Site, "shop.example", NotBefore, NotAfter) })
         {
             using var certificate = X509CertificateLoader.LoadCertificate(der);
             using var chain = new X509Chain { ChainPolicy = { TrustMode = X509ChainTrustMode.CustomRootTrust, RevocationMode = X509RevocationMode.NoCheck, VerificationTime = Now.UtcDateTime } };

@@ -162,7 +162,7 @@ public class P256Tests
         var key = new SoftwareSigningKey(OpenSslPrivateKey);
         File.WriteAllBytes(Path.Combine(folder, "ours-signature.der"), P256.ToCertificateSignature(signature));
         File.WriteAllBytes(Path.Combine(folder, "ours-issuer.der"), await Certificates.CreateIssuerAsync(key, "Our issuer", MdocClaim.AgeOver18.DocType, NotBefore, NotAfter));
-        File.WriteAllBytes(Path.Combine(folder, "ours-site.der"), await Certificates.CreateSiteAsync(key, "shop.example", NotBefore, NotAfter));
+        File.WriteAllBytes(Path.Combine(folder, "ours-site.der"), await Certificates.CreateVerifierAsync(key, "shop.example", NotBefore, NotAfter));
     }
 
     [Fact]
@@ -282,7 +282,7 @@ public class P256Tests
 public class ProvableTests
 {
     private static readonly MdocClaim Member = TestTrust.Member;
-    private static readonly byte[] SiteCertificate = Certificates.CreateSiteAsync(Site, "shop.example", NotBefore, NotAfter).Result;
+    private static readonly byte[] SiteCertificate = Certificates.CreateVerifierAsync(Site, "shop.example", NotBefore, NotAfter).Result;
 
     private static byte[] Certificate(ISigningKey key, string docType, int startWeek = 0) => Certificates.CreateIssuerAsync(key, "Test", docType, NotBefore.AddDays(7 * startWeek), NotAfter).Result;
     private static TrustedIssuer Trusted(byte[][] certificates, params MdocClaim[] claims) => new(new("https://id.example", 2, certificates), claims.ToHashSet());
@@ -297,7 +297,7 @@ public class ProvableTests
         Refused("two document types", Trusted([IssuerCertificate], MdocClaim.AgeOver18, MdocClaim.AgeOver18 with { Namespace = "eu.europa.ec.av.1.staff" }));
         Refused("another document type", Trusted([IssuerCertificate], Member));
         Refused("another document type", Trusted([IssuerCertificate, Certificate(Device, Member.DocType, 1)], MdocClaim.AgeOver18));
-        Refused("site's certificate", Trusted([SiteCertificate], MdocClaim.AgeOver18));
+        Refused("verifier's certificate", Trusted([SiteCertificate], MdocClaim.AgeOver18));
         Refused("same time", Trusted([IssuerCertificate, Certificate(Device, MdocClaim.AgeOver18.DocType)], MdocClaim.AgeOver18));
         Assert.Throws<FormatException>(() => new IssuerDescription("https://id.example", 2, [SiteCertificate]).ToText());
     }

@@ -16,7 +16,7 @@ using ZeroProofly.Verifier.OpenId;
 namespace ZeroProofly.Verifier.Tests.Support;
 
 /// <summary>Everything a site depends on, with ways to break each part.</summary>
-internal sealed class Site : ITrustSource, IKeyRing
+internal sealed class TestVerifier : ITrustSource, IKeyRing
 {
     public const string Session = "session-cookie-1";
     public const string IssuerId = "https://id.example";
@@ -26,7 +26,7 @@ internal sealed class Site : ITrustSource, IKeyRing
     /// <summary>Each document type has its own issuer, because a proof does not say which type it came from.</summary>
     public static readonly CertifiedKey Club = NewIssuer(61, Member.DocType), City = NewIssuer(62, Resident.DocType);
     public static readonly ProofPolicy Over18 = ProofPolicy.Require(MdocClaim.AgeOver18);
-    private static readonly byte[] Certificate = Certificates.CreateSiteAsync(TestKeys.Site, "shop.example", TestKeys.NotBefore, TestKeys.NotAfter).Result;
+    private static readonly byte[] Certificate = Certificates.CreateVerifierAsync(TestKeys.Site, "shop.example", TestKeys.NotBefore, TestKeys.NotAfter).Result;
 
     public TestClock Clock { get; } = new(TestKeys.Now);
     public SpyStore Store { get; }
@@ -48,7 +48,7 @@ internal sealed class Site : ITrustSource, IKeyRing
     private OpenIdVerifier? _verifier;
     public OpenIdVerifier Verifier => _verifier ??= NewVerifier();
 
-    public Site() => Store = new SpyStore(new InMemoryTransactionStore(Clock));
+    public TestVerifier() => Store = new SpyStore(new InMemoryTransactionStore(Clock));
 
     public OpenIdVerifier NewVerifier() => new(Options, this, this, Store, Clock);
 
@@ -92,7 +92,7 @@ internal sealed class Site : ITrustSource, IKeyRing
 }
 
 /// <summary>A request, with what a wallet needs to answer it.</summary>
-internal sealed class Asked(Site site, string link, string requestId, SignedJwt jwt)
+internal sealed class Asked(TestVerifier site, string link, string requestId, SignedJwt jwt)
 {
     public string Link => link;
     public string RequestId => requestId;
@@ -107,7 +107,7 @@ internal sealed class Asked(Site site, string link, string requestId, SignedJwt 
     {
         device ??= new SoftwareSigningKey(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
         claim ??= MdocClaim.AgeOver18;
-        issuer ??= claim.DocType == Site.Member.DocType ? Site.Club : claim.DocType == Site.Resident.DocType ? Site.City : TestKeys.CertifiedIssuer;
+        issuer ??= claim.DocType == TestVerifier.Member.DocType ? TestVerifier.Club : claim.DocType == TestVerifier.Resident.DocType ? TestVerifier.City : TestKeys.CertifiedIssuer;
         var credential = await IssuerSigned.CreateAsync(issuer, claim, device.PublicKey, dates ?? ValidityPeriod.For(TestKeys.Now, 2));
         return await PretendProofs.CreateAsync(credential, device, claim, issuer.CertificateDer, transcript ?? Transcript, site.Clock.Now);
     }

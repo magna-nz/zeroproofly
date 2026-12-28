@@ -25,7 +25,7 @@ public static class IssuerHosting
     /// <see cref="ITransactionStore"/>. Refused requests are logged without personal data.
     /// </summary>
     /// <typeparam name="TAttributes">Your user records. Created for each question, so it may use a database context.</typeparam>
-    /// <param name="keys">The issuer's signing keys. Not shared with a site in the same app, which has its own.</param>
+    /// <param name="keys">The issuer's signing keys. Not shared with a verifier in the same app, which has its own.</param>
     /// <exception cref="InvalidOperationException">This app already has an issuer.</exception>
     public static IServiceCollection AddZeroProoflyIssuer<TAttributes>(this IServiceCollection services, OpenIdIssuerOptions options, Func<IServiceProvider, IKeyRing> keys)
         where TAttributes : class, IAttributeSource

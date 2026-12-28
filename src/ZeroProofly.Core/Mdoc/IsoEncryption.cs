@@ -28,7 +28,7 @@ internal static class IsoEncryption
         return Base64Url.Encode(writer.Encode());
     }
 
-    /// <summary>For a wallet: the site's key, x and y.</summary>
+    /// <summary>For a wallet: the verifier's key, x and y.</summary>
     /// <exception cref="MalformedMdocException">The request's <c>encryptionInfo</c> is not allowed.</exception>
     public static byte[] ReadKey(string info)
     {

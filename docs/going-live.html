@@ -54,7 +54,7 @@
 <p class="lede">This is a preview, so think hard before you use it with real people. If you do, or to try a real set-up, this is what it needs.</p>
 <ul>
 <li>You have read the <a href="security.html#limits">limits</a>, and can live with them.</li>
-<li>Your site <a href="checking.html">checks real proofs</a>, on Linux x64, with enough memory.</li>
+<li>Your verifier <a href="checking.html">checks real proofs</a>, on Linux x64, with enough memory.</li>
 <li>Your <a href="#keys">keys</a> are in a secret store, and you know when they end.</li>
 <li>Your <a href="#storage">storage</a> is Redis or Valkey, and it survives a restart.</li>
 <li>Your <a href="#proxy">proxy</a> lets large answers through.</li>
@@ -74,18 +74,18 @@
 <h2>Keys <a class="anchor" href="#keys" aria-label="Link to this section">#</a></h2>
 <p>Each app has its own key and a certificate that it signs itself. You do not buy one. They are settings, so they can come from any .NET configuration source.</p>
 <div class="table-wrap"><table><thead><tr><th>Setting</th><th>What it is</th></tr></thead><tbody>
-<tr><td><code>ZeroProofly:Site:Key</code></td><td><strong>Secret.</strong> Signs requests</td></tr>
-<tr><td><code>ZeroProofly:Site:Certificate</code></td><td>Public. Names your host</td></tr>
-<tr><td><code>ZeroProofly:Site:Issuers:{name}</code></td><td>Public. The text from each issuer that you trust</td></tr>
+<tr><td><code>ZeroProofly:Verifier:Key</code></td><td><strong>Secret.</strong> Signs requests</td></tr>
+<tr><td><code>ZeroProofly:Verifier:Certificate</code></td><td>Public. Names your host</td></tr>
+<tr><td><code>ZeroProofly:Verifier:Issuers:{name}</code></td><td>Public. The text from each issuer that you trust</td></tr>
 <tr><td><code>ZeroProofly:Issuer:Key</code></td><td><strong>Secret.</strong> Signs credentials</td></tr>
 <tr><td><code>ZeroProofly:Issuer:Certificate</code></td><td>Public. Names the document type of your facts</td></tr>
 <tr><td><code>ZeroProofly:Issuer:NonceKey</code></td><td><strong>Secret.</strong> 32 random bytes in base64, the same on every server</td></tr>
 </tbody></table></div>
-<p>In an environment variable, write two underscores for each colon: <code>ZeroProofly__Site__Key</code>.</p>
+<p>In an environment variable, write two underscores for each colon: <code>ZeroProofly__Verifier__Key</code>.</p>
 <p><strong>Use an issuer's key for one document type only, for ever.</strong> With two, someone could pass one fact off as the other. <a href="facts.html#second-issuer">Why, and what to do instead.</a></p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Make keys, on a computer you trust</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Keys.cs">// For a site: its host.
-Console.WriteLine(await NewKey.ForSiteAsync("shop.example"));
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Make keys, on a computer you trust</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Keys.cs">// For a verifier: its host.
+Console.WriteLine(await NewKey.ForVerifierAsync("shop.example"));
 
 // For an issuer: its name, and the document type of its facts.
 Console.WriteLine(await NewKey.ForIssuerAsync("Example Bank", "eu.europa.ec.av.1"));</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Make a nonce key</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">openssl rand -base64 32</code></pre></div><p class="rail-note">Each key prints two texts: the secret key and the public certificate. Never put the key in source control or a log.</p></div>
@@ -97,13 +97,13 @@ Console.WriteLine(await NewKey.ForIssuerAsync("Example Bank", "eu.europa.ec.av.1
 <ol>
 <li>Make a replacement, as shown here. It starts on a Monday, at least two days away.</li>
 <li>Put the new key and certificate beside the old ones, with a space between them, on every server.</li>
-<li>If you are an issuer, give every site your <a href="issuer.html#for-sites">new text</a> before that Monday. A site that still has the old text refuses proofs from the new key.</li>
+<li>If you are an issuer, give every verifier your <a href="issuer.html#for-verifiers">new text</a> before that Monday. A verifier that still has the old text refuses proofs from the new key.</li>
 <li>Take the old key away once the new one has started. An issuer keeps the old <em>certificate</em> in the setting until its last credentials have ended.</li>
 </ol>
 <h3>Using a key service</h3>
-<p>To keep a key in a key service, such as a cloud HSM, implement <code>ISigningKey</code> and <code>IKeyRing</code>, and set <code>Keys</code> in the set-up. The service must sign with P-256 and SHA-256. <code>Certificates.CreateIssuerAsync</code> and <code>Certificates.CreateSiteAsync</code> make the certificate. There is no ready-made package for any service.</p>
+<p>To keep a key in a key service, such as a cloud HSM, implement <code>ISigningKey</code> and <code>IKeyRing</code>, and set <code>Keys</code> in the set-up. The service must sign with P-256 and SHA-256. <code>Certificates.CreateIssuerAsync</code> and <code>Certificates.CreateVerifierAsync</code> make the certificate. There is no ready-made package for any service.</p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Make replacements</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Keys.cs">Console.WriteLine(await NewKey.ForSiteAsync("shop.example", isReplacement: true));
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Make replacements</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Keys.cs">Console.WriteLine(await NewKey.ForVerifierAsync("shop.example", isReplacement: true));
 Console.WriteLine(await NewKey.ForIssuerAsync("Example Bank", "eu.europa.ec.av.1", isReplacement: true));</code></pre></div></div>
 </div>
 </section>
@@ -116,7 +116,7 @@ Console.WriteLine(await NewKey.ForIssuerAsync("Example Bank", "eu.europa.ec.av.1
 <ul>
 <li><strong>The policy must be <code>noeviction</code>.</strong> Otherwise Redis could forget that a code was used, and it would work again. The library checks this, and refuses to work with another policy.</li>
 <li><strong>Turn on persistence.</strong> An issuer also remembers which document type each key has signed. If you lose that, or restore an old backup, make new keys before you change your facts to another type.</li>
-<li><strong>Give the issuer and the site separate stores.</strong> At least give them different values for <code>KeyPrefix</code>.</li>
+<li><strong>Give the issuer and the verifier separate stores.</strong> At least give them different values for <code>KeyPrefix</code>.</li>
 <li>Use TLS and a password. The store holds user IDs, and keys for answers that are on their way.</li>
 </ul>
 <p>Without Redis, <code>InMemoryTransactionStore</code> works for one server only, and it forgets everything at a restart. Never use it for an issuer in production.</p>
@@ -131,16 +131,16 @@ appendonly yes</code></pre></div><p class="rail-note"><code>ConnectionStrings:Re
 <div class="prose">
 <div class="eyebrow">Network</div>
 <h2>Behind a proxy <a class="anchor" href="#proxy" aria-label="Link to this section">#</a></h2>
-<p><strong>Raise the limit on the size of a request.</strong> An answer is about 630 KB for one fact and 1.25 MB for two, and the site accepts up to 1.5 MiB. nginx refuses anything over 1 MB unless you change it. <code>client_max_body_size 2m;</code> is enough. Check other proxies, gateways and firewalls for a similar limit.</p>
+<p><strong>Raise the limit on the size of a request.</strong> An answer is about 630 KB for one fact and 1.25 MB for two, and the verifier accepts up to 1.5 MiB. nginx refuses anything over 1 MB unless you change it. <code>client_max_body_size 2m;</code> is enough. Check other proxies, gateways and firewalls for a similar limit.</p>
 <p><strong>Pass on the visitor's address.</strong> Otherwise every visitor seems to come from the proxy, and they all share one rate limit. In ASP.NET Core, set up forwarded headers. Accept them only from your own proxy, because anyone can send that header.</p>
 <p><strong>Keep these addresses public, on HTTPS:</strong></p>
 <div class="table-wrap"><table><thead><tr><th>App</th><th>Addresses that wallets call</th></tr></thead><tbody>
-<tr><td>Site</td><td><code>/zeroproofly/request/…</code>, <code>/zeroproofly/response/…</code>. The browser also opens <code>/zeroproofly/return</code></td></tr>
+<tr><td>Verifier</td><td><code>/zeroproofly/request/…</code>, <code>/zeroproofly/response/…</code>. The browser also opens <code>/zeroproofly/return</code></td></tr>
 <tr><td>Issuer</td><td><code>/.well-known/openid-credential-issuer</code>, <code>/.well-known/oauth-authorization-server</code>, <code>/nonce</code>, <code>/token</code>, <code>/credential</code></td></tr>
 </tbody></table></div>
 <p>The address that you give to <code>AddZeroProoflyVerifier</code> or <code>AddZeroProoflyIssuer</code> must be the public one, such as <code>https://shop.example</code>, with no path.</p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">nginx, for a site</span><span class="cb-lang">text</span></div><pre><code class="language-text">server {
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">nginx, for a verifier</span><span class="cb-lang">text</span></div><pre><code class="language-text">server {
     listen 443 ssl;
     server_name shop.example;
     ssl_certificate     /etc/nginx/shop.crt;
@@ -162,7 +162,7 @@ appendonly yes</code></pre></div><p class="rail-note"><code>ConnectionStrings:Re
 <div class="prose">
 <div class="eyebrow">Network</div>
 <h2>Clocks <a class="anchor" href="#clocks" aria-label="Link to this section">#</a></h2>
-<p>Keep your servers' clocks right, with NTP. A site refuses a proof whose time is more than 5 minutes from its own, with <code>NotValidNow</code>. An issuer has the same limit for what wallets send it.</p>
+<p>Keep your servers' clocks right, with NTP. A verifier refuses a proof whose time is more than 5 minutes from its own, with <code>NotValidNow</code>. An issuer has the same limit for what wallets send it.</p>
 <p>All dates are in UTC. Credentials start on a Monday at 00:00, and by default they last until two weeks after that week has ended. So each one is good for between 2 and 3 weeks.</p>
 </div>
 </div>
@@ -195,12 +195,12 @@ appendonly yes</code></pre></div><p class="rail-note"><code>ConnectionStrings:Re
 <div class="prose">
 <div class="eyebrow">Running it</div>
 <h2>Watching it <a class="anchor" href="#watching" aria-label="Link to this section">#</a></h2>
-<p>Add the health checks. They test the keys and the storage, and for a site also the list of trusted issuers.</p>
-<p>For a site, add <a href="checking.html#health"><code>AddZeroProoflyLongfellow</code></a> too. It finds a proof checker that has stopped working. The site's own check does not try it.</p>
+<p>Add the health checks. They test the keys and the storage, and for a verifier also the list of trusted issuers.</p>
+<p>For a verifier, add <a href="checking.html#health"><code>AddZeroProoflyLongfellow</code></a> too. It finds a proof checker that has stopped working. The verifier's own check does not try it.</p>
 <p>Watch the log for <code>CheckUnavailable</code> as well. It means that a visitor's proof could not be checked at all, for example because the server was too busy.</p>
 <p>The libraries log why a proof or a wallet's request was refused, and never log codes, tokens, attributes or credentials.</p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">A site</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Website/Program.cs">builder.Services.AddHealthChecks().AddZeroProoflyVerifier().AddZeroProoflyLongfellow();
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">A verifier</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Website/Program.cs">builder.Services.AddHealthChecks().AddZeroProoflyVerifier().AddZeroProoflyLongfellow();
 // ...
 app.MapHealthChecks("/health");</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">An issuer</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Issuer/Program.cs">builder.Services.AddHealthChecks().AddZeroProoflyIssuer();</code></pre></div></div>
 </div>

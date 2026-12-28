@@ -54,7 +54,7 @@
 <p class="lede">A fact does not have to be an age. It can be any yes/no question that you can answer from your own records.</p>
 <p>A fact has a name, a version, a document type and a rule.</p>
 <ul>
-<li><strong>The name and version</strong> make the element, here <code>member_v1</code>. It can have 30 characters at most. When you change a rule, use a new version. Otherwise sites would trust a yes that now means something else.</li>
+<li><strong>The name and version</strong> make the element, here <code>member_v1</code>. It can have 30 characters at most. When you change a rule, use a new version. Otherwise verifiers would trust a yes that now means something else.</li>
 <li><strong>The document type</strong> is a name that is yours, such as <code>example.club.facts.1</code>. Names under <code>eu.europa.ec.av</code> are only for ages.</li>
 <li><strong>The rule</strong> reads values that you set for each user.</li>
 </ul>
@@ -79,8 +79,8 @@
 <h2>Why it needs a second issuer <a class="anchor" href="#second-issuer" aria-label="Link to this section">#</a></h2>
 <p><strong>One issuer can state facts of one document type only.</strong> "Over 18" has the type <code>eu.europa.ec.av.1</code>. Your own fact has another. So if you want both, you need two issuers: two apps, each with its own address, key and store.</p>
 <p>This is a limit of the proofs. A proof shows that a certain key signed the fact. The document type is only what the wallet says it is. If one key signed two types, a dishonest wallet could pass one fact off as the other.</p>
-<p>The library enforces it. An issuer with two types does not start. An issuer remembers in its store which type each key has signed, and refuses another. A site refuses an issuer that it trusts for two types.</p>
-<p>A site can ask for facts from both issuers in one go. See <a href="site.html#several">Several facts</a>.</p>
+<p>The library enforces it. An issuer with two types does not start. An issuer remembers in its store which type each key has signed, and refuses another. A verifier refuses an issuer that it trusts for two types.</p>
+<p>A verifier can ask for facts from both issuers in one go. See <a href="site.html#several">Several facts</a>.</p>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">The club has an app of its own</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Club.cs">builder.Services.AddZeroProoflyIssuer&lt;ClubRecords&gt;("https://club.example", issuer =&gt;
 {
@@ -91,8 +91,8 @@
     }
 });</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Two keys, one for each type</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Keys.cs">// For an issuer: its name, and the document type of its facts.
 Console.WriteLine(await NewKey.ForIssuerAsync("Example Bank", "eu.europa.ec.av.1"));
-Console.WriteLine(await NewKey.ForIssuerAsync("Example Club", "example.club.facts.1"));</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">A site that trusts both</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">site.Trust("ExampleBank", MdocClaim.AgeOver18);
-site.Trust("ExampleClub", Member);</code></pre></div></div>
+Console.WriteLine(await NewKey.ForIssuerAsync("Example Club", "example.club.facts.1"));</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">A verifier that trusts both</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">verifier.Trust("ExampleBank", MdocClaim.AgeOver18);
+verifier.Trust("ExampleClub", Member);</code></pre></div></div>
 </div>
 </section>
 <section class="section" id="rules">

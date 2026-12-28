@@ -4,11 +4,27 @@ using ZeroProofly.Core.Trust;
 
 namespace ZeroProofly.EuAge.Tests.Support;
 
-/// <summary>A clock that moves only when told to. Its timers are real ones, which these tests do not start.</summary>
+/// <summary>
+/// A clock that moves only when told to. Its timestamp moves forward with it, but not back, as a real one does when the wall clock is set back.
+/// Its timers are real ones, which these tests do not start.
+/// </summary>
 internal sealed class Clock(DateTimeOffset now) : TimeProvider
 {
-    public DateTimeOffset Now { get; set; } = now;
+    private long _timestamp;
+
+    public DateTimeOffset Now
+    {
+        get;
+        set
+        {
+            if (value > field) _timestamp += (value - field).Ticks;
+            field = value;
+        }
+    } = now;
+
     public override DateTimeOffset GetUtcNow() => Now;
+    public override long GetTimestamp() => _timestamp;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 }
 
 /// <summary>Answers from pages that a test set. Remembers every address asked for.</summary>

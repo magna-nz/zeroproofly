@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/mark.svg" alt="ZeroProofly logo: a zero with a tick inside" width="96" />
   <h1>ZeroProofly</h1>
-  <p><strong>.NET libraries that let a person prove one fact, such as being over 18, without showing who they are.</strong></p>
+  <p><strong>Let a person prove one fact, such as being over 18, without showing who they are.</strong></p>
   <p>
     <a href="https://github.com/magna-nz/zeroproofly/actions/workflows/ci.yml"><img src="https://github.com/magna-nz/zeroproofly/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
     <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10" /></a>

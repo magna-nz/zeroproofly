@@ -57,10 +57,12 @@ They are on [NuGet](https://www.nuget.org/packages?q=ZeroProofly), as previews.
 
 ## Supported Wallets
 
-| Wallet | What works | Not tried yet |
+| Wallet | Collects from an issuer | Answers a verifier |
 |---|---|---|
-| **The EU's age verification app** | On an Android emulator, a debug build collects from a test issuer made with `ZeroProofly.EuAge.Issuer`, and our verifiers accept what it sends: a proof through the browser, or a credential without one through the EU's `av://` link. Verifiers meet the EU's rules for verifiers, except the issuer list. [Details](https://magna-nz.github.io/zeroproofly/standards.html#wallets) | The released app, a real phone, and a production issuer |
-| **[Multipaz](https://github.com/openwallet-foundation/multipaz)** | On an Android emulator, Multipaz's own wallet app, a development build, collects from our issuers and proves to our verifiers, from a link and through Chrome. Its library does the same in the [interop test](interop/README.md) and in our [Android test app](interop/android/README.md) | A real phone, and the normal build of its wallet app |
+| **The EU's age verification app** | ✅ | ✅ |
+| **[Multipaz](https://github.com/openwallet-foundation/multipaz)** | ✅ | ✅ |
+
+Both were tested with development builds on an Android emulator. A real phone and the released apps are next. [What was tested, and how](https://magna-nz.github.io/zeroproofly/standards.html#wallets).
 
 ## Limits
 

@@ -55,7 +55,7 @@ They are on [NuGet](https://www.nuget.org/packages?q=ZeroProofly), as previews.
 | `ZeroProofly.Redis` | Shared storage, for an app on more than one server |
 | `ZeroProofly.Testing` | Testing without a phone, with a pretend wallet |
 
-## Wallets
+## Supported Wallets
 
 | Wallet | What works | Not tried yet |
 |---|---|---|

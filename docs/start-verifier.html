@@ -73,11 +73,11 @@
 <div class="prose">
 <div class="eyebrow">Step 1</div>
 <h2>Install <a class="anchor" href="#install" aria-label="Link to this section">#</a></h2>
-<p>Nothing is on NuGet yet, so <a href="install.html#your-app">refer to the projects</a> in your copy of the code.</p>
+<p>Add <a href="install.html#your-app">the packages</a> to your app. They are previews, so the commands need <code>--prerelease</code>.</p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Add it to an app beside your copy</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet add reference ../zeroproofly/src/ZeroProofly.Verifier.AspNetCore
-dotnet add reference ../zeroproofly/src/ZeroProofly.Longfellow
-dotnet add reference ../zeroproofly/src/ZeroProofly.Redis</code></pre></div></div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Add it to your app</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet add package ZeroProofly.Verifier.AspNetCore --prerelease
+dotnet add package ZeroProofly.Longfellow --prerelease
+dotnet add package ZeroProofly.Redis --prerelease</code></pre></div></div>
 </div>
 </section>
 <section class="section" id="configure">

@@ -13,15 +13,6 @@
 
 > **This is currently in preview.** See [what works](STATUS.md) and the [limits](https://magna-nz.github.io/zeroproofly/security.html#limits).
 
-## Where to start
-
-A **verifier** is the website or app that asks for a fact. It is also called a site, or a relying party in the EU's texts.
-
-| You are | With the EU's age app | With a wallet built with Multipaz |
-|---|---|---|
-| **An issuer** | `ZeroProofly.EuAge.Issuer`. [Guide](https://magna-nz.github.io/zeroproofly/start-eu-issuer.html) | `ZeroProofly.Issuer.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-issuer.html) |
-| **A verifier** | `ZeroProofly.EuAge`, with `ZeroProofly.Verifier.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-eu-verifier.html) | `ZeroProofly.Verifier.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-verifier.html) |
-
 ## What it is
 
 ZeroProofly is a .NET library for the two server sides:
@@ -30,6 +21,15 @@ ZeroProofly is a .NET library for the two server sides:
 - **Verifiers** ask for zero-knowledge proofs and check them, with OpenID4VP or the browser's Digital Credentials API. `ZeroProofly.Longfellow` checks the mathematics.
 
 **It is not a wallet, and nothing in it runs on a phone.** It uses the standards that the EU chose for age verification: ISO mdoc, OpenID4VCI, OpenID4VP and Longfellow. It is not only for age: an issuer can also give [facts of its own](https://magna-nz.github.io/zeroproofly/facts.html), such as "club member".
+
+## Where to start
+
+A **verifier** is the website or app that asks for a fact. It is also called a site, or a relying party in the EU's texts.
+
+| You are | With the EU's age app | With a wallet built with Multipaz |
+|---|---|---|
+| **An issuer** | `ZeroProofly.EuAge.Issuer`. [Guide](https://magna-nz.github.io/zeroproofly/start-eu-issuer.html) | `ZeroProofly.Issuer.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-issuer.html) |
+| **A verifier** | `ZeroProofly.EuAge`, with `ZeroProofly.Verifier.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-eu-verifier.html) | `ZeroProofly.Verifier.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-verifier.html) |
 
 ## How it works
 
@@ -43,7 +43,7 @@ Two proofs from one credential cannot be matched, so two verifiers cannot find o
 
 ## Packages
 
-Nothing is on NuGet yet.
+They are on [NuGet](https://www.nuget.org/packages?q=ZeroProofly), as previews.
 
 | Package | What it is for |
 |---|---|
@@ -78,7 +78,7 @@ dotnet run --project samples/Over18
 
 It runs an issuer, a shop and a pretend wallet on your computer. The proofs in it are pretend ones, which hide nothing. [samples/Issuer](samples/Issuer) and [samples/Website](samples/Website) are two apps to copy, and [samples/Website.Tests](samples/Website.Tests) shows how to test them.
 
-Nothing is on NuGet yet, so [refer to the projects in your copy](https://magna-nz.github.io/zeroproofly/install.html#your-app) for now.
+To use it in your own app, [add the packages](https://magna-nz.github.io/zeroproofly/install.html#your-app).
 
 ## Verifier
 

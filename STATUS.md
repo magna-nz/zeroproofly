@@ -2,7 +2,7 @@
 
 Last updated 28 December 2026. Every pull request that changes something here updates this page. [SPEC.md](SPEC.md) says how it works, and [OPEN.md](OPEN.md) lists open questions and loose ends.
 
-**In short:** ZeroProofly is a .NET library for issuers and verifiers. It is not a wallet, and nothing in it runs on a phone. The issuer, the verifier and their tests work, also with a real wallet library and real proofs. It is a preview: nothing is on NuGet, nobody outside the project has reviewed it, and it has been tried on an Android emulator but not yet on a real phone.
+**In short:** ZeroProofly is a .NET library for issuers and verifiers. It is not a wallet, and nothing in it runs on a phone. The issuer, the verifier and their tests work, also with a real wallet library and real proofs. It is a preview: nobody outside the project has reviewed it, and it has been tried on an Android emulator but not yet on a real phone.
 
 ## Works
 
@@ -21,11 +21,11 @@ Last updated 28 December 2026. Every pull request that changes something here up
 | Storage shared by several servers, with Redis | Tests with a real Redis |
 | Signed trust lists | Unit and web server tests |
 | [Documentation site](https://magna-nz.github.io/zeroproofly/), from [docs](docs), and the C# that it shows | [A script](.github/scripts/check-docs.py), and [an app](docs/code) that runs most of the C# |
+| Packages on NuGet, as previews. The first version is `0.1.0-preview.1` | [The release workflow](.github/workflows/release.yml), which tests and checks them before it publishes |
 | Testing an app without a phone, with a pretend wallet and pretend proofs | Its own tests, and the samples |
 
 ## Not done yet
 
-- [ ] The first release on NuGet. The workflow for it is written, but has never run
 - [ ] A test on a real phone. The Android test app is ready for it, but has only run in an emulator
 - [ ] A test of the EU's real app sending a credential without a proof, or using the `av://` link
 - [ ] A test with an EU issuer in production, such as Denmark's AltID

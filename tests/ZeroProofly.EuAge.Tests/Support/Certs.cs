@@ -74,6 +74,23 @@ internal static class Certs
         return builder.Build(issuer, BigInteger.One, nextUpdate, HashAlgorithmName.SHA256, issuer.GetRSAPublicKey() is null ? null : RSASignaturePadding.Pkcs1, thisUpdate);
     }
 
+    /// <summary>A revocation list that puts these certificates on hold.</summary>
+    public static byte[] HoldCrl(X509Certificate2 issuer, DateTimeOffset thisUpdate, DateTimeOffset nextUpdate, params X509Certificate2[] held)
+    {
+        var builder = new CertificateRevocationListBuilder();
+        foreach (var certificate in held) builder.AddEntry(certificate, thisUpdate, X509RevocationReason.CertificateHold);
+        return builder.Build(issuer, BigInteger.One, nextUpdate, HashAlgorithmName.SHA256, null, thisUpdate);
+    }
+
+    /// <summary>A revocation list that names these serial numbers, and these certificates.</summary>
+    public static byte[] Crl(X509Certificate2 issuer, DateTimeOffset thisUpdate, DateTimeOffset nextUpdate, IEnumerable<byte[]> serials, params X509Certificate2[] revoked)
+    {
+        var builder = new CertificateRevocationListBuilder();
+        foreach (var serial in serials) builder.AddEntry(serial, thisUpdate);
+        foreach (var certificate in revoked) builder.AddEntry(certificate, thisUpdate);
+        return builder.Build(issuer, BigInteger.One, nextUpdate, HashAlgorithmName.SHA256, null, thisUpdate);
+    }
+
     /// <summary>The addresses of its lists, as text.</summary>
     public static string[] Crls(X509Certificate2 certificate)
     {

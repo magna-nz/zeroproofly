@@ -47,19 +47,37 @@ public sealed record EuAgeTrustOptions
     } = TimeSpan.FromHours(1);
 
     /// <summary>
+    /// How long the list held is used after it was last fetched, if later fetches fail. Then none of its issuers is trusted until a fetch works again.
+    /// The same list fetched again counts as fetched. 7 days if not set. One hour to 30 days, and longer than <see cref="RefreshAfter"/>.
+    /// </summary>
+    public TimeSpan MaxAge
+    {
+        get;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, TimeSpan.FromHours(1));
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, TimeSpan.FromDays(30));
+            field = value;
+        }
+    } = TimeSpan.FromDays(7);
+
+    /// <summary>
     /// Keeps the highest sequence through a restart, for example <c>RedisTransactionStore</c>. Without it, a server that restarts could accept an older
-    /// list that has not reached its next update. If it fails, a new list is not accepted, and the one in use stays until its next update.
+    /// list that has not reached its next update. If it fails, a new list is not accepted, and the one in use stays until its next update or its
+    /// <see cref="MaxAge"/>.
     /// </summary>
     public ITrustListHistory? History { get; init; }
 }
 
 /// <summary>
 /// Trusts the issuers on the EU's age verification list, for proofs of age only. Fetches the list over HTTPS in the background, never while a visitor waits,
-/// and keeps the last good one. Once that one is past its next update, none of its issuers is trusted.
+/// and keeps the last good one. Once that one is past its next update, or was last fetched longer ago than <see cref="EuAgeTrustOptions.MaxAge"/>,
+/// none of its issuers is trusted.
 /// </summary>
 /// <remarks>
 /// <para>Each recognised proof of age service becomes one <see cref="AuthorityIssuer"/>, with the ID <c>eu-av:&lt;country&gt;:&lt;16 hex digits&gt;</c>, the
 /// start of the SHA-256 of its first certificate with a P-256 key. Its certificates are the anchors. Those without a P-256 key are left out, with a warning.</para>
+/// <para>Providers that share a key are all left out, with a warning. This is judged over the whole list, before the countries are chosen.</para>
 /// <para>The <see cref="HttpClient"/> must not follow redirects. A redirect is refused. Keep one instance for the life of the app.</para>
 /// </remarks>
 public sealed class EuAgeTrustSource : ITrustSource, IDisposable
@@ -79,7 +97,12 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
     private readonly SemaphoreSlim _oneAtATime = new(1, 1);
     private readonly IDisposable[] _owned;
 
-    private sealed record Loaded(EuAgeListContent Content, TrustSnapshot Snapshot);
+    /// <param name="FetchedAt">When this list was last fetched and accepted.</param>
+    private sealed record Loaded(EuAgeListContent Content, TrustSnapshot Snapshot, DateTimeOffset FetchedAt)
+    {
+        /// <summary>1 once the warning for <see cref="EuAgeTrustOptions.MaxAge"/> is given.</summary>
+        public int WarnedTooOld;
+    }
     private volatile Loaded? _loaded;
     private volatile Exception? _failure;
     /// <summary>The warnings given for the list held. Only the one refresh at a time touches it.</summary>
@@ -116,6 +139,8 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
             }
         }
         list = list with { Signers = Array.AsReadOnly(list.Signers.Select(s => (byte[])[.. s]).ToArray()) };
+        if (options is not null && options.MaxAge <= options.RefreshAfter)
+            throw new ArgumentException("The list's MaxAge must be longer than its RefreshAfter.", nameof(options));
 
         (_http, _list, _checks, _options, _clock, _owned) = (http, list, checks, options ?? new EuAgeTrustOptions(), clock ?? TimeProvider.System, owned);
         _claims = _options.Ages.Select(age => MdocClaim.AgeOver18 with { Element = $"age_over_{age:00}" }).ToFrozenSet();
@@ -135,6 +160,12 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
         if (loaded is null) throw new TrustUnavailableException("The EU's age verification list has not been read yet, so none of its issuers is trusted.", _failure);
         if (_clock.GetUtcNow() >= loaded.Content.NextUpdate)
             throw new TrustUnavailableException($"The EU's age verification list was due for an update on {loaded.Content.NextUpdate:u}, so none of its issuers is trusted.", _failure);
+        if (_clock.GetUtcNow() - loaded.FetchedAt > _options.MaxAge)
+        {
+            var message = $"The EU's age verification list was last fetched on {loaded.FetchedAt:u}, more than {_options.MaxAge} ago, so none of its issuers is trusted until a fetch works.";
+            if (Interlocked.Exchange(ref loaded.WarnedTooOld, 1) == 0) Warn(message, once: false);
+            throw new TrustUnavailableException(message, _failure);
+        }
         return ValueTask.FromResult(loaded.Snapshot);
     }
 
@@ -173,7 +204,7 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
             _failure = e;
-            Warn($"The EU's age verification list from {_list.Address} could not be used{(_loaded is null ? "" : ", so the one held is kept until its next update")}: {e.Message}", once: false);
+            Warn($"The EU's age verification list from {_list.Address} could not be used{(_loaded is null ? "" : $", so the one held is kept until its next update, for at most {_options.MaxAge} after it was last fetched")}: {e.Message}", once: false);
             return false;
         }
         finally
@@ -202,7 +233,7 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
         }
         ct.ThrowIfCancellationRequested();
         (_highestSequence, _highestHash) = (content.Sequence, content.ContentHash);
-        var loaded = _loaded = new Loaded(content, snapshot);
+        var loaded = _loaded = new Loaded(content, snapshot, _clock.GetUtcNow());
         // Each time, so that lists that no visitor needed for a while are kept too.
         if (_checks.Revocation is CrlRevocationCheck revocation) revocation.Watch(loaded.Snapshot.AuthorityIssuers.SelectMany(i => i.Anchors));
     }
@@ -216,31 +247,34 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
 
     /// <summary>
     /// One issuer for each service. Services of one provider that share a certificate or a key, such as a renewed certificate, are one issuer.
-    /// An entry that cannot be used is left out, with a warning.
+    /// Providers that share a key are all left out, judged over the whole list before the countries are chosen. An entry that cannot be used is left
+    /// out, with a warning.
     /// </summary>
     private TrustSnapshot Build(EuAgeListContent content)
     {
         Building?.Invoke(content);
         foreach (var problem in content.Problems) Warn(problem);
+        bool Chosen(string country) => _options.Countries is not { } countries || countries.Contains(country);
         var groups = new List<Group>();
         foreach (var service in content.Services)
         {
-            if (_options.Countries is { } countries && !countries.Contains(service.Country)) continue;
+            // Warnings only for the countries chosen. The others still count for the keys that providers share.
+            var warn = Chosen(service.Country) ? (Action<string>)(m => Warn(m)) : _ => { };
             var what = $"\"{service.Name}\" of {service.Country} on the EU's age verification list";
             if (service.Certificates.Count == 0 || service.Certificates[0].Length == 0)
             {
-                Warn($"{what} is left out, because it has no certificate that can be read.");
+                warn($"{what} is left out, because it has no certificate that can be read.");
                 continue;
             }
             var anchors = new List<(byte[] Der, string Key)>();
             foreach (var certificate in service.Certificates)
             {
                 if (KeyOf(certificate) is { } key) anchors.Add((certificate, key));
-                else Warn($"A certificate of {what} is left out, because it does not have a P-256 key. Its SHA-256: {Hash(certificate)}.");
+                else warn($"A certificate of {what} is left out, because it does not have a P-256 key. Its SHA-256: {Hash(certificate)}.");
             }
             if (anchors.Count == 0)
             {
-                Warn($"{what} is left out, because none of its certificates can sign proofs.");
+                warn($"{what} is left out, because none of its certificates can sign proofs.");
                 continue;
             }
 
@@ -254,14 +288,22 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
             groups.Add(group);
         }
 
-        var allowed = new List<(AuthorityIssuer Issuer, Group Group)>();
-        foreach (var group in groups)
+        // Two issuers with one key, or one first certificate, could each vouch for the other's certificates. None of them is trusted. Over the whole
+        // list, so that choosing countries cannot keep one of them.
+        var shared = groups.SelectMany((g, i) => g.Keys.Append($"id:{g.Id}").Select(mark => (Mark: mark, Index: i))).GroupBy(m => m.Mark)
+            .Where(m => m.Select(x => x.Index).Distinct().Count() > 1).SelectMany(m => m.Select(x => x.Index)).ToHashSet();
+        foreach (var id in shared.Select(i => groups[i]).Where(g => Chosen(g.Country)).Select(g => g.Id).Distinct().Order(StringComparer.Ordinal))
+            Warn($"{id} on the EU's age verification list is left out, because another provider on it has the same key.");
+
+        var allowed = new List<AuthorityIssuer>();
+        foreach (var (group, index) in groups.Select((g, i) => (g, i)))
         {
+            if (shared.Contains(index) || !Chosen(group.Country)) continue;
             var issuer = new AuthorityIssuer(group.Id, _claims, Array.AsReadOnly(group.Anchors.Select(a => a.Der).ToArray()));
             try
             {
                 _ = new StaticTrustSource(new TrustSnapshot([], []) { AuthorityIssuers = [issuer], AuthorityChecks = _checks });
-                allowed.Add((issuer, group));
+                allowed.Add(issuer);
             }
             catch (Exception e) when (e is FormatException or ArgumentException)
             {
@@ -269,12 +311,7 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
             }
         }
 
-        // Two issuers with one key could each vouch for the other's certificates. Neither is trusted.
-        var shared = allowed.SelectMany(a => a.Group.Keys.Select(key => (Key: key, a.Issuer.IssuerId))).GroupBy(k => k.Key).Where(g => g.Count() > 1)
-            .SelectMany(g => g.Select(k => k.IssuerId)).ToHashSet(StringComparer.Ordinal);
-        foreach (var id in shared.Order(StringComparer.Ordinal)) Warn($"{id} on the EU's age verification list is left out, because another provider on it has the same key.");
-
-        var snapshot = new TrustSnapshot([], []) { AuthorityIssuers = Array.AsReadOnly(allowed.Select(a => a.Issuer).Where(i => !shared.Contains(i.IssuerId)).ToArray()), AuthorityChecks = _checks };
+        var snapshot = new TrustSnapshot([], []) { AuthorityIssuers = Array.AsReadOnly(allowed.ToArray()), AuthorityChecks = _checks };
         try
         {
             return new StaticTrustSource(snapshot).GetAsync().Result; // The same checks again, for all of them together.

@@ -164,6 +164,23 @@ public class HostingTests
         }));
         Assert.Throws<ArgumentException>(() => Build(site => site.TrustEuAgeList(EuAgeList.Test, only: ["dk"])));
         Assert.Throws<ArgumentException>(() => Build(site => site.TrustEuAgeList(EuAgeList.Test, ages: [])));
+        Assert.ThrowsAny<ArgumentException>(() => Build(site => site.TrustEuAgeList(EuAgeList.Test, maxAge: TimeSpan.FromMinutes(30))));
+    }
+
+    [Fact]
+    public async Task Once_the_list_held_is_older_than_its_maximum_age_only_the_sites_own_issuers_work()
+    {
+        var (app, logs, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test, maxAge: TimeSpan.FromHours(2)));
+        await using var _ = app;
+        var trust = app.Services.GetRequiredService<CombinedTrust>();
+        Assert.Equal(11, (await LoadedAsync(trust)).AuthorityIssuers.Count);
+
+        var clock = (Clock)app.Services.GetRequiredService<TimeProvider>();
+        clock.Now = clock.Now.AddHours(3);
+        var snapshot = await trust.GetAsync(TestContext.Current.CancellationToken);
+        Assert.Single(snapshot.Issuers);
+        Assert.Empty(snapshot.AuthorityIssuers);
+        lock (logs.Lines) Assert.Contains(logs.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains("until a fetch works", StringComparison.Ordinal));
     }
 
     [Fact]

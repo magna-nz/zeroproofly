@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Security.Cryptography;
 using Org.BouncyCastle.Asn1;
 using Org.BouncyCastle.Asn1.X509;
@@ -16,6 +17,8 @@ namespace ZeroProofly.EuAge;
 /// <remarks>
 /// <para>A certificate that names no list is NotRevoked: there is nothing to check, and the EU does not require revocation. One that names only lists of
 /// another kind, such as LDAP, is Unknown. Otherwise Revoked if any current list says so, NotRevoked if at least one is current, and Unknown if none is.</para>
+/// <para>A revocation is kept. Once a list of the issuer has named a certificate, it stays Revoked until a day after it ends, even when that list is past its
+/// next update or a later list leaves it out. Only a certificate on hold is released, by a newer list from the same address that leaves it out.</para>
 /// <para>For a listed certificate that is not an authority, such as Denmark's, the list comes from the certificate's own issuer. That issuer's certificate
 /// is fetched from the address in the certificate, and used only because it signed the certificate.</para>
 /// <para>The <see cref="HttpClient"/> must not follow redirects. A redirect is refused.</para>
@@ -25,6 +28,8 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     internal const int MaxListSize = 10 * 1024 * 1024;
     internal const int MaxCertificateSize = 64 * 1024;
     private const int MaxEntries = 1000;
+    /// <summary>Serials kept for an issuer even if its lists are shorter, so that a small list that leaves some out does not lose them.</summary>
+    private const int MinKept = 1000;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan CheckEvery = TimeSpan.FromMinutes(1);
@@ -49,6 +54,11 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     private readonly ConcurrentDictionary<(string Address, string Issuer), ListEntry> _lists = new();
     /// <summary>Issuers' certificates, by address.</summary>
     private readonly ConcurrentDictionary<string, IssuerEntry> _issuers = new();
+    /// <summary>
+    /// The serials that each issuer's lists have named, by the issuer's name and key. Not forgotten with a list. Only the one refresh at a time
+    /// writes it, by swapping in a new set.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, KeptRevocations> _kept = new();
 
     /// <param name="refreshAfter">How often a list is fetched again, if its next update is not sooner. One hour if not given.</param>
     /// <param name="warn">Gets a line for each list that cannot be fetched or used.</param>
@@ -124,16 +134,84 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         var issuers = given is not null ? (Signed(given, certificate) ? [given] : []) : FetchedIssuers(certificate, now);
         if (issuers.Count == 0) return RevocationStatus.Unknown;
 
+        // Asked for first, so that they are still fetched for a certificate that is kept as revoked.
+        var entries = issuers.SelectMany(issuer => WantLists(certificate, issuer, now)).Distinct().ToArray();
+        // A revocation that a list once named, whatever has happened to the lists since.
+        if (issuers.Any(issuer => IsKept(IssuerId(issuer), certificate, now))) return RevocationStatus.Revoked;
+
         // Every current list counts, under any of them: revoked if any says so, and not revoked only if at least one is current.
         var isAuthority = certificate.GetBasicConstraints() >= 0;
         var status = RevocationStatus.Unknown;
-        foreach (var entry in issuers.SelectMany(issuer => WantLists(certificate, issuer, now)).Distinct())
+        foreach (var entry in entries)
         {
             if (entry.Current(now, isAuthority) is not { } list) continue;
             if (list.GetRevokedCertificate(certificate.SerialNumber) is not null) return RevocationStatus.Revoked;
             status = RevocationStatus.NotRevoked;
         }
         return status;
+    }
+
+    /// <summary>Whether a list of this issuer named the certificate, and the certificate has not been over for a day.</summary>
+    private bool IsKept(string issuerId, BcCertificate certificate, DateTimeOffset now) =>
+        now <= new DateTimeOffset(DateTime.SpecifyKind(certificate.NotAfter, DateTimeKind.Utc)).AddDays(1)
+        && _kept.TryGetValue(issuerId, out var kept) && kept.Serials.ContainsKey(Serial(certificate.SerialNumber));
+
+    private static string Serial(Org.BouncyCastle.Math.BigInteger serial) => serial.ToString(16);
+
+    /// <summary>
+    /// Keeps the serials that a new list names. A serial on hold is released only by a newer list from the same address that leaves it out. At most as
+    /// many serials are kept for an issuer as one of its lists has held, or <see cref="MinKept"/>: those left out longest ago go first.
+    /// </summary>
+    private void Keep(ListEntry entry, HeldList list, DateTimeOffset now)
+    {
+        var issuerId = IssuerId(entry.Issuer);
+        var named = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var revoked in list.Crl.GetRevokedCertificates() ?? new HashSet<X509CrlEntry>())
+        {
+            var serial = Serial(revoked.SerialNumber);
+            named[serial] = named.GetValueOrDefault(serial, true) && IsHold(revoked);
+        }
+        var old = _kept.GetValueOrDefault(issuerId);
+        if (old is null && (named.Count == 0 || _kept.Count >= MaxEntries)) return; // The current list still answers.
+
+        var serials = old is null ? new Dictionary<string, Revocation>(StringComparer.Ordinal) : new Dictionary<string, Revocation>(old.Serials, StringComparer.Ordinal);
+        foreach (var (serial, hold) in named)
+        {
+            var since = (entry.Address, list.ThisUpdate);
+            serials[serial] = serials.TryGetValue(serial, out var kept)
+                ? new Revocation(now, kept.Holds.Length == 0 || !hold ? [] : [.. kept.Holds.Where(h => h.Address != entry.Address), since])
+                : new Revocation(now, hold ? [since] : []);
+        }
+        foreach (var (serial, kept) in old?.Serials ?? FrozenDictionary<string, Revocation>.Empty)
+        {
+            if (named.ContainsKey(serial) || kept.Holds.Length == 0) continue;
+            var holds = kept.Holds.Where(h => !(h.Address == entry.Address && list.ThisUpdate > h.Since)).ToArray();
+            if (holds.Length == 0) serials.Remove(serial);
+            else serials[serial] = kept with { Holds = holds };
+        }
+        var most = Math.Max(old?.MostHeld ?? 0, named.Count);
+        var over = serials.Count - Math.Max(most, MinKept);
+        foreach (var serial in serials.Where(s => !named.ContainsKey(s.Key)).OrderBy(s => s.Value.LastNamed).Take(Math.Max(over, 0)).Select(s => s.Key).ToArray())
+            serials.Remove(serial);
+
+        if (serials.Count == 0) _kept.TryRemove(issuerId, out _);
+        else _kept[issuerId] = new KeptRevocations(serials.ToFrozenDictionary(StringComparer.Ordinal), most);
+    }
+
+    /// <summary>For tests: how many serials are kept, for all issuers.</summary>
+    internal int KeptSerials => _kept.Values.Sum(k => k.Serials.Count);
+
+    private static bool IsHold(X509CrlEntry revoked)
+    {
+        if (revoked.GetExtensionValue(X509Extensions.ReasonCode) is not { } value) return false;
+        try
+        {
+            return DerEnumerated.GetInstance(X509ExtensionUtilities.FromExtensionValue(value)).IntValueExact == CrlReason.CertificateHold;
+        }
+        catch (Exception)
+        {
+            return false; // A reason that cannot be read: kept as revoked.
+        }
     }
 
     /// <summary>The issuer's name and key, which its lists are checked against.</summary>
@@ -302,6 +380,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
             var list = ReadList(der, entry.Issuer, now);
             // Never back to an older list.
             if (entry.List is { } held && list.ThisUpdate < held.ThisUpdate) throw new FormatException("it is older than the one held");
+            Keep(entry, list, now);
             entry.List = list;
             entry.FetchedAt = now;
         }
@@ -483,6 +562,12 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
 
         protected override bool IsHeld(DateTimeOffset now) => List is { } held && now < held.NextUpdate;
     }
+
+    /// <param name="Holds">Empty for a revocation, which stays. For a certificate on hold, each address whose list named it, and that list's time.</param>
+    private sealed record Revocation(DateTimeOffset LastNamed, (string Address, DateTimeOffset Since)[] Holds);
+
+    /// <param name="MostHeld">The most serials that one list of the issuer has named.</param>
+    private sealed record KeptRevocations(FrozenDictionary<string, Revocation> Serials, int MostHeld);
 
     internal sealed record HeldList(X509Crl Crl, DateTimeOffset ThisUpdate, DateTimeOffset NextUpdate, bool OnlyAuthorities, bool OnlyOthers);
 }

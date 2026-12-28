@@ -332,6 +332,84 @@ public class SourceTests
     }
 
     [Fact]
+    public async Task Providers_that_share_a_key_are_left_out_whichever_countries_are_chosen()
+    {
+        var shared = Certs.Authority("Shared");
+        var sameKey = Certs.SelfSigned("Same key", shared.GetECDsaPrivateKey()).RawData;
+        var other = Certs.Authority("Other").RawData;
+        var list = new TestList { Providers = [TestList.One("DK", "Shares a key", shared.RawData), TestList.One("FR", "With the same key", sameKey), TestList.One("DK", "Other", other)] };
+        var (web, clock) = Serving(TestList.Ours, list.Signed());
+        var warnings = new List<string>();
+        using var source = Lists.Source(web, TestList.Ours, clock, Lists.Checks(warnings), new EuAgeTrustOptions { Countries = ["DK"] });
+        Assert.True(await source.RefreshAsync(Ct));
+        Assert.Equal(other, Assert.Single(Assert.Single((await source.GetAsync(Ct)).AuthorityIssuers).Anchors));
+        var warning = Assert.Single(warnings, w => w.Contains("another provider on it has the same key"));
+        Assert.StartsWith("eu-av:DK:", warning);
+    }
+
+    [Fact]
+    public async Task Providers_that_share_a_first_certificate_are_left_out_whichever_countries_are_chosen()
+    {
+        var shared = Certs.Authority("Shared").RawData;
+        var list = new TestList { Providers = [TestList.One("DK", "First", shared), TestList.One("FR", "Second", shared, Certs.Authority("Own").RawData)] };
+        var (web, clock) = Serving(TestList.Ours, list.Signed());
+        using var source = Lists.Source(web, TestList.Ours, clock, options: new EuAgeTrustOptions { Countries = ["FR"] });
+        Assert.True(await source.RefreshAsync(Ct));
+        Assert.Empty((await source.GetAsync(Ct)).AuthorityIssuers);
+    }
+
+    [Fact]
+    public async Task The_list_held_is_refused_once_it_was_last_fetched_longer_ago_than_its_maximum_age()
+    {
+        var (web, clock) = Serving(EuAgeList.Live, Lists.Live);
+        var warnings = new List<string>();
+        using var source = Lists.Source(web, EuAgeList.Live, clock, Lists.Checks(warnings));
+        Assert.True(await source.RefreshAsync(Ct));
+        web.Serve(EuAgeList.Live.Address.AbsoluteUri, [], HttpStatusCode.ServiceUnavailable);
+        clock.Now = Lists.ReadAt.AddDays(7);
+        Assert.False(await source.RefreshAsync(Ct));
+        Assert.Single((await source.GetAsync(Ct)).AuthorityIssuers);
+
+        clock.Now = Lists.ReadAt.AddDays(7).AddMinutes(1);
+        var e = await Assert.ThrowsAsync<TrustUnavailableException>(async () => await source.GetAsync(Ct));
+        Assert.Contains("last fetched", e.Message);
+        await Assert.ThrowsAsync<TrustUnavailableException>(async () => await source.GetAsync(Ct));
+        Assert.Single(warnings, w => w.Contains("until a fetch works")); // Once.
+
+        // A fetch that works trusts it again.
+        web.Serve(EuAgeList.Live.Address.AbsoluteUri, Lists.Live);
+        Assert.True(await source.RefreshAsync(Ct));
+        Assert.Single((await source.GetAsync(Ct)).AuthorityIssuers);
+    }
+
+    [Fact]
+    public async Task The_same_list_fetched_again_counts_as_fetched_and_the_maximum_age_can_be_set()
+    {
+        var (web, clock) = Serving(EuAgeList.Live, Lists.Live);
+        using var source = Lists.Source(web, EuAgeList.Live, clock, options: new EuAgeTrustOptions { MaxAge = TimeSpan.FromHours(2) });
+        Assert.True(await source.RefreshAsync(Ct));
+        clock.Now = Lists.ReadAt.AddHours(1.5);
+        Assert.True(await source.RefreshAsync(Ct));
+        clock.Now = Lists.ReadAt.AddHours(3);
+        Assert.Single((await source.GetAsync(Ct)).AuthorityIssuers);
+        clock.Now = Lists.ReadAt.AddHours(3.6);
+        await Assert.ThrowsAsync<TrustUnavailableException>(async () => await source.GetAsync(Ct));
+    }
+
+    [Fact]
+    public void The_maximum_age_is_one_hour_to_thirty_days_and_longer_than_the_refresh()
+    {
+        Assert.Equal(TimeSpan.FromDays(7), new EuAgeTrustOptions().MaxAge);
+        Assert.Equal(TimeSpan.FromHours(1), new EuAgeTrustOptions { MaxAge = TimeSpan.FromHours(1) }.MaxAge);
+        Assert.Equal(TimeSpan.FromDays(30), new EuAgeTrustOptions { MaxAge = TimeSpan.FromDays(30) }.MaxAge);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new EuAgeTrustOptions { MaxAge = TimeSpan.FromMinutes(59) });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new EuAgeTrustOptions { MaxAge = TimeSpan.FromDays(30.01) });
+        var options = new EuAgeTrustOptions { RefreshAfter = TimeSpan.FromDays(7) };
+        Assert.Throws<ArgumentException>(() => Lists.Source(new FakeWeb(), EuAgeList.Live, new Clock(Lists.ReadAt), options: options));
+        using var _ = Lists.Source(new FakeWeb(), EuAgeList.Live, new Clock(Lists.ReadAt), options: options with { MaxAge = TimeSpan.FromDays(8) });
+    }
+
+    [Fact]
     public async Task Services_of_one_provider_with_the_same_certificate_or_key_are_one_issuer()
     {
         var (first, second, third) = (Certs.Authority("First"), Certs.Authority("Second"), Certs.Authority("Third"));

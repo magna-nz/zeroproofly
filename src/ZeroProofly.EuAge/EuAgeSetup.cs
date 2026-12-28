@@ -32,17 +32,22 @@ public static class EuAgeSetup
     /// it counts as not revoked, as the EU does not require revocation.
     /// </param>
     /// <param name="blockAboveLimit">Refuse a proof from a provider that has used too many new certificates, with <c>UntrustedIssuer</c>.</param>
-    /// <exception cref="ArgumentException">A country or an age is not allowed.</exception>
+    /// <param name="maxAge">
+    /// How long the list held is used after it was last fetched, if later fetches fail. Then proofs from its issuers are refused with <c>TrustUnavailable</c>
+    /// until a fetch works, and a warning is logged. 7 days if not given. One hour to 30 days.
+    /// </param>
+    /// <exception cref="ArgumentException">A country, an age or the maximum age is not allowed.</exception>
     /// <exception cref="InvalidOperationException">It was already called.</exception>
     /// <remarks>If the site's own <see cref="ITrustSource"/> also has issuers with an authority, every proof is refused with <c>TrustUnavailable</c>, and an error is logged.</remarks>
     public static void TrustEuAgeList(this SiteSetup site, EuAgeList list, IReadOnlyCollection<string>? only = null, IReadOnlyCollection<int>? ages = null,
-        bool refuseUnknownRevocation = false, bool blockAboveLimit = false)
+        bool refuseUnknownRevocation = false, bool blockAboveLimit = false, TimeSpan? maxAge = null)
     {
         ArgumentNullException.ThrowIfNull(site);
         ArgumentNullException.ThrowIfNull(list);
         if (site.Authorities is not null) throw new InvalidOperationException("TrustEuAgeList was already called. Call it once.");
         var options = new EuAgeTrustOptions { Countries = only };
         if (ages is not null) options = options with { Ages = ages };
+        if (maxAge is { } age) options = options with { MaxAge = age };
 
         site.Authorities = (provider, checks) =>
         {

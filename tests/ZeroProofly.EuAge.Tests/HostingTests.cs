@@ -19,7 +19,7 @@ public class HostingTests
 {
     private static readonly NewKey Bank = NewKey.ForIssuerAsync("Bank", MdocClaim.AgeOver18.DocType).Result, Shop = NewKey.ForVerifierAsync("shop.example").Result;
 
-    private sealed class Logs : ILoggerProvider
+    internal sealed class Logs : ILoggerProvider
     {
         public List<string> Lines { get; } = [];
         public ILogger CreateLogger(string categoryName) => new Logger(this);

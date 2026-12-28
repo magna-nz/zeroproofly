@@ -1,10 +1,18 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
+using ZeroProofly.Core;
+using ZeroProofly.Core.Keys;
 using ZeroProofly.Core.Trust;
 using ZeroProofly.EuAge.Tests.Support;
+using ZeroProofly.Testing;
 using ZeroProofly.Verifier.AspNetCore;
 
 namespace ZeroProofly.EuAge.Tests;
@@ -17,10 +25,31 @@ public class RedirectTests
 {
     private sealed class Wrapper(HttpMessageHandler inner) : DelegatingHandler(inner);
 
+    /// <summary>An extra handler of the app's.</summary>
+    private sealed class Counter : DelegatingHandler
+    {
+        public int Sent;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref Sent);
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    /// <summary>Sets the handler after everything that is configured.</summary>
+    private sealed class LateFilter : IHttpMessageHandlerBuilderFilter
+    {
+        public Action<HttpMessageHandlerBuilder> Configure(Action<HttpMessageHandlerBuilder> next) => builder =>
+        {
+            next(builder);
+            builder.PrimaryHandler = new SocketsHttpHandler();
+        };
+    }
+
     public static TheoryData<string, bool> Apps => new()
     {
-        { "none", false }, { "plain", false }, { "plain", true }, { "defaults", false }, { "defaults", true },
-        { "sockets", false }, { "sockets", true }, { "handler", false }, { "wrapped", false },
+        { "none", false }, { "plain", false }, { "plain", true }, { "defaults", false }, { "defaults", true }, { "sockets", false }, { "sockets", true },
+        { "handler", false }, { "wrapped", false }, { "late", false }, { "late", true }, { "filter", false }, { "filter", true },
     };
 
     private static void AddClients(IServiceCollection services, string kind)
@@ -33,6 +62,8 @@ public class RedirectTests
             case "sockets": Named().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = true }); break;
             case "handler": Named().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = true }); break;
             case "wrapped": Named().ConfigurePrimaryHttpMessageHandler(() => new Wrapper(new SocketsHttpHandler())); break;
+            case "late": services.AddHttpClient().PostConfigureAll<HttpClientFactoryOptions>(o => o.HttpMessageHandlerBuilderActions.Add(b => b.PrimaryHandler = new SocketsHttpHandler())); break;
+            case "filter": services.AddHttpClient().AddSingleton<IHttpMessageHandlerBuilderFilter, LateFilter>(); break;
             default: throw new ArgumentOutOfRangeException(nameof(kind));
         }
 
@@ -49,23 +80,46 @@ public class RedirectTests
         return services.BuildServiceProvider();
     }
 
+    /// <summary>Every host, over HTTP and HTTPS. A list redirects, unless there is one to give.</summary>
     private sealed class Server(WebApplication app) : IAsyncDisposable
     {
-        public int Lists, Elsewhere;
-        public string Address => app.Urls.Single();
+        public int Lists, Revocations, Elsewhere;
+        public string Address => app.Urls.Single(u => u.StartsWith("http:", StringComparison.Ordinal));
+        private int Port(bool tls) => new Uri(app.Urls.Single(u => u.StartsWith("https:", StringComparison.Ordinal) == tls)).Port;
 
-        public static async Task<Server> StartAsync()
+        public static async Task<Server> StartAsync(byte[]? list = null)
         {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var made = new CertificateRequest("CN=test", key, HashAlgorithmName.SHA256).CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+            var certificate = X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pkcs12), null);
             var builder = WebApplication.CreateSlimBuilder();
             builder.Logging.ClearProviders();
-            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.WebHost.UseKestrelHttpsConfiguration().ConfigureKestrel(k =>
+            {
+                k.Listen(IPAddress.Loopback, 0);
+                k.Listen(IPAddress.Loopback, 0, l => l.UseHttps(certificate));
+            });
             var app = builder.Build();
             var server = new Server(app);
-            app.MapGet("/ca.crl", () => { Interlocked.Increment(ref server.Lists); return Results.Redirect("/elsewhere"); });
+            app.MapGet(EuAgeList.Test.Address.AbsolutePath, () => { Interlocked.Increment(ref server.Lists); return list is null ? Results.Redirect("/elsewhere") : Results.Bytes(list); });
+            app.MapGet("/ca.crl", () => { Interlocked.Increment(ref server.Revocations); return Results.Redirect("/elsewhere"); });
             app.MapGet("/elsewhere", () => { Interlocked.Increment(ref server.Elsewhere); return Results.Ok(); });
             await app.StartAsync(TestContext.Current.CancellationToken);
             return server;
         }
+
+        /// <summary>Follows redirects, and reaches this server for every host. Without these settings, it would reach the real ones.</summary>
+        public SocketsHttpHandler Handler() => new()
+        {
+            AllowAutoRedirect = true,
+            SslOptions = { RemoteCertificateValidationCallback = (_, _, _, _) => true },
+            ConnectCallback = async (context, ct) =>
+            {
+                var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+                await socket.ConnectAsync(IPAddress.Loopback, Port(context.DnsEndPoint.Port == 443), ct);
+                return new NetworkStream(socket, ownsSocket: true);
+            },
+        };
 
         public ValueTask DisposeAsync() => app.DisposeAsync();
     }
@@ -87,17 +141,82 @@ public class RedirectTests
         await check.RefreshAsync(ct);
 
         Assert.Equal(RevocationStatus.Unknown, await check.CheckAsync(signer.RawData, ca.RawData, ct));
-        Assert.Equal((1, 0), (server.Lists, server.Elsewhere));
+        Assert.Equal((1, 0), (server.Revocations, server.Elsewhere));
         Assert.Contains(warnings, w => w.Contains("answered 302", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task The_apps_other_clients_still_follow_redirects()
+    /// <summary>With the clients that <c>TrustEuAgeList</c> itself makes, for the list and for revocation. The app's own settings and extra handler must still work.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task In_a_whole_app_neither_lists_redirect_is_followed_and_the_apps_settings_are_kept(bool listRedirects)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await Server.StartAsync(listRedirects ? null : Lists.Test);
+        var shop = await NewKey.ForVerifierAsync("shop.example");
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+        var logs = new HostingTests.Logs();
+        builder.Logging.ClearProviders().AddProvider(logs);
+        builder.Configuration["ZeroProofly:Verifier:Key"] = shop.Key;
+        builder.Configuration["ZeroProofly:Verifier:Certificate"] = shop.Certificate;
+        builder.Services.AddSingleton<ITransactionStore>(new InMemoryTransactionStore()).AddSingleton<TimeProvider>(new Clock(Lists.ReadAt));
+        var counters = new List<Counter>();
+        builder.Services.AddZeroProoflyVerifier("https://shop.example", verifier =>
+        {
+            verifier.Proofs = _ => new PretendProofs();
+            verifier.TrustEuAgeList(EuAgeList.Test);
+        });
+        builder.Services.AddHttpClient(EuAgeSetup.HttpClientName).ConfigurePrimaryHttpMessageHandler(server.Handler).AddHttpMessageHandler(() =>
+        {
+            var counter = new Counter();
+            lock (counters) counters.Add(counter);
+            return counter;
+        });
+        await using var app = builder.Build();
+        var trust = app.Services.GetRequiredService<CombinedTrust>();
+
+        if (!listRedirects)
+        {
+            var checks = (await UntilAsync(async () => await trust.GetAsync(ct))).AuthorityChecks!;
+            var ca = Certs.Authority();
+            await checks.Revocation!.CheckAsync(Certs.Signer(ca, crl: "http://crl.example/ca.crl").RawData, ca.RawData, ct);
+        }
+        await UntilAsync(() => // Logged once the download has ended, so a redirect would have been followed by now.
+        {
+            lock (logs.Lines) return Task.FromResult(logs.Lines.Any(l => l.Contains("302", StringComparison.Ordinal)) ? true : throw new TrustUnavailableException("Not yet."));
+        });
+
+        Assert.Equal(0, server.Elsewhere);
+        Assert.InRange(listRedirects ? server.Lists : server.Revocations, 1, int.MaxValue);
+        lock (counters) Assert.True(counters.Sum(c => c.Sent) >= server.Lists + server.Revocations);
+
+        async Task<T> UntilAsync<T>(Func<Task<T>> get)
+        {
+            for (var i = 0; i < 200; i++)
+            {
+                try
+                {
+                    return await get();
+                }
+                catch (TrustUnavailableException)
+                {
+                    await Task.Delay(25, ct);
+                }
+            }
+            lock (logs.Lines) throw new TimeoutException(string.Join('\n', logs.Lines));
+        }
+    }
+
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("defaults")]
+    public async Task The_apps_other_clients_still_follow_redirects(string clients)
     {
         await using var server = await Server.StartAsync();
-        await using var app = App("plain", after: false);
+        await using var app = App(clients, after: false);
+        using var ours = EuAgeSetup.NewClient(app);
         using var http = app.GetRequiredService<IHttpClientFactory>().CreateClient("another");
         using var reply = await http.GetAsync($"{server.Address}/ca.crl", TestContext.Current.CancellationToken);
-        Assert.Equal((1, 1), (server.Lists, server.Elsewhere));
+        Assert.Equal((1, 1), (server.Revocations, server.Elsewhere));
     }
 }

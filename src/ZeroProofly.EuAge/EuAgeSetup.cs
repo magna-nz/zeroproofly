@@ -13,7 +13,8 @@ public static class EuAgeSetup
     /// <summary>
     /// The name of the <see cref="HttpClient"/> that is used, if the app registers an <see cref="IHttpClientFactory"/>. Otherwise one of its own is used.
     /// Either way, a redirect is not followed: that is turned off in a <see cref="SocketsHttpHandler"/> or <see cref="HttpClientHandler"/> that the app sets for this
-    /// name, so do not share that handler with another client. A handler of any other kind must not follow redirects itself.
+    /// name. Do not share that handler with another client: that one would stop following redirects too, or, if it was used first, the app would not start.
+    /// A handler of any other kind, or a factory other than .NET's own, must not follow redirects itself. If one does, the answer is still refused.
     /// </summary>
     public const string HttpClientName = "ZeroProofly.EuAge";
 
@@ -58,8 +59,8 @@ public static class EuAgeSetup
         ArgumentNullException.ThrowIfNull(list);
         if (verifier.Authorities is not null) throw new InvalidOperationException("TrustEuAgeList was already called. Call it once.");
         var options = Options(only, ages, maxAge);
-        // After all of the app's own settings for this client, wherever it makes them. It has no effect if the app has no IHttpClientFactory.
-        verifier.Services.PostConfigure<HttpClientFactoryOptions>(HttpClientName, o => o.HttpMessageHandlerBuilderActions.Add(b => RefuseRedirects(b.PrimaryHandler)));
+        // The first filter is the outermost, so it has the last word: after every setting that the app makes for this client, and after its other filters.
+        verifier.Services.Insert(0, ServiceDescriptor.Singleton<IHttpMessageHandlerBuilderFilter>(new NoRedirects()));
 
         verifier.Authorities = (provider, checks) =>
         {
@@ -81,11 +82,17 @@ public static class EuAgeSetup
     /// Revocation lists may have plain HTTP addresses, so anyone on the way can answer with a redirect. <see cref="Download"/> sees that only after the
     /// second request was sent, perhaps to a server inside the app's own network.
     /// </summary>
-    private static void RefuseRedirects(HttpMessageHandler? handler)
+    private sealed class NoRedirects : IHttpMessageHandlerBuilderFilter
     {
-        while (handler is DelegatingHandler outer) handler = outer.InnerHandler;
-        if (handler is SocketsHttpHandler { AllowAutoRedirect: true } sockets) sockets.AllowAutoRedirect = false;
-        if (handler is HttpClientHandler { AllowAutoRedirect: true } client) client.AllowAutoRedirect = false;
+        public Action<HttpMessageHandlerBuilder> Configure(Action<HttpMessageHandlerBuilder> next) => builder =>
+        {
+            next(builder);
+            if (builder.Name != HttpClientName) return;
+            var handler = builder.PrimaryHandler;
+            while (handler is DelegatingHandler { InnerHandler: { } inner }) handler = inner;
+            if (handler is SocketsHttpHandler { AllowAutoRedirect: true } sockets) sockets.AllowAutoRedirect = false;
+            if (handler is HttpClientHandler { AllowAutoRedirect: true } client) client.AllowAutoRedirect = false;
+        };
     }
 
     internal static HttpClient NewClient(IServiceProvider provider) => provider.GetService<IHttpClientFactory>()?.CreateClient(HttpClientName) ?? Download.NewClient();

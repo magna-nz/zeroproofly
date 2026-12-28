@@ -1,6 +1,12 @@
+using System.Runtime.CompilerServices;
 using ZeroProofly.Core;
 using ZeroProofly.Core.Keys;
+using ZeroProofly.Core.Trust;
 using ZeroProofly.Verifier.OpenId;
+
+// TrustEuAgeList sets Authorities. They are always released together, with the same version.
+[assembly: InternalsVisibleTo("ZeroProofly.EuAge")]
+[assembly: InternalsVisibleTo("ZeroProofly.EuAge.Tests")]
 
 namespace ZeroProofly.Verifier.AspNetCore;
 
@@ -14,6 +20,12 @@ public sealed class SiteSetup
 
     internal bool IsDevelopment { get; private set; }
     internal Dictionary<string, HashSet<MdocClaim>> Trusted { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Issuers with an authority, such as those on the EU's age verification list. Set by <c>TrustEuAgeList</c> from the package ZeroProofly.EuAge.
+    /// Given the checks with the site's store and log, it gives a source of them. They are trusted beside the issuers of <see cref="Trust"/>.
+    /// </summary>
+    internal Func<IServiceProvider, AuthorityChecks, ITrustSource>? Authorities { get; set; }
 
     /// <summary>
     /// Required. What checks the mathematics of the proofs. For real ones, call <c>UseLongfellow</c> from the package ZeroProofly.Longfellow, which sets this. To test

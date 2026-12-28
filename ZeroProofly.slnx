@@ -7,6 +7,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/ZeroProofly.Core/ZeroProofly.Core.csproj" />
+    <Project Path="src/ZeroProofly.EuAge/ZeroProofly.EuAge.csproj" />
     <Project Path="src/ZeroProofly.Issuer.AspNetCore/ZeroProofly.Issuer.AspNetCore.csproj" />
     <Project Path="src/ZeroProofly.Issuer/ZeroProofly.Issuer.csproj" />
     <Project Path="src/ZeroProofly.Longfellow/ZeroProofly.Longfellow.csproj" />
@@ -19,6 +20,7 @@
     <Project Path="tests/ZeroProofly.AspNetCore.Tests/ZeroProofly.AspNetCore.Tests.csproj" />
     <Project Path="tests/ZeroProofly.Attacks.Tests/ZeroProofly.Attacks.Tests.csproj" />
     <Project Path="tests/ZeroProofly.Core.Tests/ZeroProofly.Core.Tests.csproj" />
+    <Project Path="tests/ZeroProofly.EuAge.Tests/ZeroProofly.EuAge.Tests.csproj" />
     <Project Path="tests/ZeroProofly.Issuer.Tests/ZeroProofly.Issuer.Tests.csproj" />
     <Project Path="tests/ZeroProofly.Longfellow.Tests/ZeroProofly.Longfellow.Tests.csproj" />
     <Project Path="tests/ZeroProofly.Redis.Tests/ZeroProofly.Redis.Tests.csproj" />

@@ -1,0 +1,2 @@
+# Signed by the Commission, so they must stay byte for byte as served.
+lists/*.xml -text -diff

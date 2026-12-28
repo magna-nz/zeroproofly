@@ -54,6 +54,14 @@ public static class VerifierHosting
             return new SettingsTrust(Read(provider), setup, provider.GetService<LocalIssuer>(), provider.GetService<TimeProvider>() ?? TimeProvider.System,
                 provider.GetRequiredService<ILoggerFactory>().CreateLogger<OpenIdVerifier>());
         });
+        if (setup.Authorities is { } authorities) services.AddSingleton(provider =>
+        {
+            Read(provider).RequireAllowedEnvironment();
+            var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger<OpenIdVerifier>();
+            var checks = new AuthorityChecks { Store = Read(provider).Store(), Warn = message => logger.LogWarning("{Warning}", message) };
+            // The site's own source is checked at each use, not here, so that the app starts without waiting on it.
+            return new CombinedTrust(provider.GetService<ITrustSource>(), authorities(provider, checks) ?? throw new InvalidOperationException("The issuers with an authority are null."), logger);
+        });
         services.AddSingleton<ProofCheck.Marker>();
 
         var host = new Uri(address).Host;
@@ -72,7 +80,8 @@ public static class VerifierHosting
                 Read(provider).RequireAllowedEnvironment();
                 return Read(provider).Keys(setup.Keys, host, docType: null, clock => NewKey.ForSiteAsync(host, clock: clock), now => now + provider.GetRequiredService<OpenIdVerifierOptions>().RequestLifetime);
             },
-            provider => provider.GetService<ITrustSource>() ?? throw new InvalidOperationException("No issuer is trusted. Call Trust in AddZeroProoflyVerifier, or register an ITrustSource."),
+            provider => (ITrustSource?)provider.GetService<CombinedTrust>() ?? provider.GetService<ITrustSource>()
+                ?? throw new InvalidOperationException("No issuer is trusted. Call Trust or TrustEuAgeList in AddZeroProoflyVerifier, or register an ITrustSource."),
             provider => Read(provider).Store());
 
         Settings Read(IServiceProvider provider) => new(provider, Section, setup.IsDevelopment);
@@ -172,4 +181,41 @@ public static class VerifierHosting
         var path = Uri.UnescapeDataString(new Uri(address).AbsolutePath).TrimEnd('/');
         return path.Replace("{", "{{").Replace("}", "}}") + "/{id}";
     }
+}
+
+/// <summary>
+/// The site's own issuers, from <see cref="SiteSetup.Trust"/> or a registered <see cref="ITrustSource"/>, and the issuers with an authority beside them.
+/// If only the second has no valid list, the site's own issuers still work, and the others are not trusted.
+/// The site's own source must have no issuers with an authority: two sets of their checks cannot be merged.
+/// </summary>
+internal sealed class CombinedTrust(ITrustSource? own, ITrustSource authorities, ILogger logger) : ITrustSource, IDisposable
+{
+    private const string Both = "The site's own ITrustSource has issuers with an authority or AuthorityChecks, and TrustEuAgeList is used too. Use one or the other.";
+    private int _logged;
+
+    private static bool HasAuthorities(TrustSnapshot snapshot) => snapshot.AuthorityIssuers is { Count: > 0 } || snapshot.AuthorityChecks is not null;
+
+    public async ValueTask<TrustSnapshot> GetAsync(CancellationToken ct = default)
+    {
+        var mine = own is null ? null : await own.GetAsync(ct).ConfigureAwait(false);
+        if (mine is not null && HasAuthorities(mine))
+        {
+            // Once, as each proof would give it again.
+            if (Interlocked.Exchange(ref _logged, 1) == 0) logger.LogError("{Problem}", Both);
+            throw new TrustUnavailableException(Both);
+        }
+        TrustSnapshot theirs;
+        try
+        {
+            theirs = await authorities.GetAsync(ct).ConfigureAwait(false);
+        }
+        catch (TrustUnavailableException) when (mine is not null)
+        {
+            return mine;
+        }
+        if (mine is null) return theirs;
+        return mine with { AuthorityIssuers = theirs.AuthorityIssuers, AuthorityChecks = theirs.AuthorityChecks };
+    }
+
+    public void Dispose() => (authorities as IDisposable)?.Dispose();
 }

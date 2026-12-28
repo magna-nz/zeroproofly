@@ -1,0 +1,57 @@
+# ZeroProofly.EuAge
+
+Lets a ZeroProofly site accept zero-knowledge proofs of age from the issuers on the EU's age verification trusted list. This includes proofs from the EU's age verification app.
+
+**Preview.** No outside security expert has reviewed it.
+
+## Use
+
+```csharp
+builder.Services.AddZeroProoflyVerifier("https://shop.example", site =>
+{
+    site.UseLongfellow();
+    site.TrustEuAgeList(EuAgeList.Live);
+});
+```
+
+For the EU's test issuers, use `EuAgeList.Test`. Never use it for real visitors: its issuers give credentials to anyone.
+
+You can limit what the site takes from the list:
+
+```csharp
+site.TrustEuAgeList(EuAgeList.Live, only: ["DK"], ages: [18, 21]);
+```
+
+It works beside `site.Trust(...)`. The site's own issuers keep working if the EU's list cannot be read.
+
+## What it does
+
+- It fetches the Commission's list over HTTPS: `https://trust.tech.ec.europa.eu/lists/age-verification/av-tl.xml`, or the test list. It does this in the background, every hour, never while a visitor waits. A list issued up to 5 minutes in the future is taken, for servers whose clocks are a little slow.
+- It checks the list's one XML signature against the Commission's signing certificates, which ship with the package. They are the six that the Commission published in the Official Journal, C/2026/1944. For the test list, it is the one certificate that signs it. You can give your own with `EuAgeList.Live with { Signers = [...] }`. A list never adds to them.
+- It refuses a list after its own next update, and a list with a lower sequence than one already seen. If the site's store is also an `ITrustListHistory`, such as `RedisTransactionStore`, the sequence is kept through a restart.
+- Each recognised proof of age service on the list becomes one issuer. Its ID is `eu-av:<country>:<16 hex digits>`, which is the start of the SHA-256 of its first certificate with a P-256 key. Your code sees that ID, and never the document signing certificate. Services of one provider that share a key, such as a renewed certificate, are one issuer.
+- It trusts these issuers for `age_over_NN` only, and only for the ages that you name. If you name none, it trusts them for 18 only.
+- It leaves out, with a warning, a certificate without a P-256 key and a service that cannot be read. It also leaves out two providers that share a key.
+- It fetches each issuer's certificate revocation lists in the background. It checks each list's signature with the key of the authority that issued the certificate. A certificate seen for the first time has an unknown status until its list arrives.
+- Warnings go to the app's log.
+
+The rules of `SPEC.md` section 4 then apply to every proof. A document signing certificate must be a listed certificate exactly, or be signed by a listed authority with nothing between. Each new certificate is counted, because an issuer could mark people with certificates of their own.
+
+## It follows the EU's defaults
+
+- A certificate whose revocation status is unknown is accepted, with a warning. To refuse it, set `refuseUnknownRevocation: true`.
+- An issuer that uses more than 3 new certificates in 30 days is reported, not refused. To refuse its proofs, set `blockAboveLimit: true`.
+- A certificate that names no revocation list counts as not revoked, because there is nothing to check. The EU does not require revocation. So `refuseUnknownRevocation: true` does **not** refuse such a certificate. One that names only lists that cannot be fetched here, such as LDAP, is unknown.
+
+## Good to know
+
+- **The first fetch:** the list is first fetched when the site first checks a proof, so EU proofs are refused with `TrustUnavailable` for the first moments after the app starts.
+- **Revocation lists can tell an issuer something.** The site fetches each certificate's revocation list from the address in it, in the background. An issuer that gave each person a certificate of their own, with an address of its own, would learn roughly when that person's credential was shown. That is the same risk as an issuer marking people with certificates of their own: the count of new certificates warns about it.
+
+## What it does not do
+
+- **It does not put an issuer on the list.** Only the Commission does that, for issuers that a member state notifies.
+- **It does not accept a credential without a proof.** ZeroProofly refuses those, because they show the credential.
+- **It does not follow new signing certificates by itself.** It does no LOTL pivot processing. When the Commission publishes new ones, update the package or give your own.
+- **It does not use OCSP**, LDAP revocation lists, delta lists, or lists that cover only some reasons.
+- **It cannot stop an issuer and a site that work together** to recognise people. The EU accepts this risk too.

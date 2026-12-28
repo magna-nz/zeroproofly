@@ -1,0 +1,64 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using ZeroProofly.Core.Trust;
+using ZeroProofly.Verifier.AspNetCore;
+using ZeroProofly.Verifier.OpenId;
+
+namespace ZeroProofly.EuAge;
+
+public static class EuAgeSetup
+{
+    /// <summary>
+    /// The name of the <see cref="HttpClient"/> that is used, if the app registers an <see cref="IHttpClientFactory"/>. Otherwise one of its own is used.
+    /// Either way, a redirect is refused.
+    /// </summary>
+    public const string HttpClientName = "ZeroProofly.EuAge";
+
+    /// <summary>
+    /// Trusts the issuers on the EU's age verification list for proofs of age, beside those of <see cref="SiteSetup.Trust"/>. The list and the issuers'
+    /// revocation lists are fetched in the background, never while a visitor waits. Warnings go to the app's log.
+    /// </summary>
+    /// <remarks>
+    /// It follows the EU's defaults: a certificate whose revocation is unknown is accepted, and a provider that uses many new certificates, which could mark
+    /// people, is only reported. If the site's <see cref="Core.ITransactionStore"/> is also an <see cref="ITrustListHistory"/>, such as
+    /// <c>RedisTransactionStore</c>, it keeps the list's sequence through a restart.
+    /// </remarks>
+    /// <param name="list"><see cref="EuAgeList.Live"/>, or <see cref="EuAgeList.Test"/> for the EU's test issuers.</param>
+    /// <param name="only">Only providers from these countries, such as <c>["DK"]</c>. All if not given.</param>
+    /// <param name="ages">The ages that the site accepts, such as <c>[18]</c>. Only 18 if not given. A proof of another age is refused.</param>
+    /// <param name="refuseUnknownRevocation">
+    /// Refuse a proof whose certificate's revocation is unknown, with <c>TrustUnavailable</c>. A certificate that names no revocation list is not refused:
+    /// it counts as not revoked, as the EU does not require revocation.
+    /// </param>
+    /// <param name="blockAboveLimit">Refuse a proof from a provider that has used too many new certificates, with <c>UntrustedIssuer</c>.</param>
+    /// <exception cref="ArgumentException">A country or an age is not allowed.</exception>
+    /// <exception cref="InvalidOperationException">It was already called.</exception>
+    /// <remarks>If the site's own <see cref="ITrustSource"/> also has issuers with an authority, every proof is refused with <c>TrustUnavailable</c>, and an error is logged.</remarks>
+    public static void TrustEuAgeList(this SiteSetup site, EuAgeList list, IReadOnlyCollection<string>? only = null, IReadOnlyCollection<int>? ages = null,
+        bool refuseUnknownRevocation = false, bool blockAboveLimit = false)
+    {
+        ArgumentNullException.ThrowIfNull(site);
+        ArgumentNullException.ThrowIfNull(list);
+        if (site.Authorities is not null) throw new InvalidOperationException("TrustEuAgeList was already called. Call it once.");
+        var options = new EuAgeTrustOptions { Countries = only };
+        if (ages is not null) options = options with { Ages = ages };
+
+        site.Authorities = (provider, checks) =>
+        {
+            var clock = provider.GetService<TimeProvider>() ?? TimeProvider.System;
+            var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger<OpenIdVerifier>();
+            var history = checks.Store as ITrustListHistory ?? provider.GetService<ITrustListHistory>();
+            if (history is null && !provider.GetRequiredService<IHostEnvironment>().IsDevelopment())
+                logger.LogWarning("The EU's age verification list has no history. After a restart, this server could accept an older list. Use a store that is also an ITrustListHistory, such as RedisTransactionStore.");
+
+            var factory = provider.GetService<IHttpClientFactory>();
+            HttpClient NewClient() => factory?.CreateClient(HttpClientName) ?? Download.NewClient();
+            var (listClient, revocationClient) = (NewClient(), NewClient());
+            var revocation = new CrlRevocationCheck(revocationClient, clock, warn: checks.Warn);
+            return new EuAgeTrustSource(listClient, list,
+                checks with { Revocation = revocation, RefuseUnknownRevocation = refuseUnknownRevocation, BlockAboveLimit = blockAboveLimit },
+                options with { History = history }, clock, background: true, owned: [revocation, listClient, revocationClient]);
+        };
+    }
+}

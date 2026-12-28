@@ -80,10 +80,6 @@ Watch each one collect a proof of age and use it in a shop:
 
 [What people see](https://magna-nz.github.io/zeroproofly/what-people-see.html) explains the recordings, and which parts you build yourself.
 
-## Limits
-
-People can lend their credentials, a QR code can be passed on, a credential cannot be recalled, and P-256 is not safe against quantum computers. [All the limits](https://magna-nz.github.io/zeroproofly/security.html#limits) are in the docs.
-
 ## Try it
 
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download), and no phone.

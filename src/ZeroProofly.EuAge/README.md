@@ -24,6 +24,8 @@ site.TrustEuAgeList(EuAgeList.Live, only: ["DK"], ages: [18, 21]);
 
 It works beside `site.Trust(...)`. The site's own issuers keep working if the EU's list cannot be read.
 
+For these issuers only, as the EU's rules ask, the site also accepts a credential sent without a proof when a phone cannot make one, and can ask with the EU's `av://` link. The site then sees the credential, and that link is not signed and its answer not encrypted. The EU accepts this. If your page sends a Content-Security-Policy with `form-action`, allow `av:` too. [SPEC.md section 7](https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md#credentials-without-a-proof-from-the-eus-issuers) has the rules.
+
 ## What it does
 
 - It fetches the Commission's list over HTTPS: `https://trust.tech.ec.europa.eu/lists/age-verification/av-tl.xml`, or the test list. It does this in the background, every hour, never while a visitor waits. A list issued up to 5 minutes in the future is taken, for servers whose clocks are a little slow.
@@ -51,7 +53,6 @@ The rules of `SPEC.md` section 4 then apply to every proof. A document signing c
 ## What it does not do
 
 - **It does not put an issuer on the list.** Only the Commission does that, for issuers that a member state notifies.
-- **It does not accept a credential without a proof.** ZeroProofly refuses those, because they show the credential.
 - **It does not follow new signing certificates by itself.** It does no LOTL pivot processing. When the Commission publishes new ones, update the package or give your own.
 - **It does not use OCSP**, LDAP revocation lists, delta lists, or lists that cover only some reasons.
 - **It cannot stop an issuer and a site that work together** to recognise people. The EU accepts this risk too.

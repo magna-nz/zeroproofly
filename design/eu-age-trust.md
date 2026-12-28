@@ -1,12 +1,12 @@
 # Design: accepting proofs from the EU's age verification app
 
-Status: **draft, for discussion.** Nothing here is built. Written 28 December 2026.
+Status: **built**, in the package `ZeroProofly.EuAge` and in `SPEC.md` sections 4, 7 and 13. Written 28 December 2026, as a draft. Where this document and those differ, they are right: [the package's README](../src/ZeroProofly.EuAge/README.md) says what it does now.
 
 ## The goal
 
 A ZeroProofly site can accept a zero-knowledge proof of `age_over_18` from the EU's age verification app, or another app built from the EU's blueprint, for credentials that an issuer on the EU's age verification trusted list has signed.
 
-This is only about **checking** such proofs. ZeroProofly's own issuers stay as they are. The EU's app collects only from issuers that are built into it, and that is not ours to change.
+This began as only **checking** such proofs. On 28 December 2026 the goal grew: see [the decision](#the-decision-of-28-december-2026). ZeroProofly's own issuers stay as they are. The EU's app collects only from issuers that are built into it, and that is not ours to change.
 
 ## What we found
 
@@ -71,6 +71,8 @@ Today a site trusts exact certificates that change weekly. With the EU's list, a
 
 ## Proposed design
 
+This is the draft as written. What was built differs in places, to follow the EU's defaults: a certificate whose revocation status is unknown is accepted with a warning, unless `refuseUnknownRevocation` is set, and an issuer above the cap is reported, not refused, unless `blockAboveLimit` is set. `ages:` chooses the ages, 18 if none.
+
 ### A separate package: `ZeroProofly.EuAge`
 
 The core stays free of XML. The new package depends on Microsoft's `System.Security.Cryptography.Xml`.
@@ -99,9 +101,22 @@ Our own issuers keep the weekly schedule, with no change.
 
 ## What this does not do
 
-- **It does not accept a credential without a proof.** The EU says a site **must** also accept the plain credential when a phone cannot make a proof. ZeroProofly keeps refusing it, because that shows the credential, and it is single-use only by agreement. **Decided on 28 December 2026: proofs only.** So a ZeroProofly site does not fully meet the EU's rules, and phones that cannot make a proof fail. The documents must say so.
+- **It does not put anyone on the EU's list.** That is for issuers, which a member state notifies.
 - **It cannot stop an issuer and a site that work together.** See the first risk.
 - **It does not make ZeroProofly's own issuers usable in the EU app.**
+
+## The decision of 28 December 2026
+
+The draft said: **proofs only.** A credential sent without a proof would stay refused, because it shows the credential, and it is single-use only by agreement. So a ZeroProofly site would not fully meet the EU's rules, and phones that cannot make a proof would fail.
+
+Later on the same day, that changed to: **meet all the EU's rules for sites, except the issuer list**, which is for issuers. For the EU's issuers only, a site also accepts a credential sent without a proof when a phone cannot make one, and can ask the EU's OpenID4VP way (`av://`). ZeroProofly's own issuers keep proofs only and signed requests.
+
+What that costs, and the EU accepts:
+
+- Without a proof, the site sees the credential: the `age_over_NN` element, the issuer's certificate, the dates, which the EU rounds, and a device key that is used once.
+- The `av://` link is not signed, so it can be swapped, and its answer is not encrypted.
+
+`SPEC.md` section 7 has the rules for both.
 
 ## How it would be tested
 
@@ -152,15 +167,15 @@ The phone has other wallet apps that use the same store. We changed nothing in t
 
 CI keeps this answer as tests: `ZeroProofly.Longfellow.Tests` checks the proof, and `ZeroProofly.Verifier.Tests` (`EuAgeAppTests`) checks that a site reads the whole answer. Running the EU's app itself in CI would depend on the EU's online test issuer and on Google's screens, so it is not done.
 
-So everything up to trust works with the EU's app: the request, the encryption, the answer, the proof and the mathematics. **The only missing part is the trust design in this document.** Not tested: the released app on a phone with working Play services, a production issuer such as Denmark's, and any browser but Chrome on Android.
+So everything up to trust works with the EU's app: the request, the encryption, the answer, the proof and the mathematics. **The only missing part was the trust design in this document.** It is now built: a site that trusts saved copies of the EU's test list with `ZeroProofly.EuAge` accepts the same answer (`EuAppTests`). Not tested: the released app on a phone with working Play services, a production issuer such as Denmark's, and any browser but Chrome on Android.
 
 ## Open questions
 
-1. **The risk of marking.** Do we accept, as the EU does, that an issuer and a site that work together can mark people, with the cap as a tripwire?
-2. **Downloads for the end-to-end test.** These are the EU's demo app (188 MB, from GitHub) and Chrome for the emulator. We need your go-ahead for each.
-3. **Is AltID's age proof a zero-knowledge proof?** News reports say so, but we found no technical document to confirm it.
+1. **The risk of marking.** Decided: we accept it, as the EU does, with the cap as a tripwire. By default it only warns. `blockAboveLimit` makes it refuse.
+2. **Downloads for the end-to-end test.** Decided: the EU's demo app was used, and a debug build of it from its source, in the first test above.
+3. **Is AltID's age proof a zero-knowledge proof?** Still open. News reports say so, but we found no technical document to confirm it. Not tried: a production issuer, which needs a Danish citizen.
 
-Decided: **credentials without a proof stay refused** (28 December 2026).
+Decided, and then changed, on 28 December 2026: credentials without a proof were to stay refused. They are now accepted from the EU's issuers only. See [the decision](#the-decision-of-28-december-2026).
 
 ## Sources
 

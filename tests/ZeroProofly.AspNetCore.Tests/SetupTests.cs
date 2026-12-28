@@ -545,21 +545,48 @@ public class SetupTests
     }
 
     /// <summary>Multipaz's app opens the way back in the phone's default browser, whichever one the check began in.</summary>
-    [Fact]
-    public async Task A_visitor_who_comes_back_in_another_browser_is_told_to_start_again_there()
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task A_visitor_who_comes_back_in_another_browser_is_told_to_start_again_there(bool finishedOneBefore)
     {
         await using var app = await StartAsync(Good());
         using var began = app.Browser();
         using var other = app.Browser();
-        (await began.PostAsync("/age-check", null)).Dispose();
+        var wallet = app.Wallet();
+        var offer = (await app.OfferAsync())!;
+        await wallet.CollectAsync(offer.Link, offer.TransactionCode, 2);
+        async Task<string> AnswerAsync(HttpClient browser)
+        {
+            using var start = await browser.PostAsync("/age-check", null);
+            return (await wallet.PresentAsync(start.Headers.Location!.OriginalString, _ => true))!.Split("#response_code=")[1];
+        }
+        if (finishedOneBefore)
+        {
+            var earlier = await AnswerAsync(other);
+            Assert.Equal("Welcome", await (await other.PostAsync("/age-check/finish", Code(earlier))).Content.ReadAsStringAsync());
+        }
+
+        var code = await AnswerAsync(began);
         using var reply = await other.GetAsync("/zeroproofly/return");
         Assert.Equal(HttpStatusCode.BadRequest, reply.StatusCode);
         AssertProtected(reply);
         var message = await reply.Content.ReadAsStringAsync();
         Assert.Contains("it began in another browser", message);
         Assert.Contains("Open the site in this browser, and start again.", message);
+
         // (control) The browser that it began in can still finish it.
         Assert.Contains("action=\"/age-check/finish\"", await began.GetStringAsync("/zeroproofly/return"));
+        Assert.Equal("Welcome", await (await began.PostAsync("/age-check/finish", Code(code))).Content.ReadAsStringAsync());
+    }
+
+    /// <summary>Only a result ends a check. A wrong code does not, or a second tab could stop the first one from finishing.</summary>
+    [Fact]
+    public async Task A_wrong_code_does_not_end_the_check()
+    {
+        await using var app = await StartAsync(Good());
+        using var browser = app.Browser();
+        (await browser.PostAsync("/age-check", null)).Dispose();
+        (await browser.PostAsync("/age-check/finish", Code("wrong"))).Dispose();
+        Assert.Contains("action=\"/age-check/finish\"", await browser.GetStringAsync("/zeroproofly/return"));
     }
 
     [Fact]

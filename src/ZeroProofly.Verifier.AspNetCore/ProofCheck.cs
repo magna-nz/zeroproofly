@@ -142,6 +142,8 @@ internal static class ProofCheck
             // Then there is no code, and the proof counts as not answered.
         }
         var result = await proofs.FinishAsync(context, policy, code ?? "", context.RequestAborted);
+        // This check is over. Otherwise a later one that began in another browser, and came back in this one, would look like this one.
+        if (result.Failure != ProofFailure.NotAnswered) context.Response.Cookies.Delete(CookieName, Cookie);
         await (await finish(context, result)).ExecuteAsync(context);
     }
 

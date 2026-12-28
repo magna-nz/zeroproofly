@@ -15,6 +15,9 @@ public sealed class BrowserProofs(OpenIdVerifier verifier, ILogger<BrowserProofs
     private const int SecretSize = 32;
     private const int CookieLength = 43;
 
+    /// <summary>After this, a check that starts now can no longer finish.</summary>
+    internal TimeSpan CheckLifetime => verifier.CheckLifetime;
+
     private static readonly CookieOptions Cookie = new() { Secure = true, HttpOnly = true, SameSite = SameSiteMode.Lax, Path = "/", IsEssential = true };
 
     /// <summary>

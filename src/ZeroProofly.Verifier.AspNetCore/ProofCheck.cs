@@ -117,7 +117,8 @@ internal static class ProofCheck
         if (IsFromAnotherSite(context)) return;
         // The EU's age app reads only its own kind of link, so a fact that only the EU's issuers can state is asked for in its way.
         var request = await proofs.StartLinkAsync(context, policy, ProofFlow.SameDevice, context.RequestAborted);
-        context.Response.Cookies.Append(CookieName, $"{Escape((context.Request.PathBase + context.Request.Path).Value!.TrimEnd('/'))}/finish", Cookie);
+        // It ends with the check. Otherwise a later one that began in another browser, and came back in this one, would look like this one.
+        context.Response.Cookies.Append(CookieName, $"{Escape((context.Request.PathBase + context.Request.Path).Value!.TrimEnd('/'))}/finish", new CookieOptions(Cookie) { MaxAge = proofs.CheckLifetime });
         context.Response.StatusCode = StatusCodes.Status303SeeOther;
         context.Response.Headers.Location = request.Link;
     }
@@ -142,8 +143,6 @@ internal static class ProofCheck
             // Then there is no code, and the proof counts as not answered.
         }
         var result = await proofs.FinishAsync(context, policy, code ?? "", context.RequestAborted);
-        // This check is over. Otherwise a later one that began in another browser, and came back in this one, would look like this one.
-        if (result.Failure != ProofFailure.NotAnswered) context.Response.Cookies.Delete(CookieName, Cookie);
         await (await finish(context, result)).ExecuteAsync(context);
     }
 

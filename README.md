@@ -64,6 +64,8 @@ They are on [NuGet](https://www.nuget.org/packages?q=ZeroProofly), as previews.
 
 Both work on a real Android phone with their released apps, from a link. Through the browser's own wallet prompt, they have worked only on an emulator so far. [What was tested, and how](https://magna-nz.github.io/zeroproofly/standards.html#wallets).
 
+**[Watch each wallet working](https://magna-nz.github.io/zeroproofly/what-people-see.html)**, 40 seconds each, from collecting a proof of age to using it in a shop.
+
 ## Limits
 
 People can lend their credentials, a QR code can be passed on, a credential cannot be recalled, and P-256 is not safe against quantum computers. [All the limits](https://magna-nz.github.io/zeroproofly/security.html#limits) are in the docs.

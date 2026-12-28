@@ -100,7 +100,7 @@ dotnet run --project samples/Website</code></pre></div><p class="rail-note">If y
 <div class="prose">
 <div class="eyebrow">Set up</div>
 <h2>In your own app <a class="anchor" href="#your-app" aria-label="Link to this section">#</a></h2>
-<p>The packages are on <a href="https://www.nuget.org/packages?q=ZeroProofly">NuGet</a>. They are previews, so the commands need <code>--prerelease</code>. Use the same version of every ZeroProofly package.</p>
+<p>The packages are on <a href="https://www.nuget.org/packages?q=ZeroProofly">NuGet</a>. Use the same version of every ZeroProofly package.</p>
 <div class="table-wrap"><table><thead><tr><th>Package</th><th>Use it for</th></tr></thead><tbody>
 <tr><td><code>ZeroProofly.Issuer.AspNetCore</code></td><td>An app that gives credentials to its users</td></tr>
 <tr><td><code>ZeroProofly.Verifier.AspNetCore</code></td><td>An app that asks for a fact and checks the answer</td></tr>
@@ -117,10 +117,10 @@ dotnet run --project samples/Website</code></pre></div><p class="rail-note">If y
 <li>You want to ask visitors for a fact: <a href="site.html">Asking for a proof</a>.</li>
 </ul>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Add a verifier to your app</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet add package ZeroProofly.Verifier.AspNetCore --prerelease
-dotnet add package ZeroProofly.Longfellow --prerelease
-dotnet add package ZeroProofly.Redis --prerelease
-dotnet add package ZeroProofly.Testing --prerelease</code></pre></div><p class="rail-note">They need .NET 10. <code>ZeroProofly.Longfellow</code> builds on any system, and checks proofs on Linux x64 only.</p></div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Add a verifier to your app</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet add package ZeroProofly.Verifier.AspNetCore
+dotnet add package ZeroProofly.Longfellow
+dotnet add package ZeroProofly.Redis
+dotnet add package ZeroProofly.Testing</code></pre></div><p class="rail-note">They need .NET 10. <code>ZeroProofly.Longfellow</code> builds on any system, and checks proofs on Linux x64 only.</p></div>
 </div>
 </section>
 <nav class="pager" aria-label="Previous and next page"><a class="prev" href="science.html"><span>Previous</span>The science</a><a class="next" href="start-eu-issuer.html"><span>Next</span>Issuing to the EU's age app</a></nav>

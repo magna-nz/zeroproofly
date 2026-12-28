@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
 using ZeroProofly.Core.Trust;
 using ZeroProofly.Verifier.AspNetCore;
@@ -11,7 +12,8 @@ public static class EuAgeSetup
 {
     /// <summary>
     /// The name of the <see cref="HttpClient"/> that is used, if the app registers an <see cref="IHttpClientFactory"/>. Otherwise one of its own is used.
-    /// Either way, a redirect is refused.
+    /// Either way, a redirect is not followed: that is turned off in a <see cref="SocketsHttpHandler"/> or <see cref="HttpClientHandler"/> that the app sets for this
+    /// name, so do not share that handler with another client. A handler of any other kind must not follow redirects itself.
     /// </summary>
     public const string HttpClientName = "ZeroProofly.EuAge";
 
@@ -56,6 +58,8 @@ public static class EuAgeSetup
         ArgumentNullException.ThrowIfNull(list);
         if (verifier.Authorities is not null) throw new InvalidOperationException("TrustEuAgeList was already called. Call it once.");
         var options = Options(only, ages, maxAge);
+        // After all of the app's own settings for this client, wherever it makes them. It has no effect if the app has no IHttpClientFactory.
+        verifier.Services.PostConfigure<HttpClientFactoryOptions>(HttpClientName, o => o.HttpMessageHandlerBuilderActions.Add(b => RefuseRedirects(b.PrimaryHandler)));
 
         verifier.Authorities = (provider, checks) =>
         {
@@ -65,13 +69,24 @@ public static class EuAgeSetup
             if (history is null && !provider.GetRequiredService<IHostEnvironment>().IsDevelopment())
                 logger.LogWarning("The EU's age verification list has no history. After a restart, this server could accept an older list. Use a store that is also an ITrustListHistory, such as RedisTransactionStore.");
 
-            var factory = provider.GetService<IHttpClientFactory>();
-            HttpClient NewClient() => factory?.CreateClient(HttpClientName) ?? Download.NewClient();
-            var (listClient, revocationClient) = (NewClient(), NewClient());
+            var (listClient, revocationClient) = (NewClient(provider), NewClient(provider));
             var revocation = new CrlRevocationCheck(revocationClient, clock, warn: checks.Warn);
             return new EuAgeTrustSource(listClient, list,
                 checks with { Revocation = revocation, RefuseUnknownRevocation = refuseUnknownRevocation, BlockAboveLimit = blockAboveLimit },
                 options with { History = history }, clock, background: true, owned: [revocation, listClient, revocationClient]);
         };
     }
+
+    /// <summary>
+    /// Revocation lists may have plain HTTP addresses, so anyone on the way can answer with a redirect. <see cref="Download"/> sees that only after the
+    /// second request was sent, perhaps to a server inside the app's own network.
+    /// </summary>
+    private static void RefuseRedirects(HttpMessageHandler? handler)
+    {
+        while (handler is DelegatingHandler outer) handler = outer.InnerHandler;
+        if (handler is SocketsHttpHandler { AllowAutoRedirect: true } sockets) sockets.AllowAutoRedirect = false;
+        if (handler is HttpClientHandler { AllowAutoRedirect: true } client) client.AllowAutoRedirect = false;
+    }
+
+    internal static HttpClient NewClient(IServiceProvider provider) => provider.GetService<IHttpClientFactory>()?.CreateClient(HttpClientName) ?? Download.NewClient();
 }

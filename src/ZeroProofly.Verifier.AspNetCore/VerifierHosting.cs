@@ -45,7 +45,7 @@ public static class VerifierHosting
         ArgumentNullException.ThrowIfNull(configure);
         if (!TrustList.IsIssuerId(address)) throw new ArgumentException("The address must be like https://shop.example, in lower case, with no path, final slash or final dot.", nameof(address));
         RequireFirst(services);
-        var setup = new VerifierSetup();
+        var setup = new VerifierSetup(services);
         configure(setup);
         if (setup.IsDevelopment) services.TryAddSingleton(provider => Read(provider).DevelopmentStore());
         if (setup.Trusted.Count > 0) services.AddSingleton<ITrustSource>(provider =>

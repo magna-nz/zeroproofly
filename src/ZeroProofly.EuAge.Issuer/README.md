@@ -2,7 +2,7 @@
 
 Lets a ZeroProofly issuer give the EU's age credentials to the EU's age verification app. Install it if you are, or will be, an issuer on the EU's age verification list.
 
-**Preview.** No outside security expert has reviewed it, and it has not been tried with the released app, which needs a public HTTPS address.
+**Preview.** No outside security expert has reviewed it, and it has not been tried with a released app or a real phone. A debug build of the EU's app, on an Android emulator, collected credentials from a test issuer, and verifiers accepted them. The app needs the issuer to have a public HTTPS address.
 
 ## Use
 
@@ -41,6 +41,8 @@ Show `offer.Link` (`openid-credential-offer://...`) as a QR code or a link, and 
 - **A 6-digit transaction code**, the most that the app takes.
 
 Set `eu.RequireWalletAttestation = false` only to test with other wallets. The EU's app then cannot collect credentials, and any wallet can. A warning is logged outside Development.
+
+To test with a debug build of the EU's app, trust [its test wallet provider](https://github.com/magna-nz/zeroproofly/blob/main/design/eu-age-trust.md#which-key-signs-the-apps-attestation). Never do that in production.
 
 [SPEC.md section 6](https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md#issuers-with-an-authoritys-certificate) has the rules.
 

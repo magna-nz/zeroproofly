@@ -62,12 +62,14 @@
 <ul>
 <li>An issuer for ages, or for facts of your own, with refills</li>
 <li>A verifier that asks for one fact or two, on the same device or with a QR code</li>
-<li>Asking <a href="site.html#browser">through the browser</a>, with the Digital Credentials API. Not tried with a real browser and wallet</li>
+<li>Asking <a href="site.html#browser">through the browser</a>, with the Digital Credentials API. Tried by hand in Chrome on an Android emulator, with two real wallet apps</li>
 <li>Real proofs, from the Multipaz wallet library to our verifiers. <a href="checking.html">Checking them</a> needs Linux x64</li>
 <li>The same from a small test app, on an <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/android/README.md">Android emulator</a></li>
+<li>Multipaz's own wallet app, a development build, on an Android emulator: it collects from our issuer and proves to our verifiers</li>
 <li>Shared storage with Redis or Valkey</li>
 <li>Signed trust lists</li>
-<li><a href="site.html#eu">Trusting the EU's age issuers</a>, with <code>ZeroProofly.EuAge</code>. A debug build of the EU's app sent a proof that such a verifier accepts. For those issuers only, a credential without a proof and the EU's <code>av://</code> link, which the EU's real app has not been tried with</li>
+<li><a href="site.html#eu">Trusting the EU's age issuers</a>, with <code>ZeroProofly.EuAge</code>. A debug build of the EU's app sent a proof that such a verifier accepts. For those issuers only, a credential without a proof and the EU's <code>av://</code> link, which the same build has answered</li>
+<li><a href="start-eu-issuer.html">Giving credentials to the EU's app</a>, with <code>ZeroProofly.EuAge.Issuer</code>. The same build collected them from a test issuer</li>
 <li>Tests without a phone, with a pretend wallet</li>
 <li><a href="install.html#your-app">Packages on NuGet</a>, as previews. The first version is <code>0.1.0-preview.1</code></li>
 </ul>
@@ -76,7 +78,7 @@
 <li>A test on a real phone. So far only an Android emulator was used</li>
 <li>A <a href="standards.html#wallets">wallet app</a> that people can use</li>
 <li>A test of the released EU app on a real phone, and of a production EU issuer</li>
-<li>A test of the EU's app collecting from <code>ZeroProofly.EuAge.Issuer</code>, and with a real authority's certificate</li>
+<li>A test of an EU issuer with a real authority's certificate</li>
 <li>An outside security review</li>
 </ul>
 <h3>Not planned for now</h3>

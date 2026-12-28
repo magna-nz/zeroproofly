@@ -6,7 +6,7 @@ Status: **built**, in the package `ZeroProofly.EuAge` and in `SPEC.md` sections 
 
 A ZeroProofly verifier can accept a zero-knowledge proof of `age_over_18` from the EU's age verification app, or another app built from the EU's blueprint, for credentials that an issuer on the EU's age verification trusted list has signed.
 
-This began as only **checking** such proofs. On 28 December 2026 the goal grew: see [the decision](#the-decision-of-28-december-2026). ZeroProofly's own issuers stay as they are. The EU's app collects only from issuers that are built into it, and that is not ours to change.
+This began as only **checking** such proofs. On 28 December 2026 the goal grew: see [the decision](#the-decision-of-28-december-2026). ZeroProofly's own issuers stay as they are. We thought then that the EU's app collects only from issuers that are built into it. [A later test](#both-wallets-on-an-emulator-28-december-2026) showed that it also takes an offer from others, if they ask for a wallet attestation.
 
 ## What we found
 
@@ -103,7 +103,7 @@ Our own issuers keep the weekly schedule, with no change.
 
 - **It does not put anyone on the EU's list.** That is for issuers, which a member state notifies.
 - **It cannot stop an issuer and a verifier that work together.** See the first risk.
-- **It does not make ZeroProofly's own issuers usable in the EU app.**
+- **It does not make ZeroProofly's own issuers usable in the EU app.** The app refuses their 8-digit codes and collects nothing from an issuer that does not ask for a wallet attestation. A credential of theirs sent without a proof is refused.
 
 ## The decision of 28 December 2026
 
@@ -168,6 +168,51 @@ The phone has other wallet apps that use the same store. We changed nothing in t
 CI keeps this answer as tests: `ZeroProofly.Longfellow.Tests` checks the proof, and `ZeroProofly.Verifier.Tests` (`EuAgeAppTests`) checks that a verifier reads the whole answer. Running the EU's app itself in CI would depend on the EU's online test issuer and on Google's screens, so it is not done.
 
 So everything up to trust works with the EU's app: the request, the encryption, the answer, the proof and the mathematics. **The only missing part was the trust design in this document.** It is now built: a verifier that trusts saved copies of the EU's test list with `ZeroProofly.EuAge` accepts the same answer (`EuAppTests`). Not tested: the released app on a phone with working Play services, a production issuer such as Denmark's, and any browser but Chrome on Android.
+
+## Both wallets on an emulator, 28 December 2026
+
+This was the first test with our own issuers and verifiers at public HTTPS addresses, through a temporary tunnel that is now closed. The phone was the same kind of Android 17 emulator, with Chrome 149 and Play services 26.32. The people, the issuers' keys and the authority were made for the test. `ZeroProofly.Longfellow` checked every proof, in its Linux container. No library code had to change.
+
+**Multipaz's own wallet app**, the development build "Multipaz Wallet Dev" `2026.W51.1-186` from apps.multipaz.org, used without an account:
+
+| Step | Result |
+|---|---|
+| Collect "over 18" from a `ZeroProofly.Issuer.AspNetCore` issuer, from an `openid-credential-offer://` link and an 8-digit code | **Passed.** 5 credentials |
+| Prove it to a verifier, from an `openid4vp://` link in Chrome | **Passed.** The app says "The website requesting this data is unknown", and lets the person go on |
+| Prove it through Chrome's Digital Credentials API | **Passed**, with `org-iso-mdoc` |
+| The same, where the verifier also trusts an EU issuer and so accepts credentials without a proof | **Passed.** The app still sent a proof |
+
+Our issuer asks for no wallet attestation, so the app never needed one.
+
+**The EU's app**, the same debug build as above:
+
+| Step | Result |
+|---|---|
+| Open an offer from an issuer that is on no list, made with `ZeroProofly.EuAge.Issuer` | **Passed.** The app shows the issuer's address and asks for the 6-digit code |
+| Collect while the issuer does not trust the app's wallet provider | **Refused, as it should be:** "The wallet attestation is not signed by a trusted key." The app says only "Something went wrong issuing your document(s)" |
+| Collect once it does | **Passed.** 30 credentials, each for its own key |
+| Answer the verifier's `av://` link | **Passed.** The app sent a credential **without a proof**, and the verifier accepted it |
+| Answer the same verifier through Chrome's Digital Credentials API | **Passed.** Here the app sent a **zero-knowledge proof** |
+| Prove "over 21" with a credential that holds over 18 (yes), over 21 (yes) and over 65 (no) | **Passed** |
+| Send a credential from our own weekly issuer without a proof | **Refused, as it should be:** `ProfileViolation`. To get that credential into the app, the test issuer had to say that it wants a wallet attestation and give an offer with no code |
+| Collect from our own weekly issuer with its normal 8-digit code | **Refused by the app:** "Invalid transaction code format. Length should be between 4 to 6 digits" |
+
+Two things in the app to know about:
+
+- **It can ignore an `av://` link while it is already open.** Twice, with the app open on its home screen, the link brought it to the front and nothing more. With the app closed, the link worked each time. The link was the same kind each time.
+- **It can send two credentials for one question.** Holding one from an EU issuer and one from ours, it ticked both and sent both. OpenID4VP allows only one, so the verifier refused the answer as `Malformed`.
+
+CI keeps the real answers as tests: `EuAppPlainAnswerTests` (the `av://` answers), `EuAppAttestationTests` (the attestation) and `ZeroProofly.Longfellow.Tests` (the "over 21" proof).
+
+### Which key signs the app's attestation
+
+The attestation that this build sends carries its signer's certificate: "Age Verification Wallet Provider - 002", from "Age Verification Issuer CA 01", valid from 29 January 2026 to 24 April 2027, with SHA-256 `344963a96e415b9e799dd414de96e45d0ec608e8abe096407535f3b5defb4ba5`. That authority is the one on the EU's **test** list. The provider is `wallet-provider.ageverification.dev`, which the app's own production guide calls a mock, to be replaced.
+
+So this certificate in `ZeroProofly:Issuer:EuAge:TrustedAttesters` lets an issuer test with a debug build. **Do not trust it in production.** We have not seen what a released app sends, and we still know of no published list of genuine apps' keys.
+
+### Not tested
+
+A real phone, the released EU app, the normal build of Multipaz's wallet app, a production issuer or a real authority's certificate, and `openid4vp-v1-signed` in a real browser.
 
 ## Open questions
 

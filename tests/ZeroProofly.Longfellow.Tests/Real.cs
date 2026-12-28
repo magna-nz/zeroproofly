@@ -32,7 +32,13 @@ internal static class Real
     /// </summary>
     public static ZeroKnowledgeProof EuApp { get; } = Read("eu-age-app.json");
 
-    public static ZeroKnowledgeProof Of(string proof) => proof switch { "newest" => Newest, "older" => Older, "eu-app" => EuApp, _ => throw new ArgumentOutOfRangeException(nameof(proof)) };
+    /// <summary>
+    /// From the same app, on an Android emulator, on 28 December 2026. Its credential came from a test issuer made with ZeroProofly.EuAge.Issuer, for a made-up
+    /// person. It holds over 18 (yes), over 21 (yes) and over 65 (no), and the proof is of over 21.
+    /// </summary>
+    public static ZeroKnowledgeProof SeveralAges { get; } = Read("eu-age-app-several-ages.json");
+
+    public static ZeroKnowledgeProof Of(string proof) => proof switch { "newest" => Newest, "older" => Older, "eu-app" => EuApp, "several-ages" => SeveralAges, _ => throw new ArgumentOutOfRangeException(nameof(proof)) };
 
     private static ZeroKnowledgeProof Read(string name)
     {

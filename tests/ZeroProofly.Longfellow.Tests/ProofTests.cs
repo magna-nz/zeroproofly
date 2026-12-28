@@ -18,7 +18,7 @@ public class ProofTests
         return changed;
     }
 
-    [Theory, InlineData("newest"), InlineData("older"), InlineData("eu-app")]
+    [Theory, InlineData("newest"), InlineData("older"), InlineData("eu-app"), InlineData("several-ages")]
     public async Task A_real_proof_holds(string circuit) => Assert.True(await Real.Proofs.VerifyAsync(Real.Of(circuit)));
 
     private static readonly Dictionary<string, Func<ZeroKnowledgeProof, ZeroKnowledgeProof>> Changes = new()
@@ -37,7 +37,7 @@ public class ProofTests
         ["another document type"] = p => p with { Claim = p.Claim with { DocType = "eu.europa.ec.av.2" } },
         ["a longer document type"] = p => p with { Claim = p.Claim with { DocType = p.Claim.DocType + "1" } },
         ["no document type"] = p => p with { Claim = p.Claim with { DocType = "" } },
-        ["another element"] = p => p with { Claim = p.Claim with { Element = "age_over_21" } },
+        ["another element"] = p => p with { Claim = p.Claim with { Element = "age_over_99" } },
         ["a longer element"] = p => p with { Claim = p.Claim with { Element = p.Claim.Element + "1" } },
         ["a shorter element"] = p => p with { Claim = p.Claim with { Element = p.Claim.Element[..^1] } },
         ["no element"] = p => p with { Claim = p.Claim with { Element = "" } },
@@ -45,10 +45,18 @@ public class ProofTests
         ["the other circuit's proof"] = p => p with { Proof = p.SystemId == Real.Newest.SystemId ? Real.Older.Proof : Real.Newest.Proof },
     };
 
-    public static TheoryData<string, string> EveryChange => [.. from circuit in new[] { "newest", "older", "eu-app" } from change in Changes.Keys select (circuit, change)];
+    public static TheoryData<string, string> EveryChange => [.. from circuit in new[] { "newest", "older", "eu-app", "several-ages" } from change in Changes.Keys select (circuit, change)];
 
     [Theory, MemberData(nameof(EveryChange))]
     public async Task It_does_not_hold_for(string circuit, string change) => Assert.False(await Real.Proofs.VerifyAsync(Changes[change](Real.Of(circuit))));
+
+    /// <summary>The credential holds these two as well: over 18 as true, over 65 as false. The proof shows neither.</summary>
+    [Theory, InlineData("age_over_18"), InlineData("age_over_65")]
+    public async Task A_proof_of_one_age_does_not_hold_for_another_age_in_the_same_credential(string element)
+    {
+        Assert.Equal("age_over_21", Real.SeveralAges.Claim.Element);
+        Assert.False(await Real.Proofs.VerifyAsync(Real.SeveralAges with { Claim = Real.SeveralAges.Claim with { Element = element } }));
+    }
 
     /// <summary>The proof does not say its namespace, so a site must know it from the issuer. If this fails, Longfellow has changed, and SPEC.md section 4 may say too much.</summary>
     [Fact]
@@ -63,7 +71,7 @@ public class ProofTests
         Assert.False(await Real.Proofs.VerifyAsync(Real.Newest with { Claim = Real.Newest.Claim with { Namespace = new string('n', 65) } }));
     }
 
-    [Theory, InlineData("newest"), InlineData("older"), InlineData("eu-app")]
+    [Theory, InlineData("newest"), InlineData("older"), InlineData("eu-app"), InlineData("several-ages")]
     public async Task It_does_not_hold_with_one_bit_changed(string circuit)
     {
         var good = Real.Of(circuit);

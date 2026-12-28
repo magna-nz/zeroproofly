@@ -14,7 +14,8 @@ public static class EuAgeSetup
     /// The name of the <see cref="HttpClient"/> that is used, if the app registers an <see cref="IHttpClientFactory"/>. Otherwise one of its own is used.
     /// Either way, a redirect is not followed: that is turned off in a <see cref="SocketsHttpHandler"/> or <see cref="HttpClientHandler"/> that the app sets for this
     /// name. Do not share that handler with another client: that one would stop following redirects too, or, if it was used first, the app would not start.
-    /// A handler of any other kind, or a factory other than .NET's own, must not follow redirects itself. A warning is logged for such a handler.
+    /// A handler of any other kind, or a factory other than .NET's own, must not follow redirects itself. A warning is logged for such a handler, but
+    /// not for such a factory, which cannot be looked into.
     /// </summary>
     public const string HttpClientName = "ZeroProofly.EuAge";
 
@@ -67,10 +68,11 @@ public static class EuAgeSetup
             var clock = provider.GetService<TimeProvider>() ?? TimeProvider.System;
             var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger<OpenIdVerifier>();
             var history = checks.Store as ITrustListHistory ?? provider.GetService<ITrustListHistory>();
-            if (history is null && !provider.GetRequiredService<IHostEnvironment>().IsDevelopment())
-                logger.LogWarning("The EU's age verification list has no history. After a restart, this server could accept an older list. Use a store that is also an ITrustListHistory, such as RedisTransactionStore.");
-            if (list.IsTest && !provider.GetRequiredService<IHostEnvironment>().IsDevelopment())
-                logger.LogWarning("The EU's test list of age verification issuers is trusted. Its issuers give credentials to anyone, so anyone can pass the age check. Use EuAgeList.Live for real visitors.");
+            var isDevelopment = provider.GetService<IHostEnvironment>()?.IsDevelopment() == true;
+            if (history is null && !isDevelopment)
+                Warn(logger, "The EU's age verification list has no history. After a restart, this server could accept an older list. Use a store that is also an ITrustListHistory, such as RedisTransactionStore.");
+            if (list.IsTest && !isDevelopment)
+                Warn(logger, "The EU's test list of age verification issuers is trusted. Its issuers give credentials to anyone, so anyone can pass the age check. Use EuAgeList.Live for real visitors.");
 
             var (listClient, revocationClient) = (NewClient(provider), NewClient(provider));
             var revocation = new CrlRevocationCheck(revocationClient, clock, warn: checks.Warn);
@@ -86,6 +88,8 @@ public static class EuAgeSetup
     /// </summary>
     private sealed class NoRedirects : IHttpMessageHandlerBuilderFilter
     {
+        private int _warned;
+
         public Action<HttpMessageHandlerBuilder> Configure(Action<HttpMessageHandlerBuilder> next) => builder =>
         {
             next(builder);
@@ -102,13 +106,26 @@ public static class EuAgeSetup
                     if (client.AllowAutoRedirect) client.AllowAutoRedirect = false;
                     break;
                 default:
+                    // Once, because the factory makes the handlers again every few minutes if the app keeps asking for this client.
+                    if (Interlocked.Exchange(ref _warned, 1) != 0) break;
                     // Found only now, because a logger may itself need an HTTP client.
-                    builder.Services?.GetService<ILoggerFactory>()?.CreateLogger(typeof(EuAgeSetup)).LogWarning(
-                        "The HTTP client {Name} uses a handler, {Handler}, whose redirects cannot be turned off here. It must not follow redirects itself, or someone on the network could make this server send a request to an address of their choice.",
-                        HttpClientName, handler?.GetType().FullName);
+                    Warn(builder.Services?.GetService<ILoggerFactory>()?.CreateLogger(typeof(EuAgeSetup)),
+                        $"The HTTP client {HttpClientName} uses a handler, {handler?.GetType().FullName}, whose redirects cannot be turned off here. It must not follow redirects itself, or someone on the network could make this server send a request to an address of their choice.");
                     break;
             }
         };
+    }
+
+    private static void Warn(ILogger? logger, string message)
+    {
+        try
+        {
+            logger?.LogWarning("{Warning}", message);
+        }
+        catch (Exception)
+        {
+            // A failing log must not stop the app from starting.
+        }
     }
 
     internal static HttpClient NewClient(IServiceProvider provider) => provider.GetService<IHttpClientFactory>()?.CreateClient(HttpClientName) ?? Download.NewClient();

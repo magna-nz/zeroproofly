@@ -233,6 +233,21 @@ public class RedirectTests
         else Assert.Contains(typeof(FakeWeb).FullName!, Assert.Single(warnings), StringComparison.Ordinal);
     }
 
+    /// <summary>The factory makes a client's handlers again every few minutes, if the app keeps asking for it. That must not fill the log.</summary>
+    [Fact]
+    public async Task The_warning_is_given_once_however_often_the_handler_is_made_again()
+    {
+        var logs = new HostingTests.Logs();
+        await using var app = App("other", after: false, logs);
+        for (var i = 0; i < 3; i++)
+        {
+            var builder = app.GetRequiredService<HttpMessageHandlerBuilder>();
+            (builder.Name, builder.PrimaryHandler) = (EuAgeSetup.HttpClientName, new FakeWeb());
+            app.GetServices<IHttpMessageHandlerBuilderFilter>().First().Configure(_ => { })(builder);
+        }
+        Assert.Single(logs.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("plain")]
     [InlineData("defaults")]

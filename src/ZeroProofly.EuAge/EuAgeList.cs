@@ -28,8 +28,8 @@ public sealed record EuAgeList(Uri Address, string ListType, IReadOnlyList<byte[
         "https://trust.tech.ec.europa.eu/lists/age-verification/tsl-type",
         Load("test-0ccf87a5abf4db89"));
 
-    /// <summary>Whether it is the test list, also from another address or with other signers.</summary>
-    internal bool IsTest => Address == Test.Address || (Signers ?? []).Any(s => Test.Signers.Any(t => t.AsSpan().SequenceEqual(s)));
+    /// <summary>Whether this can read the test list, also from another address or with other signers. By its type, because a list of another type is refused.</summary>
+    internal bool IsTest => ListType == Test.ListType;
 
     private static IReadOnlyList<byte[]> Load(params string[] names) => Array.AsReadOnly(names.Select(name =>
     {

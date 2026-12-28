@@ -29,12 +29,12 @@ public static class EuAgeSetup
     /// <param name="ages">The ages that the verifier accepts, such as <c>[18]</c>. Only 18 if not given. A proof of another age is refused.</param>
     /// <param name="refuseUnknownRevocation">
     /// Refuse a proof whose certificate's revocation is unknown, with <c>TrustUnavailable</c>. A certificate that names no revocation list is not refused:
-    /// it counts as not revoked, as the EU does not require revocation.
+    /// it counts as not revoked, as the EU does not require revocation, unless a list held from its issuer names it.
     /// </param>
     /// <param name="blockAboveLimit">Refuse a proof from a provider that has used too many new certificates, with <c>UntrustedIssuer</c>.</param>
     /// <param name="maxAge">
-    /// How long the list held is used after it was last fetched, if later fetches fail. Then proofs from its issuers are refused with <c>TrustUnavailable</c>
-    /// until a fetch works, and a warning is logged. 7 days if not given. One hour to 30 days.
+    /// How long the list held is used after it was last fetched, if later fetches fail. Then none of its issuers is trusted until a fetch works, and a
+    /// warning is logged. 7 days if not given. One hour to 30 days. The list is fetched every hour, or every half of this if that is shorter.
     /// </param>
     /// <exception cref="ArgumentException">A country, an age or the maximum age is not allowed.</exception>
     /// <exception cref="InvalidOperationException">It was already called.</exception>
@@ -48,6 +48,8 @@ public static class EuAgeSetup
         var options = new EuAgeTrustOptions { Countries = only };
         if (ages is not null) options = options with { Ages = ages };
         if (maxAge is { } age) options = options with { MaxAge = age };
+        // So that a short maximum age still leaves time for a fetch to fail and be tried again.
+        options = options with { RefreshAfter = TimeSpan.FromTicks(Math.Min(TimeSpan.FromHours(1).Ticks, options.MaxAge.Ticks / 2)) };
 
         verifier.Authorities = (provider, checks) =>
         {

@@ -157,7 +157,7 @@ app.MapPost("/scan/finish", async (HttpContext http, BrowserProofs proofs, Cance
 <p>The package <code>ZeroProofly.EuAge</code> trusts the issuers on the EU's age verification list, for <code>age_over_NN</code> only. This is how a verifier accepts the EU's age verification app. Call <code>TrustEuAgeList</code> once, beside <code>Trust</code>. Your own issuers keep working if the EU's list cannot be read.</p>
 <ul>
 <li>It reads the EU's signed list in the background, never while a visitor waits, and checks it against the Commission's signers, which ship with the package. If fetches keep failing, the list held is used for at most 7 days after it was last fetched. <code>maxAge:</code> sets this, from 1 hour to 30 days.</li>
-<li>Providers that share a key are all left out, judged over the whole list before <code>only:</code>. A certificate that a revocation list has named stays revoked until a day after it ends, even if that list expires.</li>
+<li>Providers that share a key or a first certificate are left out whole, judged over the whole list before <code>only:</code>. An expired revocation list can still say a certificate is revoked, but never that it is not.</li>
 <li><code>EuAgeList.Test</code> is the EU's test list. Never use it for real visitors: its issuers give credentials to anyone.</li>
 <li><code>only:</code> takes some countries, and <code>ages:</code> the ages you accept. Without <code>ages:</code>, it is 18 only.</li>
 <li>It follows the EU's defaults. A certificate whose revocation status is unknown is accepted, with a warning. An issuer that uses many new signing certificates, which could mark people, is only reported. <code>refuseUnknownRevocation</code> and <code>blockAboveLimit</code> make both stricter.</li>

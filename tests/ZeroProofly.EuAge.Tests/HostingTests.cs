@@ -167,6 +167,15 @@ public class HostingTests
         Assert.ThrowsAny<ArgumentException>(() => Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test, maxAge: TimeSpan.FromMinutes(30))));
     }
 
+    /// <summary>The shortest, which needs a shorter refresh than the usual hour.</summary>
+    [Fact]
+    public async Task A_maximum_age_of_one_hour_is_allowed()
+    {
+        var (app, _, _) = Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test, maxAge: TimeSpan.FromHours(1)));
+        await using var _ = app;
+        Assert.Equal(11, (await LoadedAsync(app.Services.GetRequiredService<CombinedTrust>())).AuthorityIssuers.Count);
+    }
+
     [Fact]
     public async Task Once_the_list_held_is_older_than_its_maximum_age_only_the_sites_own_issuers_work()
     {

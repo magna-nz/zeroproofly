@@ -4,6 +4,7 @@
   <p><strong>Let a person prove a fact, such as being over 18, without showing who they are.</strong></p>
   <p>
     <a href="https://github.com/magna-nz/zeroproofly/actions/workflows/ci.yml"><img src="https://github.com/magna-nz/zeroproofly/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+    <a href="https://www.nuget.org/packages/ZeroProofly.Verifier.AspNetCore"><img src="https://img.shields.io/nuget/vpre/ZeroProofly.Verifier.AspNetCore?color=14264a" alt="Newest version on NuGet" /></a>
     <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-14264a" alt="MIT licence" /></a>
   </p>
@@ -11,7 +12,7 @@
   <img src="docs/how-it-works.gif" alt="Animation in five steps. A bank checks its own records and gives Alice's wallet a signed credential that says over 18. A wine shop asks if she is over 18. She agrees, and her wallet makes a new proof. The shop learns only that the answer is yes and that her bank signed it. Another site gets a different proof, and nothing in the two proofs shows that both came from Alice." width="820" />
 </div>
 
-> **This is currently in preview.** See [what works](STATUS.md) and the [limits](https://magna-nz.github.io/zeroproofly/security.html#limits).
+> **This is a preview.** No outside security expert has reviewed it. Real proofs can be checked only on Linux x64. See [what works](STATUS.md) and the [limits](https://magna-nz.github.io/zeroproofly/security.html#limits).
 
 ## What it is
 
@@ -22,40 +23,51 @@ ZeroProofly is a .NET library for the two server sides:
 
 **It is not a wallet, and nothing in it runs on a phone.** It uses the standards that the EU chose for age verification: ISO mdoc, OpenID4VCI, OpenID4VP and Longfellow. It is not only for age: an issuer can also give [facts of its own](https://magna-nz.github.io/zeroproofly/facts.html), such as "club member".
 
-## Where to start
-
-A **verifier** is the website or app that asks for a fact. It is also called a site, or a relying party in the EU's texts.
-
-| You are | With the EU's age app | With a wallet built with Multipaz |
-|---|---|---|
-| **An issuer** | `ZeroProofly.EuAge.Issuer`. [Guide](https://magna-nz.github.io/zeroproofly/start-eu-issuer.html) | `ZeroProofly.Issuer.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-issuer.html) |
-| **A verifier** | `ZeroProofly.EuAge`, with `ZeroProofly.Verifier.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-eu-verifier.html) | `ZeroProofly.Verifier.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-verifier.html) |
-
 ## How it works
 
 It uses **zero-knowledge proofs**.
 
 1. An **issuer** that already knows the person, such as a bank, puts a signed credential that says "over 18" in their **wallet** app.
-2. A **verifier** asks "over 18?". The wallet asks its owner, then makes a new proof for this one request.
-3. The verifier checks the proof. It learns that the answer is yes, which issuer vouches for it, and when. Nothing else: no name, no date of birth, not the credential.
+2. A **verifier**, the website or app that needs to know, asks "over 18?". The wallet asks its owner, then makes a new proof for this one request.
+3. The verifier checks the proof. It learns that the answer is yes, which issuer vouches for it, and when. Nothing else about the person: no name, no date of birth, not the credential.
 
 Two proofs from one credential cannot be matched, so two verifiers cannot find out that they met the same person. [The science](https://magna-nz.github.io/zeroproofly/science.html) explains how, and [How it works](https://magna-nz.github.io/zeroproofly/how-it-works.html) goes step by step.
 
-## Packages
+**The EU's age app does not always send a proof.** When it is opened with a link, or the phone cannot make a proof, it sends the credential itself, as the EU's rules allow. The verifier's server then also sees its rounded dates and a one-use device key, but still no name or date of birth. ZeroProofly accepts this only from the EU's issuers. [More about this](https://magna-nz.github.io/zeroproofly/start-eu-verifier.html).
 
-They are on [NuGet](https://www.nuget.org/packages?q=ZeroProofly), as previews.
+## Try it
 
-| Package | What it is for |
-|---|---|
-| `ZeroProofly.Issuer.AspNetCore` | Giving people credentials, from an ASP.NET Core app |
-| `ZeroProofly.Verifier.AspNetCore` | Asking for a fact and checking the proof, in an ASP.NET Core app |
-| `ZeroProofly.Longfellow` | Checking real proofs, on Linux x64 |
-| `ZeroProofly.EuAge` | Accepting the EU's age verification app, by trusting the issuers on the EU's list |
-| `ZeroProofly.EuAge.Issuer` | Giving credentials to the EU's age verification app, with a certificate from an authority |
-| `ZeroProofly.Redis` | Shared storage, for an app on more than one server |
-| `ZeroProofly.Testing` | Testing without a phone, with a pretend wallet |
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download), and no phone.
 
-## Supported Wallets
+```bash
+git clone https://github.com/magna-nz/zeroproofly
+cd zeroproofly
+dotnet run --project samples/Over18
+```
+
+It runs an issuer, a shop and a pretend wallet on your computer. The proofs in it are pretend ones, which hide nothing. [samples/Issuer](samples/Issuer) and [samples/Website](samples/Website) are two apps to copy, and [samples/Website.Tests](samples/Website.Tests) shows how to test them.
+
+## Add it to your app
+
+For a website that asks for a fact:
+
+```bash
+dotnet add package ZeroProofly.Verifier.AspNetCore --prerelease
+dotnet add package ZeroProofly.Longfellow --prerelease
+```
+
+What you need depends on your side, and on the wallet:
+
+| You are | Wallet | Packages | Start here |
+|---|---|---|---|
+| **A verifier** | Built with Multipaz | `ZeroProofly.Verifier.AspNetCore`, `ZeroProofly.Longfellow` | [Guide](https://magna-nz.github.io/zeroproofly/start-verifier.html) |
+| **A verifier** | The EU's age app | The same two, and `ZeroProofly.EuAge` | [Guide](https://magna-nz.github.io/zeroproofly/start-eu-verifier.html) |
+| **An issuer** | Built with Multipaz | `ZeroProofly.Issuer.AspNetCore` | [Guide](https://magna-nz.github.io/zeroproofly/start-issuer.html) |
+| **An issuer** | The EU's age app | `ZeroProofly.EuAge.Issuer`, with a certificate from an authority | [Guide](https://magna-nz.github.io/zeroproofly/start-eu-issuer.html) |
+
+Add `ZeroProofly.Redis` to share storage between servers and keep it through a restart, and `ZeroProofly.Testing` to test with a pretend wallet. All of them need .NET 10. [More about the packages](https://magna-nz.github.io/zeroproofly/install.html#your-app).
+
+## Supported wallets
 
 | Wallet | Collects from an issuer | Answers a verifier |
 |---|---|---|
@@ -80,25 +92,9 @@ Watch each one collect a proof of age and use it in a shop:
 
 [What people see](https://magna-nz.github.io/zeroproofly/what-people-see.html) explains the recordings, and which parts you build yourself.
 
-## Limits
-
-People can lend their credentials, a QR code can be passed on, a credential cannot be recalled, and P-256 is not safe against quantum computers. [All the limits](https://magna-nz.github.io/zeroproofly/security.html#limits) are in the docs.
-
-## Try it
-
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download), and no phone.
-
-```bash
-git clone https://github.com/magna-nz/zeroproofly
-cd zeroproofly
-dotnet run --project samples/Over18
-```
-
-It runs an issuer, a shop and a pretend wallet on your computer. The proofs in it are pretend ones, which hide nothing. [samples/Issuer](samples/Issuer) and [samples/Website](samples/Website) are two apps to copy, and [samples/Website.Tests](samples/Website.Tests) shows how to test them.
-
-To use it in your own app, [add the packages](https://magna-nz.github.io/zeroproofly/install.html#your-app).
-
 ## Verifier
+
+This is for wallets built with Multipaz. For the EU's age app, follow [its guide](https://magna-nz.github.io/zeroproofly/start-eu-verifier.html).
 
 Name the issuer that you trust, and what checks the proofs:
 
@@ -145,36 +141,23 @@ Before you go live, read [Going live](https://magna-nz.github.io/zeroproofly/goi
 
 ## Issuer
 
-`UserRecords` is your class that looks up a user:
+Say which facts you can confirm. `UserRecords` is your class that looks up a user:
 
 ```csharp
 builder.Services.AddZeroProoflyIssuer<UserRecords>("https://id.example", issuer =>
 {
     issuer.Facts.Add(Fact.AgeAtLeast(18));
-    if (builder.Environment.IsDevelopment())
-    {
-        issuer.UseDevelopmentDefaults();
-    }
+    // ...
 });
-
-var app = builder.Build();
-app.UseRateLimiter();
-app.MapZeroProoflyIssuer().RequireRateLimiting("wallets");
 ```
 
 Then offer the credential to someone who is signed in:
 
 ```csharp
 var offer = await issuer.CreateOfferAsync(userId, "age_over_18");
-if (offer is null)
-{
-    return Results.Text("We can't confirm this for you."); // Not over 18, or not known.
-}
 ```
 
-`offer.Link` opens their wallet. Also show them `offer.TransactionCode`, because the wallet asks for it. It stops someone else who gets hold of the link.
-
-**All facts of one issuer must have the same document type**, such as ages. A [fact of your own](https://magna-nz.github.io/zeroproofly/facts.html#second-issuer), such as "club member", needs a second issuer with its own key. The library enforces this.
+`offer.Link` opens their wallet. Also show them `offer.TransactionCode`, which the wallet asks for, so that nobody else can use the link. The offer is null if the fact is not true or not known. [The issuer guide](https://magna-nz.github.io/zeroproofly/start-issuer.html) has the rest.
 
 ## Built on existing standards
 
@@ -190,4 +173,8 @@ ZeroProofly does not invent a protocol or any cryptography.
 
 How a verifier asks for these proofs has no final standard yet. We use the names that Multipaz reads. [SPEC.md](SPEC.md) lists our choices and the few rules we added.
 
-[Report a security problem](SECURITY.md) · [MIT licence](LICENSE)
+## Help
+
+Questions, bugs and ideas are welcome as [issues](https://github.com/magna-nz/zeroproofly/issues). Please [report security problems privately](SECURITY.md) instead.
+
+[MIT licence](LICENSE)

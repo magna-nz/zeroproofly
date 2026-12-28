@@ -63,8 +63,8 @@
 <li><strong>The EU's app collects only from issuers that a member state registers.</strong> Your member state puts you on the Commission's trusted list. Until it does, verifiers that follow the EU's list do not trust what you issue.</li>
 <li><strong>You need a certificate from an authority under the EU's policy.</strong> It is a document signing certificate, from a qualified trust service provider under ETSI EN 319 411-1, or from a certificate authority of your own that is only for proofs of age. You cannot sign it yourself, as other ZeroProofly issuers do.</li>
 <li><strong>The app needs a public HTTPS address.</strong> It refuses plain HTTP and certificates that phones do not trust, so <code>localhost</code> and the .NET development certificate do not work.</li>
-<li><strong>You must configure the Commission's keys for genuine apps.</strong> The EU asks an issuer to check, before each batch, that the app is a genuine one on the Commission's list. The setting <code>ZeroProofly:Issuer:EuAge:TrustedAttesters</code> holds the keys that it checks against.</li>
-<li><strong>Checking the age is yours.</strong> The EU asks for it at level substantial or high, before you offer a credential.</li>
+<li><strong>You must configure the keys of genuine apps.</strong> The app sends an attestation from its wallet provider with each token request, and collects nothing from an issuer that does not ask for one. The EU asks issuers to accept the apps on the Commission's list of compliant apps. That list is not published yet, so you choose the wallet providers, in <code>ZeroProofly:Issuer:EuAge:TrustedAttesters</code>.</li>
+<li><strong>Checking the age is yours.</strong> The EU asks for it at level substantial or high. Your class that looks up a user says who is over 18.</li>
 </ul>
 <div class="note"><p><strong>This is a preview.</strong> Nobody has tried the EU's app collecting from a ZeroProofly issuer yet. See <a href="#tested">what is tested</a>.</p></div>
 </div>
@@ -86,27 +86,38 @@ dotnet add reference ../zeroproofly/src/ZeroProofly.Redis</code></pre></div></di
 <div class="prose">
 <div class="eyebrow">Step 2</div>
 <h2>Configure <a class="anchor" href="#configure" aria-label="Link to this section">#</a></h2>
-<p><code>ForEuAgeApp</code> sets the issuer up for the EU's app: the EU's document type <code>eu.europa.ec.av.1</code>, ages only, with <code>age_over_18</code> always offered, and your authority's certificate in place of weekly self-signed ones.</p>
+<p><code>ForEuAgeApp</code> sets the issuer up for the EU's app, with the EU's defaults:</p>
+<ul>
+<li><strong>Your authority's certificate</strong> signs, in place of weekly self-signed ones. It is checked when the app starts.</li>
+<li><strong>The EU's credential</strong>, document type <code>eu.europa.ec.av.1</code>. Ages only, from <code>Fact.AgeAtLeast</code>, and <code>age_over_18</code> must be one of them. With no facts, it offers <code>age_over_18</code> alone. Every credential holds all your ages, each true or false, so that all credentials look the same. Only a user who is over 18 gets credentials.</li>
+<li><strong>Batches of 30</strong>, each credential for its own device key, lasting 3 months from midnight UTC of the day of issuing. <code>eu.BatchSize</code> (1 to 100) and <code>eu.LifetimeMonths</code> (1 to 3) change that.</li>
+<li><strong>A wallet attestation</strong> is required at the token endpoint, signed by one of your trusted wallet providers. Add more in code with <code>eu.TrustedAttesters.Add(...)</code>, each a DER certificate. <code>eu.RequireWalletAttestation = false</code> is only for testing with other wallets: the EU's app then collects nothing, and any wallet can.</li>
+<li><strong>A 6-digit transaction code</strong>, the most that the app takes.</li>
+</ul>
 <p>Its keys come from settings, like those of <a href="going-live.html#keys">every ZeroProofly app</a>:</p>
 <div class="table-wrap"><table><thead><tr><th>Setting</th><th>What it is</th></tr></thead><tbody>
-<tr><td><code>ZeroProofly:Issuer:Authority:Key</code></td><td><strong>Secret.</strong> The document signing key, 32 bytes in base64</td></tr>
-<tr><td><code>ZeroProofly:Issuer:Authority:Certificate</code></td><td>Public. The document signing certificate from your authority, DER in base64</td></tr>
+<tr><td><code>ZeroProofly:Issuer:Authority:Key</code></td><td><strong>Secret.</strong> The document signing key, 32 bytes in base64. Or set <code>eu.Key</code> to sign with a key service</td></tr>
+<tr><td><code>ZeroProofly:Issuer:Authority:Certificate</code></td><td>Public. The document signing certificate that your authority made for that key, DER in base64</td></tr>
 <tr><td><code>ZeroProofly:Issuer:Authority:CaCertificate</code></td><td>Public, and optional. The authority's own certificate, DER in base64</td></tr>
-<tr><td><code>ZeroProofly:Issuer:EuAge:TrustedAttesters</code></td><td>Public. The Commission's keys for genuine apps</td></tr>
+<tr><td><code>ZeroProofly:Issuer:EuAge:TrustedAttesters</code></td><td>Public. The signing certificate of each wallet provider whose apps may collect credentials, DER in base64, separated by spaces</td></tr>
 <tr><td><code>ZeroProofly:Issuer:NonceKey</code></td><td><strong>Secret.</strong> 32 random bytes in base64, the same on every server</td></tr>
 </tbody></table></div>
 <p>Do not set <code>ZeroProofly:Issuer:Key</code> or <code>ZeroProofly:Issuer:Certificate</code> as well. The app refuses to start with both kinds.</p>
-<p>Then offer a credential to a signed-in user whose age you have checked, as any issuer does. <code>offer.Link</code> opens the app.</p>
+<p>Then offer a credential to a signed-in user whose age you have checked. Offers name the one configuration, <code>EuAgeIssuerOptions.ConfigurationId</code>. Show <code>offer.Link</code>, an <code>openid-credential-offer://</code> link, as a QR code or a link, and the 6-digit <code>offer.TransactionCode</code> separately. <code>offer.LinkFor("https://wallet.example/offer")</code> gives the same offer for a wallet's own HTTPS address.</p>
 </div>
-<div class="rail"><!-- Not checked: move to docs/code and language-csharp when ZeroProofly.EuAge.Issuer has this API. --><div class="codeblock"><div class="cb-head"><span class="cb-title">An issuer for the EU's app</span><span class="cb-lang">C#</span></div><pre><code class="language-text">builder.AddZeroProoflyIssuer(setup =&gt; setup.ForEuAgeApp(eu =&gt;
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">An issuer for the EU's app</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/EuIssuing.cs">builder.Services.AddZeroProoflyIssuer&lt;UserRecords&gt;("https://id.example", issuer =&gt;
 {
-    eu.BatchSize = 30;     // 1 to 100. The EU recommends 30.
-    eu.LifetimeMonths = 3; // 1 to 3. The EU's most.
-}));
+    issuer.Facts.Add(Fact.AgeAtLeast(18));
+    issuer.ForEuAgeApp(eu =&gt;
+    {
+        eu.BatchSize = 30;     // 1 to 100. The EU recommends 30.
+        eu.LifetimeMonths = 3; // 1 to 3. The EU's most.
+    });
+});
 
 var app = builder.Build();
 app.UseRateLimiter();
-app.MapZeroProoflyIssuer().RequireRateLimiting("wallets");</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Offer it</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Bank.cs">var offer = await issuer.CreateOfferAsync(userId, "age_over_18");
+app.MapZeroProoflyIssuer().RequireRateLimiting("wallets");</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Offer it</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/EuIssuing.cs">var offer = await issuer.CreateOfferAsync(userId, EuAgeIssuerOptions.ConfigurationId);
 if (offer is null)
 {
     return Results.Text("We can't confirm this for you."); // Not over 18, or not known.
@@ -120,7 +131,7 @@ return Results.Json(new { offer.Link, offer.TransactionCode });</code></pre></di
 <div class="eyebrow">Step 3</div>
 <h2>What to check <a class="anchor" href="#check" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><strong>The app starts.</strong> It checks your certificate first, and refuses one that is not for mdoc signing, has no P-256 key, is not valid now, is not for your key, or was not signed by the authority directly. The error says which.</li>
+<li><strong>The app starts.</strong> It checks your certificate and the wallet providers' first. It refuses a certificate that is not for mdoc signing, has no P-256 key, is not valid now, is not for your key, or was not signed by the authority directly, and facts without <code>age_over_18</code>. The error says which.</li>
 <li><strong>Your certificate covers the credentials.</strong> Each lasts <code>LifetimeMonths</code> from midnight UTC of the day it is issued. Get a new certificate that many months before the old one ends. The health check says when nothing more can be signed.</li>
 <li><strong>Use the key for one kind only, for ever.</strong> A key that signed with weekly self-signed certificates never signs with an authority's, and the other way round.</li>
 <li><strong>Phones can reach you</strong> at the public HTTPS address, with a certificate that phones trust.</li>
@@ -134,18 +145,19 @@ return Results.Json(new { offer.Link, offer.TransactionCode });</code></pre></di
 <div class="prose">
 <div class="eyebrow">Status</div>
 <h2>What is tested, and what is not <a class="anchor" href="#tested" aria-label="Link to this section">#</a></h2>
-<p><strong>Tested</strong>, in our own tests:</p>
+<p><strong>Tested</strong>, in our own tests, over HTTP as the EU's app uses it:</p>
 <ul>
-<li>A batch of 30 credentials, each for its own key, with the same dates for every credential of a day, and refills.</li>
+<li>A batch of 30 collected with a wallet attestation, each credential for its own key and holding every age. A token request without a trusted attestation is refused.</li>
 <li>Wrong certificates and settings stop the app from starting, and a key never signs with both kinds of certificate.</li>
-<li>A ZeroProofly verifier that trusts your authority, or your certificate, accepts the credentials, also without a proof through the EU's <code>av://</code> link.</li>
+<li>A ZeroProofly verifier that trusts your authority, or your certificate, accepts the credentials, with a proof or, once each, without one.</li>
 </ul>
 <p><strong>Not tested:</strong></p>
 <ul>
-<li>The EU's app collecting from a ZeroProofly issuer, on an emulator or a phone.</li>
+<li>The EU's real app collecting from a ZeroProofly issuer, on an emulator or a phone.</li>
+<li>Real proofs, with real circuits, from a credential that holds several ages.</li>
 <li>A certificate from a real authority, and being on the EU's trusted list.</li>
-<li>The check of genuine apps against the Commission's real keys.</li>
 </ul>
+<p><strong>Not done:</strong> key attestations, which say that a device key is kept in hardware, are not checked. The issuer asks for plain proofs of each key, which the app sends. Tokens are not bound to the attested key. The EU's own <code>av-vci://</code> link is not used, because the app does not register it.</p>
 </div>
 </div>
 </section>

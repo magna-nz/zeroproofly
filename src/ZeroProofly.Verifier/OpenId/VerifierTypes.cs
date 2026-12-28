@@ -52,9 +52,14 @@ public enum ProofFailure
     CheckUnavailable,
     /// <summary>A credential shown without a proof was shown before. The EU's profile makes each of them single-use.</summary>
     AlreadyUsed,
+    /// <summary>
+    /// Over OpenID4VP, the wallet sent more than one credential for one fact. The EU's age app does, when a person has two that fit and leaves both ticked. Only
+    /// they can put it right, so ask them to try again and leave one ticked.
+    /// </summary>
+    SeveralCredentials,
 }
 
-/// <param name="Failure">Log it, but show users one general message.</param>
+/// <param name="Failure">Log it, but show users one general message, except for <see cref="ProofFailure.SeveralCredentials"/>.</param>
 /// <param name="RelayProtected">False for a proof made on another device.</param>
 public sealed record ProofResult(ProofFailure Failure, IReadOnlyList<ProvedFact> Facts, bool RelayProtected)
 {

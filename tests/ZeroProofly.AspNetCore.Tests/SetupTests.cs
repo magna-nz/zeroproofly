@@ -544,6 +544,24 @@ public class SetupTests
         Assert.Equal("Welcome", await (await browser.PostAsync("/age-check/finish", Code(code))).Content.ReadAsStringAsync());
     }
 
+    /// <summary>Multipaz's app opens the way back in the phone's default browser, whichever one the check began in.</summary>
+    [Fact]
+    public async Task A_visitor_who_comes_back_in_another_browser_is_told_to_start_again_there()
+    {
+        await using var app = await StartAsync(Good());
+        using var began = app.Browser();
+        using var other = app.Browser();
+        (await began.PostAsync("/age-check", null)).Dispose();
+        using var reply = await other.GetAsync("/zeroproofly/return");
+        Assert.Equal(HttpStatusCode.BadRequest, reply.StatusCode);
+        AssertProtected(reply);
+        var message = await reply.Content.ReadAsStringAsync();
+        Assert.Contains("it began in another browser", message);
+        Assert.Contains("Open the site in this browser, and start again.", message);
+        // (control) The browser that it began in can still finish it.
+        Assert.Contains("action=\"/age-check/finish\"", await began.GetStringAsync("/zeroproofly/return"));
+    }
+
     [Fact]
     public async Task A_check_works_in_an_app_with_a_path_base()
     {
@@ -591,7 +609,7 @@ public class SetupTests
             Assert.False(await IsKnownAsync($"{name}={bad}"), name);
 
         using var browser = new HttpClient(new PlainCookies(app.Handler())) { BaseAddress = new("https://shop.example") };
-        foreach (var (cookies, expected) in new[] { ("__Host-zeroproofly-check=/a; __host-zeroproofly-check=/b", "action=\"/a\""), ("__host-zeroproofly-check=/b", "has ended") })
+        foreach (var (cookies, expected) in new[] { ("__Host-zeroproofly-check=/a; __host-zeroproofly-check=/b", "action=\"/a\""), ("__host-zeroproofly-check=/b", "cannot be finished here") })
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, "/zeroproofly/return") { Headers = { { "Cookie", cookies } } };
             using var reply = await browser.SendAsync(request);

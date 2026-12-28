@@ -67,8 +67,9 @@ internal static class ProofCheck
         Protect(context.Response);
         if (BrowserProofs.ReadCookie(context, CookieName) is not { } check || !IsLocalPath(check))
         {
+            // Some wallets open the way back in the phone's default browser, whichever one the check began in.
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await context.Response.WriteAsync("This check has ended. Go back to the page you started from, and try again.", context.RequestAborted);
+            await context.Response.WriteAsync("This check cannot be finished here. It has ended, or it began in another browser. Open the site in this browser, and start again.", context.RequestAborted);
             return;
         }
         context.Response.ContentType = "text/html; charset=utf-8";

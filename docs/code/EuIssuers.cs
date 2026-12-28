@@ -2,6 +2,7 @@ using ZeroProofly.Core;
 using ZeroProofly.EuAge;
 using ZeroProofly.Longfellow;
 using ZeroProofly.Verifier.AspNetCore;
+using ZeroProofly.Verifier.OpenId;
 
 namespace Docs;
 
@@ -25,6 +26,23 @@ internal static class EuIssuers
             verifier.UseLongfellow();
             verifier.TrustEuAgeList(EuAgeList.Live); // Or EuAgeList.Test, never for real visitors.
         });
+    }
+
+    public static void Check(WebApplication app)
+    {
+        app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =>
+        {
+            if (result.Failure == ProofFailure.SeveralCredentials)
+            {
+                return Results.Redirect("/untick-one"); // "Your app sent two proofs of age. Try again, and leave only one ticked."
+            }
+            if (!result.IsValid)
+            {
+                return Results.Redirect("/sorry");
+            }
+            // The visitor is over 18. Remember it in your own session, then:
+            return Results.Redirect("/wine");
+        }).RequireRateLimiting("visitors");
     }
 
     public static void Limit(VerifierSetup verifier)

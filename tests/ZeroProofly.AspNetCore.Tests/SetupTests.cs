@@ -251,8 +251,10 @@ public class SetupTests
         AssertProtected(start);
         var cookies = start.Headers.GetValues("Set-Cookie").ToArray();
         Assert.Equal(["__Host-zeroproofly", "__Host-zeroproofly-check"], cookies.Select(c => c.Split('=')[0]).Order());
+        // The second ends with the check: 2 minutes for the request, 1 to check the proof and 2 for the result. If it stayed longer, a check of another browser that
+        // comes back here would look like this one. If it ended sooner, a slow visitor could not finish.
         foreach (var cookie in cookies)
-            Assert.Equal(["httponly", "path=/", "samesite=lax", "secure"], cookie.Split("; ").Skip(1).Order());
+            Assert.Equal([.. cookie.StartsWith("__Host-zeroproofly-check=", StringComparison.Ordinal) ? ["httponly", "max-age=300"] : new[] { "httponly" }, "path=/", "samesite=lax", "secure"], cookie.Split("; ").Skip(1).Order());
         using var finish = await browser.PostAsync("/age-check/finish", Code("wrong"));
         AssertProtected(finish);
     }
@@ -544,6 +546,31 @@ public class SetupTests
         Assert.Equal("Welcome", await (await browser.PostAsync("/age-check/finish", Code(code))).Content.ReadAsStringAsync());
     }
 
+    /// <summary>Multipaz's app opens the way back in the phone's default browser, whichever one the check began in.</summary>
+    [Fact]
+    public async Task A_visitor_who_comes_back_in_another_browser_is_told_to_start_again_there()
+    {
+        await using var app = await StartAsync(Good());
+        using var began = app.Browser();
+        using var other = app.Browser();
+        var wallet = app.Wallet();
+        var offer = (await app.OfferAsync())!;
+        await wallet.CollectAsync(offer.Link, offer.TransactionCode, 1);
+        using var start = await began.PostAsync("/age-check", null);
+        var code = (await wallet.PresentAsync(start.Headers.Location!.OriginalString, _ => true))!.Split("#response_code=")[1];
+
+        using var reply = await other.GetAsync("/zeroproofly/return");
+        Assert.Equal(HttpStatusCode.BadRequest, reply.StatusCode);
+        AssertProtected(reply);
+        var message = await reply.Content.ReadAsStringAsync();
+        Assert.Contains("it began in another browser", message);
+        Assert.Contains("Open the site in this browser, and start again.", message);
+
+        // (control) The browser that it began in can still finish it.
+        Assert.Contains("action=\"/age-check/finish\"", await began.GetStringAsync("/zeroproofly/return"));
+        Assert.Equal("Welcome", await (await began.PostAsync("/age-check/finish", Code(code))).Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task A_check_works_in_an_app_with_a_path_base()
     {
@@ -591,7 +618,7 @@ public class SetupTests
             Assert.False(await IsKnownAsync($"{name}={bad}"), name);
 
         using var browser = new HttpClient(new PlainCookies(app.Handler())) { BaseAddress = new("https://shop.example") };
-        foreach (var (cookies, expected) in new[] { ("__Host-zeroproofly-check=/a; __host-zeroproofly-check=/b", "action=\"/a\""), ("__host-zeroproofly-check=/b", "has ended") })
+        foreach (var (cookies, expected) in new[] { ("__Host-zeroproofly-check=/a; __host-zeroproofly-check=/b", "action=\"/a\""), ("__host-zeroproofly-check=/b", "cannot be finished here") })
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, "/zeroproofly/return") { Headers = { { "Cookie", cookies } } };
             using var reply = await browser.SendAsync(request);

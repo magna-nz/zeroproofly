@@ -71,12 +71,13 @@ public class EuAppPlainAnswerTests
         Assert.Equal(ProofFailure.UntrustedIssuer, (await new Site("our issuer", trustsOurs: false).CheckAsync()).Failure);
     }
 
-    /// <summary>The app ticks every credential that fits, and sends them all. OpenID4VP allows one, unless the site asks for more.</summary>
+    /// <summary>The app ticks every credential that fits, and sends them all. OpenID4VP allows one, unless the site asks for more. The site can tell why, and ask the person to untick one.</summary>
     [Fact]
     public async Task Two_credentials_for_one_question_are_refused()
     {
         Assert.Equal(2, Answers.GetProperty("both").GetProperty("vpToken").GetProperty("proof").GetArrayLength());
-        Assert.Equal(ProofFailure.Malformed, (await new Site("both", trustsOurs: true).CheckAsync()).Failure);
+        var result = await new Site("both", trustsOurs: true).CheckAsync();
+        Assert.Equal((ProofFailure.SeveralCredentials, 0), (result.Failure, result.Facts.Count));
     }
 
     [Fact]

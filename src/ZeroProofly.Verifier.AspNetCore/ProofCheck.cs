@@ -67,8 +67,9 @@ internal static class ProofCheck
         Protect(context.Response);
         if (BrowserProofs.ReadCookie(context, CookieName) is not { } check || !IsLocalPath(check))
         {
+            // Some wallets open the way back in the phone's default browser, whichever one the check began in.
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await context.Response.WriteAsync("This check has ended. Go back to the page you started from, and try again.", context.RequestAborted);
+            await context.Response.WriteAsync("This check cannot be finished here. It has ended, or it began in another browser. Open the site in this browser, and start again.", context.RequestAborted);
             return;
         }
         context.Response.ContentType = "text/html; charset=utf-8";
@@ -116,7 +117,8 @@ internal static class ProofCheck
         if (IsFromAnotherSite(context)) return;
         // The EU's age app reads only its own kind of link, so a fact that only the EU's issuers can state is asked for in its way.
         var request = await proofs.StartLinkAsync(context, policy, ProofFlow.SameDevice, context.RequestAborted);
-        context.Response.Cookies.Append(CookieName, $"{Escape((context.Request.PathBase + context.Request.Path).Value!.TrimEnd('/'))}/finish", Cookie);
+        // It ends with the check. Otherwise a later one that began in another browser, and came back in this one, would look like this one.
+        context.Response.Cookies.Append(CookieName, $"{Escape((context.Request.PathBase + context.Request.Path).Value!.TrimEnd('/'))}/finish", new CookieOptions(Cookie) { MaxAge = proofs.CheckLifetime });
         context.Response.StatusCode = StatusCodes.Status303SeeOther;
         context.Response.Headers.Location = request.Link;
     }

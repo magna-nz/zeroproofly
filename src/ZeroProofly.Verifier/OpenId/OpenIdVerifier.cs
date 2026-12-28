@@ -44,6 +44,9 @@ public sealed class OpenIdVerifier
     private readonly IZeroKnowledgeProofs _proofs;
     private readonly AnswerChecker _checker;
 
+    /// <summary>How long a browser's session is kept for one request.</summary>
+    internal TimeSpan CheckLifetime => _options.RequestLifetime + MaxCheckTime + ResultLifetime;
+
     /// <summary>The most that a wallet may send.</summary>
     internal const int MaxBodyBytes = MaxFacts * MaxBytesPerFact;
 

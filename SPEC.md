@@ -174,7 +174,7 @@ At most 512 KiB for each response, 768 KiB of body for each fact, and two facts.
 
 1. The answer's address is one that it made. This is checked before the body is read.
 2. `state` matches a request that is not answered yet. The request is used up here, whatever follows.
-3. Parse the answer. Any field not shown above is refused, because it could tell the verifier who this is. An empty `deviceSigned` map is allowed, because older Multipaz versions always write one.
+3. Parse the answer. Any field not shown above is refused, because it could tell the verifier who this is. An empty `deviceSigned` map is allowed, because older Multipaz versions always write one. Several entries for one fact in `vp_token` are refused as `SeveralCredentials`, before any of them is read.
 4. The fact is the one that was asked for.
 5. The issuer is trusted for this fact, and its certificate is in use (section 4).
 6. The time in the answer is within 5 minutes of now.

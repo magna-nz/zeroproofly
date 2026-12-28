@@ -105,7 +105,8 @@ public class AnswerTests
     {
         { "null", ProofFailure.Malformed }, { "[]", ProofFailure.Malformed }, { "\"x\"", ProofFailure.Malformed }, { "{}", ProofFailure.WrongClaim },
         { """{"proof":"RESPONSE"}""", ProofFailure.Malformed }, { """{"proof":[]}""", ProofFailure.Malformed }, { """{"proof":[1]}""", ProofFailure.Malformed },
-        { """{"proof":["RESPONSE","RESPONSE"]}""", ProofFailure.Malformed }, { """{"proof":["RESPONSE="]}""", ProofFailure.Malformed }, { """{"proof":[""]}""", ProofFailure.Malformed },
+        { """{"proof":["RESPONSE","RESPONSE"]}""", ProofFailure.SeveralCredentials }, { """{"proof":["RESPONSE="]}""", ProofFailure.Malformed }, { """{"proof":[""]}""", ProofFailure.Malformed },
+        { """{"proof":["RESPONSE",1]}""", ProofFailure.Malformed }, { """{"proof":["RESPONSE",""]}""", ProofFailure.SeveralCredentials },
         { """{"other":["RESPONSE"]}""", ProofFailure.WrongClaim }, { """{"f0":["RESPONSE"]}""", ProofFailure.WrongClaim }, { """{"proof":["RESPONSE"],"more":["RESPONSE"]}""", ProofFailure.WrongClaim },
         { """{"proof":["RESPONSE"]}""", ProofFailure.None },
     };

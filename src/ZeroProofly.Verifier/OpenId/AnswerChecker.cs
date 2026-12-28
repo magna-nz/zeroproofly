@@ -69,8 +69,9 @@ internal sealed class AnswerChecker(ITrustSource trust, TimeProvider clock, IZer
         foreach (var (id, expected) in SavedRequest.EntryIds(policy)[index].Zip(policy.Groups[index]))
         {
             var list = entries.GetProperty(id);
-            if (list.ValueKind != JsonValueKind.Array || list.GetArrayLength() != 1 || list[0].ValueKind != JsonValueKind.String)
+            if (list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0 || list.EnumerateArray().Any(e => e.ValueKind != JsonValueKind.String))
                 throw new FailedException(ProofFailure.Malformed);
+            if (list.GetArrayLength() > 1) throw new FailedException(ProofFailure.SeveralCredentials); // Never pick one, because we asked for one.
             AnsweredFact answer;
             try
             {

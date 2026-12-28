@@ -4,7 +4,7 @@
 
 Built on ISO mdoc, OpenID4VCI, OpenID4VP and Longfellow proofs.
 
-**Preview.** No outside security expert has reviewed it, and it has not been tried on a phone. Read the [limits](https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md#12-known-limits) first.
+**Preview.** No outside security expert has reviewed it, and it has been tried on only one real phone. Read the [limits](https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md#12-known-limits) first.
 
 ## Packages
 

@@ -65,7 +65,7 @@
 <li>Asking <a href="site.html#browser">through the browser</a>, with the Digital Credentials API. Tried by hand in Chrome on an Android emulator, with two real wallet apps</li>
 <li>Real proofs, from the Multipaz wallet library to our verifiers. <a href="checking.html">Checking them</a> needs Linux x64</li>
 <li>The same from a small test app, on an <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/android/README.md">Android emulator</a></li>
-<li>Multipaz's own wallet app, a development build, on an Android emulator: it collects from our issuer and proves to our verifiers</li>
+<li>Multipaz's own wallet app and the EU's released age app on a real Android phone: each collects from our issuer and answers our verifier's link</li>
 <li>Shared storage with Redis or Valkey</li>
 <li>Signed trust lists</li>
 <li><a href="site.html#eu">Trusting the EU's age issuers</a>, with <code>ZeroProofly.EuAge</code>. A debug build of the EU's app sent a proof that such a verifier accepts. For those issuers only, a credential without a proof and the EU's <code>av://</code> link, which the same build has answered</li>
@@ -75,9 +75,9 @@
 </ul>
 <h3>Missing</h3>
 <ul>
-<li>A test on a real phone. So far only an Android emulator was used</li>
+<li>The browser's Digital Credentials API working on a real phone. On the one phone we tried, Google Play services was broken</li>
 <li>A <a href="standards.html#wallets">wallet app</a> that people can use</li>
-<li>A test of the released EU app on a real phone, and of a production EU issuer</li>
+<li>A test of a country's own age app, and of a production EU issuer</li>
 <li>A test of an EU issuer with a real authority's certificate</li>
 <li>An outside security review</li>
 </ul>

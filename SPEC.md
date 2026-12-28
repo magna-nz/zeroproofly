@@ -303,7 +303,7 @@ Whoever runs a scheme can publish which issuers may state which facts. It is a J
 
 | Limit | What helps |
 |---|---|
-| **No outside review, and tried only on an Android emulator**, not yet on a real phone | Wait, or help us |
+| **No outside review, and tried on only one real phone**, by hand | Wait, or help us |
 | **Other people's code checks the proofs, and we have not reviewed it.** A mistake there could let a false proof pass, or stop the app | An exact version, tests with real proofs, and Longfellow's own published reviews |
 | **P-256 is not safe against quantum computers.** Someone with a large one could forge credentials | Nothing here. The circuits accept only P-256 |
 | **A person can lend a credential to many others.** Nobody can tell, because its proofs cannot be matched | Wallets that keep keys in the phone's secure hardware and ask for a fingerprint or face. For a high risk, check the person in another way too |
@@ -397,4 +397,6 @@ The EU has not approved or reviewed this project. The EU's examples of credentia
 
 The same day, the debug build also answered the `av://` link, with a credential and no proof. A verifier accepted one from a test issuer made with `ZeroProofly.EuAge.Issuer`, once, and refused one from our own weekly issuer with `ProfileViolation` (`EuAppPlainAnswerTests`). Multipaz's own wallet app, a development build, answered `org-iso-mdoc` through Chrome with a proof. [The details.](design/eu-age-trust.md#both-wallets-on-an-emulator-28-december-2026)
 
-**Not tested:** this API on a real phone, or in any real browser but Chrome on Android, `openid4vp-v1-signed` in a real browser, the released EU app, and an EU issuer in production, such as Denmark's AltID.
+**On a real phone**, the released EU app answered the `av://` link, and Multipaz's normal wallet app answered an `openid4vp://` link with a proof. This API did not work there, because Play services could not read its own store of credentials. [The details.](design/eu-age-trust.md#both-wallets-on-a-real-phone-28-december-2026)
+
+**Not tested:** this API working on a real phone, or in any real browser but Chrome on Android, `openid4vp-v1-signed` in a real browser, and an EU issuer in production, such as Denmark's AltID.

@@ -60,13 +60,13 @@
 <p class="lede">Give people's EU age verification app a credential that says they are over 18, with <code>ZeroProofly.EuAge.Issuer</code>.</p>
 <p>This is for an organisation that the EU's rules let issue proofs of age. Read this first, because most of it is not code:</p>
 <ul>
-<li><strong>A member state must register you.</strong> It puts you on the Commission's trusted list. Until it does, verifiers that follow the EU's list do not trust what you issue. A debug build of the EU's app collects from an issuer that is on no list, so you can test before that. We do not know whether released apps do.</li>
+<li><strong>A member state must register you.</strong> It puts you on the Commission's trusted list. Until it does, verifiers that follow the EU's list do not trust what you issue. The EU's released reference app collects from an issuer that is on no list, so you can test before that. We do not know whether the countries' own apps do.</li>
 <li><strong>You need a certificate from an authority under the EU's policy.</strong> It is a document signing certificate, from a qualified trust service provider under ETSI EN 319 411-1, or from a certificate authority of your own that is only for proofs of age. You cannot sign it yourself, as other ZeroProofly issuers do.</li>
 <li><strong>The app needs a public HTTPS address.</strong> It refuses plain HTTP and certificates that phones do not trust, so <code>localhost</code> and the .NET development certificate do not work.</li>
 <li><strong>You must configure the keys of genuine apps.</strong> The app sends an attestation from its wallet provider with each token request, and collects nothing from an issuer that does not ask for one. The EU asks issuers to accept the apps on the Commission's list of compliant apps. That list is not published yet, so you choose the wallet providers, in <code>ZeroProofly:Issuer:EuAge:TrustedAttesters</code>.</li>
 <li><strong>Checking the age is yours.</strong> The EU asks for it at level substantial or high. Your class that looks up a user says who is over 18.</li>
 </ul>
-<div class="note"><p><strong>This is a preview.</strong> A debug build of the EU's app has collected from a test issuer, on an Android emulator. Nobody has tried a released app or a real phone. See <a href="#tested">what is tested</a>.</p></div>
+<div class="note"><p><strong>This is a preview.</strong> The EU's released reference app has collected from a test issuer, on a real phone. Nobody has tried a country's own app. See <a href="#tested">what is tested</a>.</p></div>
 </div>
 </div>
 </section>
@@ -151,7 +151,7 @@ return Results.Json(new { offer.Link, offer.TransactionCode });</code></pre></di
 <li>Wrong certificates and settings stop the app from starting, and a key never signs with both kinds of certificate.</li>
 <li>A ZeroProofly verifier that trusts your authority, or your certificate, accepts the credentials, with a proof or, once each, without one.</li>
 </ul>
-<p><strong>Tested by hand</strong>, with a debug build of the EU's app on an Android emulator, on 28 December 2026. <a href="https://github.com/magna-nz/zeroproofly/blob/main/design/eu-age-trust.md#both-wallets-on-an-emulator-28-december-2026">The details</a></p>
+<p><strong>Tested by hand</strong>, with a debug build of the EU's app on an Android emulator, and its released build <a href="https://github.com/magna-nz/zeroproofly/blob/main/design/eu-age-trust.md#both-wallets-on-a-real-phone-28-december-2026">on a real phone</a>, on 28 December 2026. <a href="https://github.com/magna-nz/zeroproofly/blob/main/design/eu-age-trust.md#both-wallets-on-an-emulator-28-december-2026">The emulator test</a></p>
 <ul>
 <li>The app collected 30 credentials from a test issuer at a public address, with an authority made for the test.</li>
 <li>Verifiers accepted them with a proof and without one, and a real proof of "over 21" from a credential that holds three ages.</li>
@@ -159,7 +159,7 @@ return Results.Json(new { offer.Link, offer.TransactionCode });</code></pre></di
 </ul>
 <p><strong>Not tested:</strong></p>
 <ul>
-<li>A released app, and a real phone.</li>
+<li>A country's own app.</li>
 <li>A certificate from a real authority, and being on the EU's trusted list.</li>
 </ul>
 <p><strong>Not done:</strong> key attestations, which say that a device key is kept in hardware, are not checked. The issuer asks for plain proofs of each key, which the app sends. Tokens are not bound to the attested key. The EU's own <code>av-vci://</code> link is not used, because the app does not register it.</p>

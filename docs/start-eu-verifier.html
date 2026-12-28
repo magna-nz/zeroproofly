@@ -132,9 +132,9 @@ dotnet add package ZeroProofly.Redis --prerelease</code></pre></div></div>
 <div class="prose">
 <div class="eyebrow">Status</div>
 <h2>What is tested, and what is not <a class="anchor" href="#tested" aria-label="Link to this section">#</a></h2>
-<p><strong>Tested:</strong> a debug build of the EU's app, on an Android emulator, sent a zero-knowledge proof through Chrome, and a verifier that trusts saved copies of the EU's test list accepts it. The same build answered the <code>av://</code> link with a credential and no proof, from a test issuer, and a verifier that trusts that issuer accepts it.</p>
-<p><strong>Good to know:</strong> that build can ignore an <code>av://</code> link while the app is already open on its home screen. The person must close the app and press the link again.</p>
-<p><strong>Not tested:</strong> the released app, a real phone, and a production EU issuer.</p>
+<p><strong>Tested:</strong> a debug build of the EU's app, on an Android emulator, sent a zero-knowledge proof through Chrome, and a verifier that trusts saved copies of the EU's test list accepts it. The released app, on a real phone, answered the <code>av://</code> link with a credential and no proof, from a test issuer, and a verifier that trusts that issuer accepts it.</p>
+<p><strong>Good to know:</strong> the debug build sometimes ignored an <code>av://</code> link while the app was already open on its home screen. Closing the app and pressing the link again helped. A person who holds proofs of age from two issuers must untick one before sharing, because the app sends both and the verifier then refuses the answer. A wallet can also open the way back in the phone's default browser. We saw this with Multipaz. A check that started in another browser then cannot finish.</p>
+<p><strong>Not tested:</strong> the browser's API on a real phone, a country's own app, and a production EU issuer.</p>
 </div>
 </div>
 </section>

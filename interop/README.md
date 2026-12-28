@@ -34,4 +34,4 @@ Checking a proof took 300 to 420 ms in the middle, and 551 ms at most, in an emu
 
 ## Not tested
 
-A real phone, a real browser, a wallet app that people use, the EU's app, and .NET checking on anything but Linux x64. Multipaz's own wallet app and the EU's app were tried [by hand](../design/eu-age-trust.md#both-wallets-on-an-emulator-28-december-2026), in Chrome on an Android emulator.
+A real phone, a real browser, a wallet app that people use, the EU's app, and .NET checking on anything but Linux x64. Multipaz's own wallet app and the EU's app were tried [by hand](../design/eu-age-trust.md#both-wallets-on-an-emulator-28-december-2026), on an Android emulator and [on a real phone](../design/eu-age-trust.md#both-wallets-on-a-real-phone-28-december-2026).

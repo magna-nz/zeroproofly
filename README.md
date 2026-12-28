@@ -62,7 +62,7 @@ They are on [NuGet](https://www.nuget.org/packages?q=ZeroProofly), as previews.
 | **The EU's age verification app** | ✅ | ✅ |
 | **[Multipaz](https://github.com/openwallet-foundation/multipaz)** | ✅ | ✅ |
 
-Both were tested with development builds on an Android emulator. A real phone and the released apps are next. [What was tested, and how](https://magna-nz.github.io/zeroproofly/standards.html#wallets).
+Both work on a real Android phone with their released apps, from a link. Through the browser's own wallet prompt, they have worked only on an emulator so far. [What was tested, and how](https://magna-nz.github.io/zeroproofly/standards.html#wallets).
 
 ## Limits
 

@@ -208,11 +208,36 @@ CI keeps the real answers as tests: `EuAppPlainAnswerTests` (the `av://` answers
 
 The attestation that this build sends carries its signer's certificate: "Age Verification Wallet Provider - 002", from "Age Verification Issuer CA 01", valid from 29 January 2026 to 24 April 2027, with SHA-256 `344963a96e415b9e799dd414de96e45d0ec608e8abe096407535f3b5defb4ba5`. That authority is the one on the EU's **test** list. The provider is `wallet-provider.ageverification.dev`, which the app's own production guide calls a mock, to be replaced.
 
-So this certificate in `ZeroProofly:Issuer:EuAge:TrustedAttesters` lets an issuer test with a debug build. **Do not trust it in production.** We have not seen what a released app sends, and we still know of no published list of genuine apps' keys.
+So this certificate in `ZeroProofly:Issuer:EuAge:TrustedAttesters` lets an issuer test with a debug build. **Do not trust it in production.** [The released build of the EU's app](#both-wallets-on-a-real-phone-28-december-2026) uses the same test key. We do not know which keys the countries' own apps use, and we still know of no published list of genuine apps' keys.
 
 ### Not tested
 
-A real phone, the released EU app, the normal build of Multipaz's wallet app, a production issuer or a real authority's certificate, and `openid4vp-v1-signed` in a real browser.
+A production issuer or a real authority's certificate, and `openid4vp-v1-signed` in a real browser. A real phone came next.
+
+## Both wallets on a real phone, 28 December 2026
+
+One Android 17 phone with a locked bootloader, Chrome 159 and Play services 26.49. The same test issuers and verifiers, at new temporary addresses that are now closed. The phone's owner gave the fingerprints. No library code had to change.
+
+**Multipaz's normal wallet app**, "Multipaz Wallet" `2026.W51.1-186` from apps.multipaz.org, without an account:
+
+| Step | Result |
+|---|---|
+| Collect "over 18" from a `ZeroProofly.Issuer.AspNetCore` issuer, from a link and an 8-digit code | **Passed.** 5 credentials |
+| Prove it from an `openid4vp://` link, started in the phone's default browser, which was not Chrome | **Passed**, with a proof |
+| The same, started in Chrome | **Did not finish.** The app sent its proof, then opened the way back in the default browser. The verifier ties a check to the browser that started it, so it said "This check has ended" |
+| Prove it through Chrome's Digital Credentials API | **Blocked by the phone.** Android offered only a QR code for another device |
+
+**The EU's released app**, `app-demo-release.apk` of `2026.11-1`, the EU's own reference build. The file on the phone has the same SHA-256 as the published one, `b2db6998…2e88a9d`:
+
+| Step | Result |
+|---|---|
+| Open an offer from a `ZeroProofly.EuAge.Issuer` issuer that is on no list, and collect | **Passed.** The attestation has the same signer as the debug build's |
+| Answer the verifier's `av://` link, started in the default browser | **Passed**, with a credential and no proof |
+| The same, holding a credential of the EU's test issuer as well, with both left ticked | **Refused:** the app sent both, and the verifier said `Malformed` |
+
+The Digital Credentials API was not tried again with the EU's app, because the fault is in the phone and not in one wallet: with Multipaz, Play services logged `RegistryDataStore` and `BAD_DECRYPT`, as it did in [the first test](#first-test-with-the-eus-app-28-december-2026). It cannot read its own store of the credentials that wallet apps register.
+
+**Not tested:** the Digital Credentials API on a phone whose Play services work, a second phone, a country's own app, and a production issuer.
 
 ## Open questions
 

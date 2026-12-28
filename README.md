@@ -57,11 +57,11 @@ dotnet add package ZeroProofly.Longfellow
 What you need depends on your side, and on the wallet:
 
 | You are | Wallet | Packages | Start here |
-|---|---|---|---|
-| **A verifier** | Built with Multipaz | `ZeroProofly.Verifier.AspNetCore`, `ZeroProofly.Longfellow` | [Guide](https://magna-nz.github.io/zeroproofly/start-verifier.html) |
-| **A verifier** | The EU's age app | The same two, and `ZeroProofly.EuAge` | [Guide](https://magna-nz.github.io/zeroproofly/start-eu-verifier.html) |
-| **An issuer** | Built with Multipaz | `ZeroProofly.Issuer.AspNetCore` | [Guide](https://magna-nz.github.io/zeroproofly/start-issuer.html) |
-| **An issuer** | The EU's age app | `ZeroProofly.EuAge.Issuer`, with a certificate from an authority | [Guide](https://magna-nz.github.io/zeroproofly/start-eu-issuer.html) |
+|---|---|---|:---:|
+| **Verifier** | Built with Multipaz | `ZeroProofly.Verifier.AspNetCore`, `ZeroProofly.Longfellow` | [Guide](https://magna-nz.github.io/zeroproofly/start-verifier.html) |
+| **Verifier** | The EU's age app | The same two, and `ZeroProofly.EuAge` | [Guide](https://magna-nz.github.io/zeroproofly/start-eu-verifier.html) |
+| **Issuer** | Built with Multipaz | `ZeroProofly.Issuer.AspNetCore` | [Guide](https://magna-nz.github.io/zeroproofly/start-issuer.html) |
+| **Issuer** | The EU's age app | `ZeroProofly.EuAge.Issuer`, with a certificate from an authority | [Guide](https://magna-nz.github.io/zeroproofly/start-eu-issuer.html) |
 
 Add `ZeroProofly.Redis` to share storage between servers and keep it through a restart, and `ZeroProofly.Testing` to test with a pretend wallet. All of them need .NET 10. [More about the packages](https://magna-nz.github.io/zeroproofly/install.html#your-app).
 

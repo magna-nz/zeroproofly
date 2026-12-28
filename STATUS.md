@@ -24,7 +24,7 @@ Last updated 28 December 2026. Every pull request that changes something here up
 | Storage shared by several servers, with Redis | Tests with a real Redis |
 | Signed trust lists | Unit and web server tests |
 | [Documentation site](https://magna-nz.github.io/zeroproofly/), from [docs](docs), and the C# that it shows | [A script](.github/scripts/check-docs.py), and [an app](docs/code) that runs most of the C# |
-| Packages on NuGet, as previews. The first version is `0.1.0-preview.1` | [The release workflow](.github/workflows/release.yml), which tests and checks them before it publishes |
+| Packages on NuGet | [The release workflow](.github/workflows/release.yml), which tests and checks them before it publishes |
 | Testing an app without a phone, with a pretend wallet and pretend proofs | Its own tests, and the samples |
 
 ## Not done yet

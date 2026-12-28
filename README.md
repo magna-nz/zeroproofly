@@ -50,8 +50,8 @@ It runs an issuer, a shop and a pretend wallet on your computer. The proofs in i
 For a website that asks for a fact:
 
 ```bash
-dotnet add package ZeroProofly.Verifier.AspNetCore --prerelease
-dotnet add package ZeroProofly.Longfellow --prerelease
+dotnet add package ZeroProofly.Verifier.AspNetCore
+dotnet add package ZeroProofly.Longfellow
 ```
 
 What you need depends on your side, and on the wallet:

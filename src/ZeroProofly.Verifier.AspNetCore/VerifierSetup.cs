@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Microsoft.Extensions.DependencyInjection;
 using ZeroProofly.Core;
 using ZeroProofly.Core.Keys;
 using ZeroProofly.Core.Trust;
@@ -16,7 +17,10 @@ namespace ZeroProofly.Verifier.AspNetCore;
 /// </summary>
 public sealed class VerifierSetup
 {
-    internal VerifierSetup() { }
+    internal VerifierSetup(IServiceCollection services) => Services = services;
+
+    /// <summary>The app's, for packages that add to a verifier.</summary>
+    internal IServiceCollection Services { get; }
 
     internal bool IsDevelopment { get; private set; }
     internal Dictionary<string, HashSet<MdocClaim>> Trusted { get; } = new(StringComparer.OrdinalIgnoreCase);

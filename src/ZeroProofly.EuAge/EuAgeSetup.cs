@@ -14,7 +14,8 @@ public static class EuAgeSetup
     /// The name of the <see cref="HttpClient"/> that is used, if the app registers an <see cref="IHttpClientFactory"/>. Otherwise one of its own is used.
     /// Either way, a redirect is not followed: that is turned off in a <see cref="SocketsHttpHandler"/> or <see cref="HttpClientHandler"/> that the app sets for this
     /// name. Do not share that handler with another client: that one would stop following redirects too, or, if it was used first, the app would not start.
-    /// A handler of any other kind, or a factory other than .NET's own, must not follow redirects itself.
+    /// A handler of any other kind, or a factory other than .NET's own, must not follow redirects itself. A warning is logged for such a handler, but
+    /// not for such a factory, which cannot be looked into.
     /// </summary>
     public const string HttpClientName = "ZeroProofly.EuAge";
 
@@ -60,15 +61,18 @@ public static class EuAgeSetup
         if (verifier.Authorities is not null) throw new InvalidOperationException("TrustEuAgeList was already called. Call it once.");
         var options = Options(only, ages, maxAge);
         // The first filter is the outermost, so it runs after the app's own settings for this client's handlers, and after its other filters.
-        verifier.Services.Insert(0, ServiceDescriptor.Singleton<IHttpMessageHandlerBuilderFilter>(new NoRedirects()));
+        verifier.Services.Insert(0, ServiceDescriptor.Singleton<IHttpMessageHandlerBuilderFilter, NoRedirects>());
 
         verifier.Authorities = (provider, checks) =>
         {
             var clock = provider.GetService<TimeProvider>() ?? TimeProvider.System;
             var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger<OpenIdVerifier>();
             var history = checks.Store as ITrustListHistory ?? provider.GetService<ITrustListHistory>();
-            if (history is null && !provider.GetRequiredService<IHostEnvironment>().IsDevelopment())
-                logger.LogWarning("The EU's age verification list has no history. After a restart, this server could accept an older list. Use a store that is also an ITrustListHistory, such as RedisTransactionStore.");
+            var isDevelopment = provider.GetService<IHostEnvironment>()?.IsDevelopment() == true;
+            if (history is null && !isDevelopment)
+                Warn(() => logger, "The EU's age verification list has no history. After a restart, this server could accept an older list. Use a store that is also an ITrustListHistory, such as RedisTransactionStore.");
+            if (list.IsTest && !isDevelopment)
+                Warn(() => logger, "The EU's test list of age verification issuers is trusted. Its issuers give credentials to anyone, so anyone can pass the age check. Use EuAgeList.Live for real visitors.");
 
             var (listClient, revocationClient) = (NewClient(provider), NewClient(provider));
             var revocation = new CrlRevocationCheck(revocationClient, clock, warn: checks.Warn);
@@ -84,15 +88,45 @@ public static class EuAgeSetup
     /// </summary>
     private sealed class NoRedirects : IHttpMessageHandlerBuilderFilter
     {
+        private int _warned;
+
         public Action<HttpMessageHandlerBuilder> Configure(Action<HttpMessageHandlerBuilder> next) => builder =>
         {
             next(builder);
             if (builder.Name != HttpClientName) return;
             var handler = builder.PrimaryHandler;
             while (handler is DelegatingHandler { InnerHandler: { } inner }) handler = inner;
-            if (handler is SocketsHttpHandler { AllowAutoRedirect: true } sockets) sockets.AllowAutoRedirect = false;
-            if (handler is HttpClientHandler { AllowAutoRedirect: true } client) client.AllowAutoRedirect = false;
+            switch (handler)
+            {
+                // Set only if it is on, because a handler that was already used cannot be changed.
+                case SocketsHttpHandler sockets:
+                    if (sockets.AllowAutoRedirect) sockets.AllowAutoRedirect = false;
+                    break;
+                case HttpClientHandler client:
+                    if (client.AllowAutoRedirect) client.AllowAutoRedirect = false;
+                    break;
+                default:
+                    // Once for each app, because by default the factory makes the handlers again every few minutes if the app keeps asking for this client.
+                    if (Interlocked.Exchange(ref _warned, 1) != 0) break;
+                    // Found only now, because a logger may itself need an HTTP client.
+                    Warn(() => builder.Services?.GetService<ILoggerFactory>()?.CreateLogger(typeof(EuAgeSetup)),
+                        $"The HTTP client {HttpClientName} uses a handler, {handler?.GetType().FullName}, whose redirects cannot be turned off here. It must not follow redirects itself, or someone on the network could make this server send a request to an address of their choice.");
+                    break;
+            }
         };
+    }
+
+    /// <param name="logger">Asked for here, because making one can fail too.</param>
+    private static void Warn(Func<ILogger?> logger, string message)
+    {
+        try
+        {
+            logger()?.LogWarning("{Warning}", message);
+        }
+        catch (Exception)
+        {
+            // A failing log must not stop the app from starting.
+        }
     }
 
     internal static HttpClient NewClient(IServiceProvider provider) => provider.GetService<IHttpClientFactory>()?.CreateClient(HttpClientName) ?? Download.NewClient();

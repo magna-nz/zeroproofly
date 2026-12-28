@@ -21,11 +21,15 @@ public sealed record EuAgeList(Uri Address, string ListType, IReadOnlyList<byte[
     /// <summary>
     /// The test list, with the EU's test issuers and its reference issuer. Never use it for real visitors: its issuers give credentials to anyone.
     /// It is signed by "TEST European Commission", which the list itself does not name. We took that certificate from the list on 28 December 2026.
+    /// <see cref="EuAgeSetup.TrustEuAgeList"/> logs a warning if it is used outside development.
     /// </summary>
     public static EuAgeList Test { get; } = new(
         new Uri("https://acceptance.trust.tech.ec.europa.eu/lists/age-verification/av-tl.xml"),
         "https://trust.tech.ec.europa.eu/lists/age-verification/tsl-type",
         Load("test-0ccf87a5abf4db89"));
+
+    /// <summary>Whether this can read the test list, also from another address or with other signers. By its type, because a list of another type is refused.</summary>
+    internal bool IsTest => ListType == Test.ListType;
 
     private static IReadOnlyList<byte[]> Load(params string[] names) => Array.AsReadOnly(names.Select(name =>
     {

@@ -49,9 +49,9 @@ public class HostingTests
     }
 
     private static (WebApplication App, Logs Logs, FakeWeb Web) Build(Action<VerifierSetup> verifier, bool ownIssuer = true, HttpStatusCode status = HttpStatusCode.OK, ITransactionStore? store = null,
-        ITrustSource? ownSource = null)
+        ITrustSource? ownSource = null, string environment = "Production")
     {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         var logs = new Logs();
         builder.Logging.ClearProviders().AddProvider(logs);
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -125,6 +125,78 @@ public class HostingTests
         Assert.All(snapshot.AuthorityIssuers, i => Assert.Equal(MdocClaim.AgeOver18, Assert.Single(i.AllowedClaims)));
         Assert.Equal((false, false), (snapshot.AuthorityChecks!.RefuseUnknownRevocation, snapshot.AuthorityChecks.BlockAboveLimit));
         Assert.Contains(logs.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains("no history"));
+    }
+
+    public static TheoryData<string, string, bool> WhichLists => new()
+    {
+        { "test", "Production", true }, { "test", "Staging", true }, { "test", "Development", false },
+        { "test with other signers", "Production", true }, { "test from another address", "Production", true },
+        { "test from another address with other signers", "Production", true },
+        { "live", "Production", false }, { "live with the test signer too", "Production", false },
+    };
+
+    /// <summary>The test list's issuers give credentials to anyone, so a site that uses it for real visitors must be told.</summary>
+    [Theory]
+    [MemberData(nameof(WhichLists))]
+    public async Task The_test_list_gives_a_warning_outside_development(string which, string environment, bool warns)
+    {
+        var list = which switch
+        {
+            "test" => EuAgeList.Test,
+            "test with other signers" => EuAgeList.Test with { Signers = EuAgeList.Live.Signers },
+            "test from another address" => EuAgeList.Test with { Address = new Uri("https://mirror.example/av-tl.xml") },
+            "test from another address with other signers" => EuAgeList.Test with { Address = new Uri("https://mirror.example/av-tl.xml"), Signers = EuAgeList.Live.Signers },
+            "live" => EuAgeList.Live,
+            "live with the test signer too" => EuAgeList.Live with { Signers = [.. EuAgeList.Live.Signers, .. EuAgeList.Test.Signers] },
+            _ => throw new ArgumentOutOfRangeException(nameof(which)),
+        };
+        var (app, logs, _) = Build(verifier => verifier.TrustEuAgeList(list), environment: environment);
+        await using var _ = app;
+        Assert.NotNull(app.Services.GetRequiredService<OpenIdVerifier>());
+        lock (logs.Lines) Assert.Equal(warns ? 1 : 0, logs.Lines.Count(l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains("anyone can pass the age check", StringComparison.Ordinal)));
+    }
+
+    /// <summary>A log that fails, as one that sends its lines elsewhere can.</summary>
+    /// <param name="noLogger">Fails already when a logger is made for <see cref="EuAgeSetup"/>.</param>
+    private sealed class FailingLog(bool noLogger) : ILoggerProvider, ILogger
+    {
+        public List<string> Lines { get; } = [];
+        public ILogger CreateLogger(string categoryName) => noLogger && categoryName == typeof(EuAgeSetup).FullName ? throw new InvalidOperationException("No logger.") : this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (Lines) Lines.Add(formatter(state, exception));
+            throw new InvalidOperationException("The log failed.");
+        }
+        public void Dispose() { }
+    }
+
+    /// <summary>With every warning that is given at the start: no history, the test list, and a handler that may follow redirects.</summary>
+    [Theory]
+    [InlineData("works", false)]
+    [InlineData("works", true)] // With a history, so that nothing else asks for the environment.
+    [InlineData("fails", false)]
+    [InlineData("no logger", false)]
+    public async Task Neither_a_failing_log_nor_a_missing_environment_stops_the_app(string log, bool history)
+    {
+        var (failing, logs) = (new FailingLog(noLogger: log == "no logger"), new Logs());
+        var services = new ServiceCollection();
+        services.AddLogging(l => l.AddProvider(log == "works" ? logs : failing)).AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()).AddSingleton<TimeProvider>(new Clock(Lists.ReadAt));
+        var store = new InMemoryTransactionStore();
+        services.AddSingleton<ITransactionStore>(history ? new StoreWithHistory(store, new MemoryHistory()) : store);
+        services.AddHttpClient(EuAgeSetup.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => new FakeWeb());
+        services.AddZeroProoflyVerifier("https://shop.example", verifier => verifier.TrustEuAgeList(EuAgeList.Test));
+        await using var app = services.BuildServiceProvider();
+
+        Assert.NotNull(app.GetRequiredService<CombinedTrust>());
+        var lines = log == "works" ? logs.Lines : failing.Lines;
+        lock (lines)
+        {
+            Assert.Equal(!history, lines.Any(l => l.Contains("has no history", StringComparison.Ordinal)));
+            Assert.Contains(lines, l => l.Contains("anyone can pass the age check", StringComparison.Ordinal));
+            Assert.Equal(log != "no logger", lines.Any(l => l.Contains("redirects cannot be turned off", StringComparison.Ordinal)));
+        }
     }
 
     [Fact]

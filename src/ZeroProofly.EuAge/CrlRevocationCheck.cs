@@ -26,10 +26,10 @@ namespace ZeroProofly.EuAge;
 /// </remarks>
 public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
 {
-    internal const int MaxListSize = 10 * 1024 * 1024;
+    internal const int MaxListSize = 5 * 1024 * 1024;
     internal const int MaxCertificateSize = 64 * 1024;
     /// <summary>Lists, and issuers' certificates, held at most. When full, one that never gave anything usable makes room.</summary>
-    internal const int MaxEntries = 1000;
+    internal const int MaxEntries = 200; // With lists of up to 5 MB, about 1 GB at most.
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan CheckEvery = TimeSpan.FromMinutes(1);
@@ -121,6 +121,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
                 // Cannot be read: nothing to watch.
             }
         }
+        MarkNeeded();
         Interlocked.Exchange(ref _added, 0);
         Kick();
     }
@@ -183,6 +184,8 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
 
         // Every certificate of the issuer that signed it, as a renewed one may sit beside the old.
         var issuers = given is not null ? (Signed(given, certificate) ? [given] : []) : FetchedIssuers(certificate, now);
+        // No issuer from its address yet, or none at all: one held for others of its issuer, found by name and key, still counts.
+        if (issuers.Count == 0 && given is null) issuers = KnownIssuers(certificate, held);
         if (issuers.Count == 0) return RevocationStatus.Unknown;
 
         // Asked for first, so that they are fetched whatever the answer.
@@ -235,6 +238,15 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
 
     private static bool IsRoot(BcCertificate certificate) => Signed(certificate, certificate);
 
+    /// <summary>
+    /// Sets <see cref="ListEntry.Needed"/> for every list, so that making room in a full table checks no signatures while a visitor waits. Called by
+    /// <see cref="Watch"/> and by each refresh, in the background.
+    /// </summary>
+    private void MarkNeeded()
+    {
+        foreach (var entry in _lists.Values) entry.Needed = IsNeeded(entry);
+    }
+
     /// <summary>Whether a watched certificate needs this list: the list's issuer is watched, or signed a watched certificate.</summary>
     private bool IsNeeded(ListEntry entry)
     {
@@ -278,7 +290,9 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
                 // growing without end.
                 if (entries.Count >= MaxEntries)
                 {
-                    var room = entries.Where(e => !e.Value.HasGiven).OrderBy(e => e.Value.LastAsked).FirstOrDefault(e => !IsNeeded(e.Value));
+                    // By what the last refresh found, so that no signature is checked here.
+                    var room = entries.Where(e => !e.Value.HasGiven && e.Value is not ListEntry { Needed: true } && !(e.Value is IssuerEntry issuer && IsNeeded(issuer)))
+                        .OrderBy(e => e.Value.LastAsked).FirstOrDefault();
                     if (room.Value is null || !entries.TryRemove(room)) return null;
                 }
                 entry = entries.GetOrAdd(key, create());
@@ -288,6 +302,9 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
             return entry;
         }
     }
+
+    /// <summary>For tests: signatures checked on this thread.</summary>
+    [ThreadStatic] internal static int Verified;
 
     /// <summary>Called between finding an entry old and removing it. Tests use it to ask for the entry in between.</summary>
     internal Action? Forgetting { get; set; }
@@ -314,6 +331,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     private static bool Signed(BcCertificate issuer, BcCertificate certificate)
     {
         if (!certificate.IssuerDN.Equivalent(issuer.SubjectDN, true)) return false;
+        Verified++;
         try
         {
             certificate.Verify(issuer.GetPublicKey());
@@ -356,6 +374,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         try
         {
             var now = _clock.GetUtcNow();
+            MarkNeeded();
             foreach (var (key, entry) in _issuers)
             {
                 if (now - entry.LastAsked > ForgetAfter && !IsNeeded(entry) && Forget(_issuers, key, entry, now)) continue;
@@ -617,6 +636,8 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         public string IssuerId { get; } = CrlRevocationCheck.IssuerId(issuer);
         /// <summary>The last good list, kept after its next update until a newer one replaces it.</summary>
         public volatile HeldList? List;
+        /// <summary>Whether a watched certificate needs it, as last worked out in the background.</summary>
+        public volatile bool Needed;
 
         protected override bool IsHeld(DateTimeOffset now) => List is { } held && now < held.NextUpdate;
     }

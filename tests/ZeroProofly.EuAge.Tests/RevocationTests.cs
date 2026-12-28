@@ -390,6 +390,36 @@ public class RevocationTests
         Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(signer));
     }
 
+    /// <summary>Its issuer's address gives nothing yet, but a list held from its issuer, found by name and key, names it.</summary>
+    [Fact]
+    public async Task A_certificate_whose_issuer_is_not_fetched_yet_finds_a_list_held_from_its_issuer()
+    {
+        var world = new World();
+        var named = Certs.Signer(world.Authority, crl: Address, issuerAt: "http://ca.example/missing.cer");
+        world.Serve(named);
+        await world.CheckTwiceAsync(world.Signer());
+        Assert.Equal(RevocationStatus.Revoked, await world.Check.CheckAsync(named.RawData, null, Ct));
+        var fine = Certs.Signer(world.Authority, crl: Address);
+        Assert.Equal(RevocationStatus.NotRevoked, await world.Check.CheckAsync(fine.RawData, null, Ct)); // (control)
+    }
+
+    [Fact]
+    public void The_tables_hold_about_a_gigabyte_at_most() =>
+        Assert.True((long)CrlRevocationCheck.MaxEntries * CrlRevocationCheck.MaxListSize <= 1L << 30);
+
+    /// <summary>A full table makes room by what the background found needed, without checking signatures while a visitor waits.</summary>
+    [Fact]
+    public async Task Making_room_in_a_full_table_checks_no_signatures()
+    {
+        var world = new World();
+        var many = world.Signer(crl: string.Join(' ', Enumerable.Range(0, CrlRevocationCheck.MaxEntries).Select(i => $"http://crl.example/{i}.crl")));
+        await world.Check.CheckAsync(many.RawData, world.Authority.RawData, Ct);
+        world.Check.Watch([world.Signer(crl: null).RawData]); // All of them are then needed.
+        CrlRevocationCheck.Verified = 0;
+        Assert.Equal(RevocationStatus.Unknown, await world.StatusAsync(world.Signer(crl: "http://crl.example/new.crl")));
+        Assert.True(CrlRevocationCheck.Verified < 5, $"{CrlRevocationCheck.Verified} signatures were checked.");
+    }
+
     [Fact]
     public async Task An_older_list_does_not_replace_a_newer_one()
     {

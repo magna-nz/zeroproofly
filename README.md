@@ -13,15 +13,6 @@
 
 > **This is currently in preview.** See [what works](STATUS.md) and the [limits](https://magna-nz.github.io/zeroproofly/security.html#limits).
 
-## Where to start
-
-A **verifier** is the website or app that asks for a fact. It is also called a site, or a relying party in the EU's texts.
-
-| You are | With the EU's age app | With a wallet built with Multipaz |
-|---|---|---|
-| **An issuer** | `ZeroProofly.EuAge.Issuer`. [Guide](https://magna-nz.github.io/zeroproofly/start-eu-issuer.html) | `ZeroProofly.Issuer.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-issuer.html) |
-| **A verifier** | `ZeroProofly.EuAge`, with `ZeroProofly.Verifier.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-eu-verifier.html) | `ZeroProofly.Verifier.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-verifier.html) |
-
 ## What it is
 
 ZeroProofly is a .NET library for the two server sides:
@@ -30,6 +21,15 @@ ZeroProofly is a .NET library for the two server sides:
 - **Verifiers** ask for zero-knowledge proofs and check them, with OpenID4VP or the browser's Digital Credentials API. `ZeroProofly.Longfellow` checks the mathematics.
 
 **It is not a wallet, and nothing in it runs on a phone.** It uses the standards that the EU chose for age verification: ISO mdoc, OpenID4VCI, OpenID4VP and Longfellow. It is not only for age: an issuer can also give [facts of its own](https://magna-nz.github.io/zeroproofly/facts.html), such as "club member".
+
+## Where to start
+
+A **verifier** is the website or app that asks for a fact. It is also called a site, or a relying party in the EU's texts.
+
+| You are | With the EU's age app | With a wallet built with Multipaz |
+|---|---|---|
+| **An issuer** | `ZeroProofly.EuAge.Issuer`. [Guide](https://magna-nz.github.io/zeroproofly/start-eu-issuer.html) | `ZeroProofly.Issuer.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-issuer.html) |
+| **A verifier** | `ZeroProofly.EuAge`, with `ZeroProofly.Verifier.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-eu-verifier.html) | `ZeroProofly.Verifier.AspNetCore`. [Guide](https://magna-nz.github.io/zeroproofly/start-verifier.html) |
 
 ## How it works
 

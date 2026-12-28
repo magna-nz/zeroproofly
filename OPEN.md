@@ -18,6 +18,9 @@ Last updated 28 December 2026. Every pull request that answers or adds one updat
 - **Access tokens are not tied to the attested app key.** The wallet attestation is checked at the token endpoint, but the access token is not bound to its key.
 - **No real proof from a credential holding several ages.** Our tests use a stand-in for the circuits there. `ZeroProofly.Longfellow` only checks proofs, so this needs a proof made by a real wallet from our issuer, for example in the Multipaz interop run.
 - **Keys that signed before the key-kind record.** A key that a weekly issuer used before key kinds were kept, and whose type records have lapsed (a year after it last signed), can still be given to an issuer with an authority's certificate. Only the rule in [SPEC.md section 6](SPEC.md) stops it: never give such an issuer a key that a weekly issuer has ever used.
+- **The key-kind record needs a lasting, shared store.** In the in-memory store it is lost on restart, and issuers with separate stores do not share it. Use one Redis store for every issuer that may hold the key.
+- **`UseAuthorityCertificate` without `ForEuAgeApp`** issues EU credentials with no wallet attestation, and logs no warning. `ForEuAgeApp` warns when attestation is turned off.
+- **No upper limit on how long a wallet attestation may be valid.** An attestation valid for years is accepted, if a trusted key signed it.
 - **The Redis store with a record that never expires** has not been run on this machine. The Redis tests run in CI only.
 - **Changing an authority-signed document signing key needs a restart.** No key source reloads it.
 - **Development defaults make no throwaway authority** for trying EU issuing locally.

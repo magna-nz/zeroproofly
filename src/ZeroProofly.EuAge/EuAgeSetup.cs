@@ -14,7 +14,7 @@ public static class EuAgeSetup
     /// The name of the <see cref="HttpClient"/> that is used, if the app registers an <see cref="IHttpClientFactory"/>. Otherwise one of its own is used.
     /// Either way, a redirect is not followed: that is turned off in a <see cref="SocketsHttpHandler"/> or <see cref="HttpClientHandler"/> that the app sets for this
     /// name. Do not share that handler with another client: that one would stop following redirects too, or, if it was used first, the app would not start.
-    /// A handler of any other kind, or a factory other than .NET's own, must not follow redirects itself. If one does, the answer is still refused.
+    /// A handler of any other kind, or a factory other than .NET's own, must not follow redirects itself.
     /// </summary>
     public const string HttpClientName = "ZeroProofly.EuAge";
 
@@ -59,7 +59,7 @@ public static class EuAgeSetup
         ArgumentNullException.ThrowIfNull(list);
         if (verifier.Authorities is not null) throw new InvalidOperationException("TrustEuAgeList was already called. Call it once.");
         var options = Options(only, ages, maxAge);
-        // The first filter is the outermost, so it has the last word: after every setting that the app makes for this client, and after its other filters.
+        // The first filter is the outermost, so it runs after the app's own settings for this client's handlers, and after its other filters.
         verifier.Services.Insert(0, ServiceDescriptor.Singleton<IHttpMessageHandlerBuilderFilter>(new NoRedirects()));
 
         verifier.Authorities = (provider, checks) =>

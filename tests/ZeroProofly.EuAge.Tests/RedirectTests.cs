@@ -112,6 +112,7 @@ public class RedirectTests
         public SocketsHttpHandler Handler() => new()
         {
             AllowAutoRedirect = true,
+            UseProxy = false,
             SslOptions = { RemoteCertificateValidationCallback = (_, _, _, _) => true },
             ConnectCallback = async (context, ct) =>
             {
@@ -175,15 +176,18 @@ public class RedirectTests
         await using var app = builder.Build();
         var trust = app.Services.GetRequiredService<CombinedTrust>();
 
+        var refresh = () => Task.CompletedTask;
         if (!listRedirects)
         {
             var checks = (await UntilAsync(async () => await trust.GetAsync(ct))).AuthorityChecks!;
             var ca = Certs.Authority();
             await checks.Revocation!.CheckAsync(Certs.Signer(ca, crl: "http://crl.example/ca.crl").RawData, ca.RawData, ct);
+            refresh = () => ((CrlRevocationCheck)checks.Revocation).RefreshAsync(ct); // One in the background may have started too early to see it.
         }
-        await UntilAsync(() => // Logged once the download has ended, so a redirect would have been followed by now.
+        await UntilAsync(async () => // Logged once the download has ended, so a redirect would have been followed by now.
         {
-            lock (logs.Lines) return Task.FromResult(logs.Lines.Any(l => l.Contains("302", StringComparison.Ordinal)) ? true : throw new TrustUnavailableException("Not yet."));
+            await refresh();
+            lock (logs.Lines) return logs.Lines.Any(l => l.Contains("answered 302", StringComparison.Ordinal)) ? true : throw new TrustUnavailableException("Not yet.");
         });
 
         Assert.Equal(0, server.Elsewhere);

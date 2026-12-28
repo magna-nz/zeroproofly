@@ -64,6 +64,22 @@ They are on [NuGet](https://www.nuget.org/packages?q=ZeroProofly), as previews.
 
 Both work on a real Android phone with their released apps, from a link. Through the browser's own wallet prompt, they have worked only on an emulator so far. [What was tested, and how](https://magna-nz.github.io/zeroproofly/standards.html#wallets).
 
+Watch each one collect a proof of age and use it in a shop:
+
+<details>
+<summary><b>The EU's age verification app</b> (40 seconds)</summary>
+<br>
+<img src="docs/wallet-eu.gif" alt="Recording in eight steps. An ID service offers Alice a proof of age, with a link and a code. She opens the EU's age verification app, adds the proof of age, types the code and touches the fingerprint sensor. A wine shop asks if she is over 18. Her browser finds the app. Android and the app each show that only this will be shared, and she agrees. The shop thanks her. It learned that she is over 18 and that Example ID confirmed it." width="820" />
+</details>
+
+<details>
+<summary><b>Multipaz's wallet app</b> (40 seconds)</summary>
+<br>
+<img src="docs/wallet-multipaz.gif" alt="Recording in eight steps. Alice's bank offers a proof of age, with a link and a code. She opens Multipaz Wallet, types the code and touches the fingerprint sensor, and the proof of age is in her wallet. A wine shop asks if she is over 18. Her wallet shows that only this will be shared, and she agrees. The shop thanks her. It learned that she is over 18 and that Example Bank confirmed it." width="820" />
+</details>
+
+[What people see](https://magna-nz.github.io/zeroproofly/what-people-see.html) explains the recordings, and which parts you build yourself.
+
 ## Limits
 
 People can lend their credentials, a QR code can be passed on, a credential cannot be recalled, and P-256 is not safe against quantum computers. [All the limits](https://magna-nz.github.io/zeroproofly/security.html#limits) are in the docs.

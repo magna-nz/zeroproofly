@@ -25,6 +25,7 @@
 <div class="nav-group"><ul>
 <li><a href="index.html">Introduction</a></li>
 <li><a href="how-it-works.html">How it works</a></li>
+<li><a href="what-people-see.html">What people see</a></li>
 <li><a href="science.html">The science</a></li>
 </ul></div>
 <div class="nav-group"><p class="nav-label">Getting started</p><ul>
@@ -58,6 +59,7 @@
 <div class="eyebrow">Where to start</div>
 <h1>Accepting the EU's age app <a class="anchor" href="#before" aria-label="Link to this section">#</a></h1>
 <p class="lede">A verifier is the website or app that asks for a fact, also called a site, or a relying party in the EU's texts. This one accepts proofs of age from the EU's age verification app, with <code>ZeroProofly.EuAge</code> and <code>ZeroProofly.Verifier.AspNetCore</code>.</p>
+<p><a href="what-people-see.html#eu">Watch it working</a>: 40 seconds with the EU's app, from an issuer to a shop.</p>
 <p>You do not register anywhere. <code>ZeroProofly.EuAge</code> trusts the issuers on the EU's own signed list, which it reads in the background. Such a verifier meets the EU's rules for verifiers, except the issuer list, which is for issuers.</p>
 <p>You need:</p>
 <ul>
@@ -87,15 +89,16 @@ dotnet add package ZeroProofly.Redis --prerelease</code></pre></div></div>
 <div class="eyebrow">Step 2</div>
 <h2>Configure <a class="anchor" href="#configure" aria-label="Link to this section">#</a></h2>
 <ol>
-<li>Call <code>TrustEuAgeList(EuAgeList.Live)</code>, and <code>UseLongfellow</code> for real proofs. Your own issuers, with <code>Trust</code>, can stay beside it.</li>
+<li>Call <code>TrustEuAgeList(EuAgeList.Live)</code>, and <code>UseLongfellow</code> for real proofs.</li>
 <li>Map the addresses that wallets call, with a rate limit.</li>
 <li>Add a check, and a button that posts to it.</li>
 </ol>
+<p><strong>If you also trust an issuer of your own for the same age, the button's link is for other wallets, and the EU's app cannot open it.</strong> Then also ask <a href="site.html#browser">through the browser</a>, which finds either wallet, or start the EU's link yourself with <code>BrowserProofs.StartEuAgeAsync</code>. It throws until the EU's list is first fetched.</p>
+<p><a href="what-people-see.html#eu">The recording</a> asks through the browser: <code>browserApi: true</code> on the check, our script on the page, and <code>data-zeroproofly</code> on the form.</p>
 <p>In production you also need the settings <code>ZeroProofly:Verifier:Key</code> and <code>ZeroProofly:Verifier:Certificate</code>. <a href="going-live.html#keys">Make them</a> on a computer you trust.</p>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Trust the EU's list</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/EuIssuers.cs">builder.Services.AddZeroProoflyVerifier("https://shop.example", verifier =&gt;
 {
-    verifier.Trust("ExampleBank", MdocClaim.AgeOver18);
     verifier.UseLongfellow();
     verifier.TrustEuAgeList(EuAgeList.Live); // Or EuAgeList.Test, never for real visitors.
 });</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Some countries and ages</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/EuIssuers.cs">verifier.TrustEuAgeList(EuAgeList.Live, only: ["DK"], ages: [18, 21]);</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Your code</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =&gt;
@@ -119,7 +122,7 @@ dotnet add package ZeroProofly.Redis --prerelease</code></pre></div></div>
 <ul>
 <li><strong>Use <code>EuAgeList.Live</code> for real visitors.</strong> The test list's issuers give credentials to anyone.</li>
 <li><strong>A Content-Security-Policy with <code>form-action</code> must allow <code>'self' openid4vp: av:</code>.</strong> Otherwise the browser does not open the app.</li>
-<li><strong>EU proofs are refused for the first moments</strong> after the app starts, until the list is first fetched.</li>
+<li><strong>EU proofs are refused for the first moments</strong> after the app starts, until the list is first fetched. Until then, the button's link is also one that the EU's app cannot open.</li>
 <li><strong>Your proxy lets large answers through</strong>, up to 1.5 MiB. <a href="going-live.html#proxy">How.</a></li>
 <li>Decide whether to be stricter than the EU, with <code>refuseUnknownRevocation</code> and <code>blockAboveLimit</code>. <a href="site.html#eu">What they do.</a></li>
 <li>The <a href="going-live.html#checklist">checklist for going live</a>: Redis with <code>noeviction</code>, rate limits, clocks, and the health check.</li>

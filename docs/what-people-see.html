@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What people see · ZeroProofly</title>
+<meta name="description" content="Two short recordings: a person collects a proof of age and uses it in a shop, with Multipaz's wallet app and with the EU's age verification app.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#look">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+<li><a href="what-people-see.html" aria-current="page">What people see</a><ul class="sub-nav"><li><a href="#look">What it is</a></li><li><a href="#multipaz">Multipaz's wallet app</a></li><li><a href="#eu">The EU's app</a></li><li><a href="#build">What you build</a></li><li><a href="#know">Good to know</a></li></ul></li>
+<li><a href="science.html">The science</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><span class="nav-sub-label">Where to start</span><ul class="start-nav">
+<li><a href="start-eu-issuer.html">Issuing to the EU's age app</a></li>
+<li><a href="start-issuer.html">Issuing to a Multipaz wallet</a></li>
+<li><a href="start-eu-verifier.html">Accepting the EU's age app</a></li>
+<li><a href="start-verifier.html">Accepting a Multipaz wallet</a></li>
+</ul></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="look">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">See it working</div>
+<h1>What people see <a class="anchor" href="#look" aria-label="Link to this section">#</a></h1>
+<p class="lede">This is what your users see once an issuer and a verifier are set up. Alice collects a proof of age, then uses it to buy wine.</p>
+<p>There is one recording for each wallet that we have tried, 40 seconds each. They show real wallet apps, with an issuer and a verifier that run ZeroProofly. Only the bank, the ID service, the shop and Alice are made up.</p>
+<p>We cut out the waiting. We also added the captions, the rings that show each tap, and a drawing in place of the fingerprint prompt, which Android hides from recordings.</p>
+</div>
+</div>
+</section>
+<section class="section" id="multipaz">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Multipaz</div>
+<h2>Multipaz's wallet app <a class="anchor" href="#multipaz" aria-label="Link to this section">#</a></h2>
+<figure><picture><source media="(prefers-reduced-motion: reduce)" srcset="wallet-multipaz.png"><img src="wallet-multipaz.gif" alt="Recording in eight steps. Alice&#39;s bank offers a proof of age, with a link and a code. She opens Multipaz Wallet, types the code and touches the fingerprint sensor, and the proof of age is in her wallet. A wine shop asks if she is over 18. Her wallet shows that only this will be shared, and she agrees. The shop thanks her. It learned that she is over 18 and that Example Bank confirmed it." width="900" height="720"></picture></figure>
+<p>Here the shop's button opens the wallet with a link. The wallet makes a zero-knowledge proof, so the shop never sees the credential.</p>
+<p>Set it up: <a href="start-issuer.html">issuing to a Multipaz wallet</a>, and <a href="start-verifier.html">accepting one</a>.</p>
+</div>
+</div>
+</section>
+<section class="section" id="eu">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">The EU</div>
+<h2>The EU's age verification app <a class="anchor" href="#eu" aria-label="Link to this section">#</a></h2>
+<figure><picture><source media="(prefers-reduced-motion: reduce)" srcset="wallet-eu.png"><img src="wallet-eu.gif" alt="Recording in eight steps. An ID service offers Alice a proof of age, with a link and a code. She opens the EU&#39;s age verification app, adds the proof of age, types the code and touches the fingerprint sensor. A wine shop asks if she is over 18. Her browser finds the app. Android and the app each show that only this will be shared, and she agrees. The shop thanks her. It learned that she is over 18 and that Example ID confirmed it." width="900" height="720"></picture></figure>
+<p>Here the shop asks <a href="site.html#browser">through the browser</a>, with the Digital Credentials API. The app then makes a zero-knowledge proof. A plain button sends a link instead.</p>
+<p><strong>From a link, this app sends the credential itself, without a proof.</strong> The EU's rules allow that. The shop's server then sees that credential, with its rounded dates and a one-use device key, but still not her name or date of birth. Your code gets only the fact and the issuer, either way. <a href="start-eu-verifier.html">What that means for you</a></p>
+<p>Set it up: <a href="start-eu-issuer.html">issuing to the EU's app</a>, and <a href="start-eu-verifier.html">accepting it</a>.</p>
+</div>
+</div>
+</section>
+<section class="section" id="build">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Your part</div>
+<h2>What you build <a class="anchor" href="#build" aria-label="Link to this section">#</a></h2>
+<p>You build the web pages. ZeroProofly does the work behind the buttons, and the wallet brings its own screens.</p>
+<div class="table-wrap"><table><thead><tr><th>In the recording</th><th>Who makes it</th><th>With ZeroProofly</th></tr></thead><tbody>
+<tr><td>The page that offers a proof of age, with a link and a code</td><td>The issuer</td><td><code>CreateOfferAsync</code> gives you both. <a href="issuer.html">Issuing</a></td></tr>
+<tr><td>The code, the fingerprint and "Over 18" in the wallet</td><td>The wallet</td><td>Nothing to build. <code>MapZeroProoflyIssuer</code> answers the wallet</td></tr>
+<tr><td>The button "Prove I'm over 18"</td><td>The verifier</td><td>A form that posts to your <code>MapZeroProoflyCheck</code> address. <a href="site.html">Asking for a proof</a></td></tr>
+<tr><td>"Do you trust this site with your data?" and the list of what will be shared</td><td>The browser, Android and the wallet</td><td>Nothing to build</td></tr>
+<tr><td>The page that says "You can buy this"</td><td>The verifier</td><td>Your code gets the result: the fact, and who confirmed it</td></tr>
+</tbody></table></div>
+</div>
+</div>
+</section>
+<section class="section" id="know">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Before you copy it</div>
+<h2>Good to know <a class="anchor" href="#know" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong>These are test builds, on an Android emulator</strong>, recorded on 28 December 2026: Multipaz Wallet Dev 2026.W51.1-186, and a debug build of the EU's app 2026.11-1. On a real phone, both released apps work from a link. The browser's way has worked only on an emulator. <a href="standards.html#wallets">What was tested</a></li>
+<li><strong>The addresses are temporary ones</strong>, ending in <code>trycloudflare.com</code>. Your users see your own.</li>
+<li><strong>"The website requesting this data is unknown"</strong> is Multipaz's warning about a verifier that it does not know. Expect your users to see it too.</li>
+<li><strong>With two wallets on one phone</strong>, Android first asks which one opens the issuer's offer.</li>
+<li><strong>Multipaz Wallet Dev crashed when the shop's link had to start it.</strong> It did so both times that we tried with the app fully closed, before it had sent anything. With the app already running in the background, it worked. This is in the wallet, not in ZeroProofly.</li>
+<li><strong>Verifiers that follow the EU's list need a registered issuer</strong>, with a certificate from an authority. The recording uses a made-up authority, which only our own test shop trusts. <a href="start-eu-issuer.html">What a real issuer needs</a></li>
+</ul>
+</div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="how-it-works.html"><span>Previous</span>How it works</a><a class="next" href="science.html"><span>Next</span>The science</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

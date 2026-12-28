@@ -25,6 +25,7 @@
 <div class="nav-group"><ul>
 <li><a href="index.html">Introduction</a></li>
 <li><a href="how-it-works.html">How it works</a></li>
+<li><a href="what-people-see.html">What people see</a></li>
 <li><a href="science.html">The science</a></li>
 </ul></div>
 <div class="nav-group"><p class="nav-label">Getting started</p><ul>
@@ -169,6 +170,7 @@ app.MapPost("/scan/finish", async (HttpContext http, BrowserProofs proofs, Cance
 <li>It follows the EU's defaults. A certificate whose revocation status is unknown is accepted, with a warning. An issuer that uses many new signing certificates, which could mark people, is only reported. <code>refuseUnknownRevocation</code> and <code>blockAboveLimit</code> make both stricter.</li>
 </ul>
 <p>For these issuers only, as the EU's rules ask, the verifier also accepts a credential sent without a proof when a phone cannot make one, and can ask with the EU's <code>av://</code> link. So the verifier meets the EU's age verification rules for verifiers, except the issuer list, which is for issuers. <strong>Without a proof, the verifier sees the credential</strong>: the fact, the issuer's certificate, rounded dates and a one-use device key. The <code>av://</code> link is not signed, and its answer is not encrypted. The EU accepts this. Your code still gets only the fact and the issuer.</p>
+<p><strong>If you also trust an issuer of your own for the same age, the button's link is for other wallets, and the EU's app cannot open it.</strong> Ask through the browser as well, or start the EU's link yourself with <code>BrowserProofs.StartEuAgeAsync</code>.</p>
 <p>A Content-Security-Policy with <code>form-action</code> must then allow <code>av:</code> too.</p>
 <div class="note"><p><strong>Tried:</strong> the EU's released app answered the <code>av://</code> link on a real phone, with a credential from a test issuer. A debug build's proof, on an emulator, is accepted with the EU's test list. <strong>Not tried:</strong> a production EU issuer, and a country's own app.</p></div>
 <p><a href="https://github.com/magna-nz/zeroproofly/blob/main/src/ZeroProofly.EuAge/README.md">The package's README</a> says exactly what it does.</p>

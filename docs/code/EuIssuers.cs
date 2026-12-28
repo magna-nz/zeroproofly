@@ -8,6 +8,15 @@ namespace Docs;
 /// <summary>Compiled, but not run: it fetches the EU's list, and real proofs need Linux x64. The package has tests of its own.</summary>
 internal static class EuIssuers
 {
+    public static void BuildForTheEuOnly(WebApplicationBuilder builder)
+    {
+        builder.Services.AddZeroProoflyVerifier("https://shop.example", verifier =>
+        {
+            verifier.UseLongfellow();
+            verifier.TrustEuAgeList(EuAgeList.Live); // Or EuAgeList.Test, never for real visitors.
+        });
+    }
+
     public static void Build(WebApplicationBuilder builder)
     {
         builder.Services.AddZeroProoflyVerifier("https://shop.example", verifier =>

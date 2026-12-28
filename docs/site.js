@@ -23,22 +23,21 @@
     });
   }
 
-  /* ---------------- pausing the moving diagram ---------------- */
+  /* ---------------- pausing the moving pictures ---------------- */
 
-  var still = document.querySelector('picture source[media]');
-  if (still) {
-    var moves = !window.matchMedia(still.media).matches;
+  document.querySelectorAll('picture source[media]').forEach(function (source) {
+    var moves = !window.matchMedia(source.media).matches;
     var play = document.createElement('button');
     play.type = 'button';
     play.className = 'play';
     play.textContent = moves ? 'Pause' : 'Play the animation';
     play.addEventListener('click', function () {
       moves = !moves;
-      still.media = moves ? 'not all' : 'all';
+      source.media = moves ? 'not all' : 'all';
       play.textContent = moves ? 'Pause' : 'Play the animation';
     });
-    still.parentNode.insertAdjacentElement('afterend', play);
-  }
+    source.parentNode.insertAdjacentElement('afterend', play);
+  });
 
   /* ---------------- the proof animation, step by step ---------------- */
 

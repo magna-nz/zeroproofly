@@ -202,6 +202,12 @@ Two things in the app to know about:
 - **It can ignore an `av://` link while it is already open.** Twice, with the app open on its home screen, the link brought it to the front and nothing more. With the app closed, the link worked each time. The link was the same kind each time.
 - **It can send two credentials for one question.** Holding one from an EU issuer and one from ours, it ticked both and sent both. OpenID4VP allows only one, so the verifier refused the answer as `Malformed`.
 
+We ran both wallets once more to make [the recordings](https://magna-nz.github.io/zeroproofly/what-people-see.html), with the same builds: Multipaz from a link, and the EU's app through Chrome. The verifiers accepted both proofs. That showed three more things:
+
+- **Multipaz's development build crashed both times that a verifier's link had to start it from fully closed**, before it sent anything: `lateinit property presentmentSource has not been initialized`. With the app already running, the same link worked.
+- **With both wallets installed, Android asks which one opens an issuer's offer.** Both apps handle `openid-credential-offer://`.
+- **Android can offer a credential from a wallet that is switched off.** With Multipaz disabled, its credential was still the one offered in Chrome's prompt, and nothing answered. After we removed that credential from Multipaz, Android offered the EU app's. Few people would meet this.
+
 CI keeps the real answers as tests: `EuAppPlainAnswerTests` (the `av://` answers), `EuAppAttestationTests` (the attestation) and `ZeroProofly.Longfellow.Tests` (the "over 21" proof).
 
 ### Which key signs the app's attestation

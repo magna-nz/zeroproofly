@@ -25,6 +25,7 @@
 <div class="nav-group"><ul>
 <li><a href="index.html">Introduction</a></li>
 <li><a href="how-it-works.html">How it works</a></li>
+<li><a href="what-people-see.html">What people see</a></li>
 <li><a href="science.html">The science</a></li>
 </ul></div>
 <div class="nav-group"><p class="nav-label">Getting started</p><ul>
@@ -58,6 +59,7 @@
 <div class="eyebrow">Where to start</div>
 <h1>Accepting a Multipaz wallet <a class="anchor" href="#before" aria-label="Link to this section">#</a></h1>
 <p class="lede">A verifier is the website or app that asks for a fact, also called a site, or a relying party in the EU's texts. This one accepts zero-knowledge proofs from a wallet built with <a href="https://github.com/openwallet-foundation/multipaz">Multipaz</a>, or another that follows the same standards, with <code>ZeroProofly.Verifier.AspNetCore</code>.</p>
+<p><a href="what-people-see.html#multipaz">Watch it working</a>: 40 seconds with Multipaz's wallet app, from an issuer to a shop.</p>
 <p>You need:</p>
 <ul>
 <li>The text of each issuer that you trust. Get it over HTTPS from the issuer's own domain, because your trust rests on it. <a href="issuer.html#for-verifiers">What it is.</a></li>
@@ -144,7 +146,7 @@ app.MapZeroProoflyVerifier().RequireRateLimiting("visitors");</code></pre></div>
 <div class="eyebrow">Status</div>
 <h2>What is tested, and what is not <a class="anchor" href="#tested" aria-label="Link to this section">#</a></h2>
 <p><strong>Tested:</strong> the Multipaz library proves to our verifiers with real proofs, both through OpenID4VP and through the browser's API, in our <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">interop test</a> on desktop Java, and in a small <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/android/README.md">test app</a> on an Android emulator. Multipaz's own wallet app, version 2026.W51.1-186, also proved to our verifiers by hand: from a link on a real Android phone, and through the browser's API in Chrome on an emulator.</p>
-<p><strong>Good to know:</strong> after a link, Multipaz's app opens the way back in the phone's default browser. If your visitor started in another browser, the check cannot finish, and they must start again in the default one.</p>
+<p><strong>Good to know:</strong> after a link, Multipaz's app opens the way back in the phone's default browser. If your visitor started in another browser, the check cannot finish, and they must start again in the default one. Multipaz's development build crashed when the link had to start it from fully closed. Opening the app first helped.</p>
 <p><strong>Not tested:</strong> the browser's API on a real phone, or in any real browser but Chrome on Android.</p>
 </div>
 </div>

@@ -15,6 +15,16 @@ public static class EuAgeSetup
     /// </summary>
     public const string HttpClientName = "ZeroProofly.EuAge";
 
+    /// <summary>The options that <see cref="TrustEuAgeList"/> uses. Tests call it directly.</summary>
+    internal static EuAgeTrustOptions Options(IReadOnlyCollection<string>? only, IReadOnlyCollection<int>? ages, TimeSpan? maxAge)
+    {
+        var options = new EuAgeTrustOptions { Countries = only };
+        if (ages is not null) options = options with { Ages = ages };
+        if (maxAge is { } age) options = options with { MaxAge = age };
+        // So that a short maximum age still leaves time for a fetch to fail and be tried again.
+        return options with { RefreshAfter = TimeSpan.FromTicks(Math.Min(TimeSpan.FromHours(1).Ticks, options.MaxAge.Ticks / 2)) };
+    }
+
     /// <summary>
     /// Trusts the issuers on the EU's age verification list for proofs of age, beside those of <see cref="VerifierSetup.Trust"/>. The list and the issuers'
     /// revocation lists are fetched in the background, never while a visitor waits. Warnings go to the app's log.
@@ -45,11 +55,7 @@ public static class EuAgeSetup
         ArgumentNullException.ThrowIfNull(verifier);
         ArgumentNullException.ThrowIfNull(list);
         if (verifier.Authorities is not null) throw new InvalidOperationException("TrustEuAgeList was already called. Call it once.");
-        var options = new EuAgeTrustOptions { Countries = only };
-        if (ages is not null) options = options with { Ages = ages };
-        if (maxAge is { } age) options = options with { MaxAge = age };
-        // So that a short maximum age still leaves time for a fetch to fail and be tried again.
-        options = options with { RefreshAfter = TimeSpan.FromTicks(Math.Min(TimeSpan.FromHours(1).Ticks, options.MaxAge.Ticks / 2)) };
+        var options = Options(only, ages, maxAge);
 
         verifier.Authorities = (provider, checks) =>
         {

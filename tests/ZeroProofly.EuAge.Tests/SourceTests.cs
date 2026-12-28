@@ -500,6 +500,60 @@ public class SourceTests
         using var _ = Lists.Source(new FakeWeb(), EuAgeList.Live, new Clock(Lists.ReadAt), options: options with { MaxAge = TimeSpan.FromDays(8) });
     }
 
+    /// <summary>A key is the same however the certificate that holds it limits its use.</summary>
+    [Fact]
+    public async Task A_key_in_a_certificate_for_key_agreement_only_counts_as_shared()
+    {
+        var shared = Certs.Authority("Shared");
+        var agreement = Certs.KeyAgreementOnly(shared.GetECDsaPrivateKey()!).RawData;
+        var list = new TestList { Providers = [TestList.One("DK", "Signs", shared.RawData), TestList.One("FR", "Agrees", agreement, Certs.Authority("Own").RawData)] };
+        var (web, clock) = Serving(TestList.Ours, list.Signed());
+        using var source = Lists.Source(web, TestList.Ours, clock, options: new EuAgeTrustOptions { Countries = ["DK"] });
+        Assert.True(await source.RefreshAsync(Ct));
+        Assert.Empty((await source.GetAsync(Ct)).AuthorityIssuers);
+    }
+
+    [Fact]
+    public async Task Two_rsa_certificates_with_one_key_count_as_shared()
+    {
+        using var rsa = RSA.Create(2048);
+        var (one, two) = (Certs.SelfSigned("RSA one", rsa).RawData, Certs.SelfSigned("RSA two", rsa).RawData);
+        Assert.NotEqual(one, two);
+        var list = new TestList { Providers = [TestList.One("DK", "First", Certs.Authority("A").RawData, one), TestList.One("FR", "Second", Certs.Authority("B").RawData, two)] };
+        var (web, clock) = Serving(TestList.Ours, list.Signed());
+        using var source = Lists.Source(web, TestList.Ours, clock, options: new EuAgeTrustOptions { Countries = ["DK"] });
+        Assert.True(await source.RefreshAsync(Ct));
+        Assert.Empty((await source.GetAsync(Ct)).AuthorityIssuers);
+    }
+
+    [Fact]
+    public void A_short_maximum_age_fetches_every_half_of_it()
+    {
+        Assert.Equal(TimeSpan.FromMinutes(30), EuAgeSetup.Options(null, null, TimeSpan.FromHours(1)).RefreshAfter);
+        Assert.Equal(TimeSpan.FromMinutes(45), EuAgeSetup.Options(null, null, TimeSpan.FromMinutes(90)).RefreshAfter);
+        Assert.Equal(TimeSpan.FromHours(1), EuAgeSetup.Options(null, null, null).RefreshAfter);
+        Assert.Equal(TimeSpan.FromHours(1), EuAgeSetup.Options(null, null, TimeSpan.FromDays(30)).RefreshAfter);
+    }
+
+    /// <summary>A download that takes long does not make the list look older than it is.</summary>
+    [Fact]
+    public async Task The_age_counts_from_when_a_slow_download_finished()
+    {
+        var web = new FakeWeb();
+        var clock = new Clock(Lists.ReadAt);
+        web.Serve(EuAgeList.Live.Address.AbsoluteUri, _ =>
+        {
+            clock.Now = clock.Now.AddMinutes(50);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Lists.Live) };
+        });
+        using var source = Lists.Source(web, EuAgeList.Live, clock, options: new EuAgeTrustOptions { MaxAge = TimeSpan.FromHours(1), RefreshAfter = TimeSpan.FromMinutes(30) });
+        Assert.True(await source.RefreshAsync(Ct));
+        clock.Now = clock.Now.AddMinutes(15);
+        Assert.Single((await source.GetAsync(Ct)).AuthorityIssuers);
+        clock.Now = clock.Now.AddMinutes(46);
+        await Assert.ThrowsAsync<TrustUnavailableException>(async () => await source.GetAsync(Ct));
+    }
+
     [Fact]
     public async Task Services_of_one_provider_with_the_same_certificate_or_key_are_one_issuer()
     {

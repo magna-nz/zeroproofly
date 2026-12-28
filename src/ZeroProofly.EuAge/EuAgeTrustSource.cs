@@ -280,7 +280,11 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
         {
             if (service.Certificates.Count > 0) Mark($"first:{Hash(service.Certificates[0])}", service.Provider);
             foreach (var certificate in service.Certificates)
-                if (AnyKeyOf(certificate) is { } key) Mark($"key:{key}", service.Provider);
+            {
+                // The key as written, from any certificate, whatever its algorithm or key usage. And a P-256 point, however it is written.
+                if (RawKeyOf(certificate) is { } raw) Mark($"spki:{raw}", service.Provider);
+                if (KeyOf(certificate) is { } point) Mark($"key:{point}", service.Provider);
+            }
         }
         var sharing = marks.Values.Where(p => p.Count > 1).SelectMany(p => p).ToHashSet();
 
@@ -374,16 +378,18 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
         }
     }
 
-    /// <summary>The key of any certificate that can be read: the point of a P-256 key, as <see cref="KeyOf"/> gives it, or else the SHA-256 of the key's encoding.</summary>
-    private static string? AnyKeyOf(byte[] der)
+    /// <summary>The SHA-256 of the certificate's SubjectPublicKeyInfo, as its bytes are written, or null if it cannot be read.</summary>
+    private static string? RawKeyOf(byte[] der)
     {
-        if (KeyOf(der) is { } point) return point;
         try
         {
-            using var certificate = X509CertificateLoader.LoadCertificate(der);
-            return Hash(certificate.PublicKey.ExportSubjectPublicKeyInfo());
+            var reader = new System.Formats.Asn1.AsnReader(der, System.Formats.Asn1.AsnEncodingRules.DER);
+            var tbs = reader.ReadSequence().ReadSequence();
+            if (tbs.PeekTag().HasSameClassAndValue(new System.Formats.Asn1.Asn1Tag(System.Formats.Asn1.TagClass.ContextSpecific, 0))) tbs.ReadEncodedValue(); // version
+            for (var i = 0; i < 5; i++) tbs.ReadEncodedValue(); // serialNumber, signature, issuer, validity, subject
+            return Hash(tbs.ReadEncodedValue().ToArray());
         }
-        catch (CryptographicException)
+        catch (Exception e) when (e is System.Formats.Asn1.AsnContentException or CryptographicException)
         {
             return null;
         }

@@ -15,7 +15,7 @@
 
 ## Where to start
 
-A verifier is the website or app that asks for a fact.
+A **verifier** is the website or app that asks for a fact. It is also called a site, or a relying party in the EU's texts.
 
 | You are | With the EU's age app | With a wallet built with Multipaz |
 |---|---|---|

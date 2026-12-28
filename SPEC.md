@@ -4,7 +4,7 @@ ZeroProofly uses ISO mdoc credentials, OpenID4VCI, OpenID4VP and Longfellow proo
 
 **Sources:** [OpenID4VCI 1.0](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html), [OpenID4VP 1.0](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html), RFC 9449 (DPoP), RFC 7518 and RFC 9053 (ES256), and Multipaz 0.103.0. ISO 18013-5 is not free, so its structures here come from the OpenID text and the Multipaz source.
 
-**Must** marks a security rule. Each needs a test that fails without it. A **verifier** is the website or app that asks for a fact. "Wallet" means any wallet. A real one may break the wallet rules, so no verifier or issuer relies on them.
+**Must** marks a security rule. Each needs a test that fails without it. A **verifier** is the website or app that asks for a fact, also called a site, or a relying party in the EU's texts. "Wallet" means any wallet. A real one may break the wallet rules, so no verifier or issuer relies on them.
 
 ## 1. Fixed choices
 

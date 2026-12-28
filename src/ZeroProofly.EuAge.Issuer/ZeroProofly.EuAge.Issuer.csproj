@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Lets a ZeroProofly issuer give the EU's age credentials to the EU's age verification app: with a document signing certificate from an authority, wallet attestation, batches of 30, and age_over_18 in every credential.</Description>
+    <PackageTags>$(PackageTags);aspnetcore;eu;issuer</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../ZeroProofly.Issuer.AspNetCore/ZeroProofly.Issuer.AspNetCore.csproj" />
+  </ItemGroup>
+</Project>

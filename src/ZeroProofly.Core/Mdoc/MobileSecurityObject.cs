@@ -46,7 +46,11 @@ internal sealed class MobileSecurityObject
     public byte[] DevicePublicKey { get; }
     public ValidityPeriod Validity { get; }
 
-    public static byte[] Encode(MdocClaim claim, byte[] itemDigest, byte[] devicePublicKey, ValidityPeriod validity)
+    public static byte[] Encode(MdocClaim claim, byte[] itemDigest, byte[] devicePublicKey, ValidityPeriod validity) =>
+        Encode(claim.DocType, claim.Namespace, [itemDigest], devicePublicKey, validity);
+
+    /// <summary>With a digest for each element of one namespace, whose digest IDs are their places in the list, from 0.</summary>
+    public static byte[] Encode(string docType, string nameSpace, IReadOnlyList<byte[]> itemDigests, byte[] devicePublicKey, ValidityPeriod validity)
     {
         var writer = StrictCbor.Writer();
         writer.WriteStartMap(6);
@@ -55,14 +59,17 @@ internal sealed class MobileSecurityObject
         writer.WriteTextString("digestAlgorithm");
         writer.WriteTextString(FixedHash);
         writer.WriteTextString("docType");
-        writer.WriteTextString(claim.DocType);
+        writer.WriteTextString(docType);
 
         writer.WriteTextString("valueDigests");
         writer.WriteStartMap(1);
-        writer.WriteTextString(claim.Namespace);
-        writer.WriteStartMap(1);
-        writer.WriteInt32(0);
-        writer.WriteByteString(itemDigest);
+        writer.WriteTextString(nameSpace);
+        writer.WriteStartMap(itemDigests.Count);
+        for (var i = 0; i < itemDigests.Count; i++)
+        {
+            writer.WriteInt32(i);
+            writer.WriteByteString(itemDigests[i]);
+        }
         writer.WriteEndMap();
         writer.WriteEndMap();
 

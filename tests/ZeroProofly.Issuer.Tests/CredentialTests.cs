@@ -249,7 +249,7 @@ public class CredentialTests
     internal static async Task<JsonObject> BodyAsync(Wallet wallet, params SoftwareSigningKey[] keys)
     {
         var nonce = await wallet.NonceAsync();
-        return Wallet.BodyFor([.. await Task.WhenAll(keys.Select(async k => (JsonNode?)await wallet.Proof(nonce).SignAsync(k)))]);
+        return Wallet.BodyFor([.. await Task.WhenAll(keys.Select(async k => (JsonNode?)await wallet.Proof(nonce).SignAsync(k)))], configurationId: wallet.ConfigurationId);
     }
 
     internal static IssuerSigned[] Read(JsonElement reply) =>

@@ -80,9 +80,11 @@ public static class IssuerHosting
             {
                 var settings = Read(provider);
                 settings.RequireAllowedEnvironment();
+                RequireEuAgeApp(settings, setup);
                 var options = new EuAgeIssuerOptions
                 {
-                    IssuerId = address, Facts = [.. setup.Facts], NonceSecretName = $"{Section}:NonceKey", BatchSize = authority.BatchSize, LifetimeMonths = authority.LifetimeMonths,
+                    IssuerId = address, Facts = setup.Facts.Count == 0 ? setup.DefaultFacts : [.. setup.Facts], NonceSecretName = $"{Section}:NonceKey",
+                    BatchSize = authority.BatchSize, LifetimeMonths = authority.LifetimeMonths, WalletAttestation = setup.WalletAttestation?.Invoke(provider),
                 };
                 return new OpenIdIssuer(options, AuthoritySigner(provider, settings, setup, authority), settings.NonceKeys("NonceKey"), attributes, settings.Store(), clock, log);
             });
@@ -93,6 +95,7 @@ public static class IssuerHosting
         {
             var settings = Read(provider);
             settings.RequireAllowedEnvironment();
+            RequireEuAgeApp(settings, setup);
             if (settings["Authority:Key"] is not null || settings["Authority:Certificate"] is not null)
                 throw new InvalidOperationException($"{Section}:Authority:Key and {Section}:Authority:Certificate are set, but UseAuthorityCertificate is not called. Never use one key for both kinds of certificate.");
             var options = new OpenIdIssuerOptions { IssuerId = address, Facts = [.. setup.Facts], NonceSecretName = $"{Section}:NonceKey" };
@@ -103,6 +106,13 @@ public static class IssuerHosting
 
         Settings Read(IServiceProvider provider) => new(provider, Section, setup.IsDevelopment);
         string DocType() => (setup.Facts.FirstOrDefault()?.Claim ?? MdocClaim.AgeOver18).DocType; // An issuer with no facts is refused later.
+    }
+
+    /// <summary>So that the EU's settings are not ignored by mistake.</summary>
+    private static void RequireEuAgeApp(Settings settings, IssuerSetup setup)
+    {
+        if (setup.WalletAttestation is null && settings["EuAge:TrustedAttesters"] is not null)
+            throw new InvalidOperationException($"{Section}:EuAge:TrustedAttesters is set, but ForEuAgeApp, from ZeroProofly.EuAge.Issuer, is not called.");
     }
 
     /// <summary>The document signing key and certificates, checked now, so that a wrong one stops the app from starting.</summary>
@@ -171,7 +181,8 @@ public static class IssuerHosting
         return group.AllowAnonymous().ExcludeFromDescription();
 
         Task<ProtocolReply> Token(HttpRequest request, ReadOnlyMemory<byte> body, CancellationToken ct) =>
-            issuer.TokenAsync(HttpReplies.ContentType(request), body, HttpReplies.Header(request, "DPoP"), ct);
+            issuer.TokenAsync(HttpReplies.ContentType(request), body, HttpReplies.Header(request, "DPoP"), new ClientAttestationHeaders(
+                HttpReplies.Header(request, ClientAttestationHeaders.AttestationName), HttpReplies.Header(request, ClientAttestationHeaders.ProofName)), ct);
 
         Task<ProtocolReply> Credential(HttpRequest request, ReadOnlyMemory<byte> body, CancellationToken ct) =>
             issuer.CredentialAsync(HttpReplies.ContentType(request), body, HttpReplies.Header(request, "Authorization"), HttpReplies.Header(request, "DPoP"), ct);

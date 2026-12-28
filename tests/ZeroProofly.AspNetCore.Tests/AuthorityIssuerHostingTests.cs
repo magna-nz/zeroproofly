@@ -96,7 +96,7 @@ public class AuthorityIssuerHostingTests
     /// <summary>What a wallet does to get a batch, straight from the issuer.</summary>
     private static async Task<List<WalletCredential>> CollectAsync(OpenIdIssuer issuer, int count)
     {
-        var offer = (await issuer.CreateOfferAsync("user", "age_over_18", requireTransactionCode: false))!;
+        var offer = (await issuer.CreateOfferAsync("user", EuAgeIssuerOptions.ConfigurationId, requireTransactionCode: false))!;
         var code = JsonElement.Parse(Uri.UnescapeDataString(offer.Link.Split("credential_offer=")[1]))
             .GetProperty("grants").GetProperty("urn:ietf:params:oauth:grant-type:pre-authorized_code").GetProperty("pre-authorized_code").GetString()!;
         var dpopKey = new SoftwareSigningKey(RandomNumberGenerator.GetBytes(32));
@@ -110,7 +110,7 @@ public class AuthorityIssuerHostingTests
         foreach (var device in devices)
             proofs.Add((JsonNode)await SignedJwt.CreateAsync(device, "openid4vci-proof+jwt", new JsonObject { ["jwk"] = Jwk.FromPublicKey(device.PublicKey) },
                 new JsonObject { ["aud"] = "https://id.example", ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), ["nonce"] = nonce }));
-        var body = new JsonObject { ["credential_configuration_id"] = "age_over_18", ["proofs"] = new JsonObject { ["jwt"] = proofs } };
+        var body = new JsonObject { ["credential_configuration_id"] = EuAgeIssuerOptions.ConfigurationId, ["proofs"] = new JsonObject { ["jwt"] = proofs } };
         var reply = await issuer.CredentialAsync("application/json", Encoding.UTF8.GetBytes(body.ToJsonString()), [$"DPoP {accessToken}"],
             [await DpopAsync(dpopKey, "/credential", accessToken)]);
         Assert.True(reply.Status == 200, reply.Body);

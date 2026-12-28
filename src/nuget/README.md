@@ -14,6 +14,7 @@ Built on ISO mdoc, OpenID4VCI, OpenID4VP and Longfellow proofs.
 | `ZeroProofly.Verifier.AspNetCore` | An ASP.NET Core app that asks for a fact and checks the answer |
 | `ZeroProofly.Longfellow` | Checking real proofs for a verifier, on Linux x64 |
 | `ZeroProofly.EuAge` | Accepting proofs from the EU's age verification app, by trusting the issuers on the EU's signed list |
+| `ZeroProofly.EuAge.Issuer` | Giving the EU's age credentials to the EU's age verification app, with a certificate from an authority and wallet attestation |
 | `ZeroProofly.Redis` | Shared storage, when an app runs on more than one server |
 | `ZeroProofly.Testing` | Testing an issuer or a verifier with a pretend wallet and pretend proofs |
 | `ZeroProofly.Issuer`, `ZeroProofly.Verifier`, `ZeroProofly.Core` | Installed by the packages above. Use the first two directly to host them without ASP.NET Core |

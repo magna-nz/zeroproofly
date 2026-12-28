@@ -66,6 +66,13 @@ internal sealed class World : IAttributeSource, ISecretSource, IKeyRing
         public override DateTimeOffset GetUtcNow() => world.Clock.Now + world.StoreIsAhead;
     }
 
+    /// <summary>A wallet provider's key, whose attestations the EU issuers of these tests trust.</summary>
+    public static readonly SoftwareSigningKey AttesterKey = new([.. Enumerable.Repeat((byte)3, 32)]);
+    public static readonly ClientAttestationOptions Attesters = new() { TrustedKeys = [AttesterKey.PublicKey] };
+
+    /// <summary>The configuration that offers and requests name for this fact.</summary>
+    public string ConfigurationId(Fact? fact = null) => EuAge is null ? (fact ?? Over18).Id : EuAgeIssuerOptions.ConfigurationId;
+
     /// <summary>Set for an issuer with an authority's certificate, in place of <see cref="Options"/> and <see cref="Keys"/>.</summary>
     public (EuAgeIssuerOptions Options, DocumentSigner Signer)? EuAge { get; set; }
 

@@ -9,6 +9,7 @@
     <PackageReference Include="xunit.v3" Version="4.0.4" />
     <PackageReference Include="Jint" Version="4.19.0" />
     <ProjectReference Include="../../src/ZeroProofly.Issuer.AspNetCore/ZeroProofly.Issuer.AspNetCore.csproj" />
+    <ProjectReference Include="../../src/ZeroProofly.EuAge.Issuer/ZeroProofly.EuAge.Issuer.csproj" />
     <ProjectReference Include="../../src/ZeroProofly.Verifier.AspNetCore/ZeroProofly.Verifier.AspNetCore.csproj" />
     <ProjectReference Include="../../src/ZeroProofly.Testing/ZeroProofly.Testing.csproj" />
     <Compile Include="../ZeroProofly.Core.Tests/Support/MemoryHistory.cs" LinkBase="CoreSupport" />

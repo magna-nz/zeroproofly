@@ -46,13 +46,22 @@ public sealed class DocumentSigner
 /// </summary>
 public sealed record EuAgeIssuerOptions
 {
+    /// <summary>The one credential configuration, the EU reference issuer's ID for it. Offers name it.</summary>
+    public const string ConfigurationId = "eu.europa.ec.eudi.age_verification_mdoc";
+
     /// <summary>An HTTPS address with no path, such as <c>https://id.example</c>.</summary>
     public required string IssuerId { get; init; }
     /// <summary>
-    /// Only <c>age_over_NN</c> facts, from <see cref="Core.Rules.Fact.AgeAtLeast"/>. The EU's profile has <c>age_over_18</c> in every credential (Annex A.4.2),
-    /// and a credential here holds one fact, so always offer that one.
+    /// Only <c>age_over_NN</c> facts, from <see cref="Core.Rules.Fact.AgeAtLeast"/>, at most 10, with <c>age_over_18</c>. Every credential holds all of them,
+    /// each true or false, as the EU's profile has <c>age_over_18</c> in every credential (Annex A.4.2). Only a user who is over 18 gets credentials.
     /// </summary>
     public required IReadOnlyList<Core.Rules.Fact> Facts { get; init; }
+    /// <summary>
+    /// The wallet providers whose attestations the token endpoint takes, and then requires. The EU's age verification app always sends one, and collects
+    /// nothing from an issuer that does not ask for it. Null turns this off, for testing with other wallets only: the EU asks issuers to check that the app is
+    /// genuine before issuing (section 4.3).
+    /// </summary>
+    public required ClientAttestationOptions? WalletAttestation { get; init; }
     /// <summary>Secret holding the nonce keys, at least 32 bytes each. Shared by all servers for this issuer.</summary>
     public string NonceSecretName { get; init; } = "zeroproofly-nonce-keys";
     public bool AllowRefills { get; init; } = true;

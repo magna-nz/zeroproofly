@@ -7,6 +7,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/ZeroProofly.Core/ZeroProofly.Core.csproj" />
+    <Project Path="src/ZeroProofly.EuAge.Issuer/ZeroProofly.EuAge.Issuer.csproj" />
     <Project Path="src/ZeroProofly.EuAge/ZeroProofly.EuAge.csproj" />
     <Project Path="src/ZeroProofly.Issuer.AspNetCore/ZeroProofly.Issuer.AspNetCore.csproj" />
     <Project Path="src/ZeroProofly.Issuer/ZeroProofly.Issuer.csproj" />

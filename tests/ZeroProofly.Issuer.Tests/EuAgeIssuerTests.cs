@@ -20,7 +20,7 @@ public class EuAgeIssuerTests
     private static readonly ECDsa CaKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
     private static readonly X509Certificate2 Ca = MakeCa();
 
-    private static EuAgeIssuerOptions Options => new() { IssuerId = World.IssuerId, Facts = [World.Over18, World.Over21] };
+    private static EuAgeIssuerOptions Options => new() { IssuerId = World.IssuerId, Facts = [World.Over18, World.Over21], WalletAttestation = World.Attesters };
 
     /// <summary>A document signing certificate from <see cref="Ca"/>, as an authority makes them, and its key.</summary>
     internal static (SoftwareSigningKey Key, byte[] Certificate) NewSigner(DateTimeOffset? notBefore = null, DateTimeOffset? notAfter = null, SoftwareSigningKey? key = null)
@@ -45,7 +45,7 @@ public class EuAgeIssuerTests
         return request.CreateSelfSigned(World.Start.AddYears(-1), World.Start.AddYears(5));
     }
 
-    private static (World World, DocumentSigner Signer) EuWorld(EuAgeIssuerOptions? options = null, ITransactionStore? store = null, SoftwareSigningKey? key = null, bool withCa = true)
+    internal static (World World, DocumentSigner Signer) EuWorld(EuAgeIssuerOptions? options = null, ITransactionStore? store = null, SoftwareSigningKey? key = null, bool withCa = true)
     {
         var world = new World(store);
         var (signingKey, certificate) = NewSigner(key: key);
@@ -96,11 +96,11 @@ public class EuAgeIssuerTests
             Assert.True(IsSignedBy(bytes, signer.Certificate));
             Assert.Equal(signer.Certificate, credential.CertificateDer);
             Assert.Equal(new ValidityPeriod(Midnight, Midnight, Midnight.AddMonths(3)), credential.Validity);
-            var item = Assert.Single(credential.Items);
-            Assert.Equal(("eu.europa.ec.av.1", "eu.europa.ec.av.1", "age_over_18", (object?)true), (credential.DocType, item.Namespace, item.Element, item.Value));
+            Assert.Equal("eu.europa.ec.av.1", credential.DocType);
+            Assert.Equal([("eu.europa.ec.av.1", "age_over_18", (object?)true), ("eu.europa.ec.av.1", "age_over_21", true)], credential.Items.Select(i => (i.Namespace, i.Element, i.Value)));
             Assert.Empty(credential.UnknownFields);
         }
-        Assert.Equal(30, raw.Select(c => Convert.ToHexString(IssuerSigned.Parse(c).Items[0].Random)).Distinct().Count());
+        Assert.Equal(60, raw.SelectMany(c => IssuerSigned.Parse(c).Items).Select(i => Convert.ToHexString(i.Random)).Distinct().Count());
 
         var more = await Wallet.ReadyAsync(world);
         (await more.SendCredentialAsync(await more.BodyAsync(31))).AssertError("invalid_proof");
@@ -139,6 +139,10 @@ public class EuAgeIssuerTests
         ["refills for 91 days"] = Options with { RefillLifetime = TimeSpan.FromDays(91) },
         ["refills for a minute"] = Options with { RefillLifetime = TimeSpan.FromMinutes(1) },
         ["no facts"] = Options with { Facts = [] },
+        ["no age_over_18"] = Options with { Facts = [World.Over21] },
+        ["11 ages"] = Options with { Facts = [.. Enumerable.Range(18, 11).Select(Fact.AgeAtLeast)] },
+        ["no trusted attesters"] = Options with { WalletAttestation = new() { TrustedKeys = [] } },
+        ["an attester key off the curve"] = Options with { WalletAttestation = new() { TrustedKeys = [new byte[64]] } },
     };
 
     [Theory]
@@ -261,5 +265,90 @@ public class EuAgeIssuerTests
         world.Clock.Now = World.Start.AddDays(5);
         Assert.Equal(200, (await wallet.RefillAsync()).Status);
         Assert.All(CredentialTests.Read((await wallet.SendCredentialAsync()).AssertOk()), c => Assert.Equal(new ValidityPeriod(Midnight.AddDays(5), Midnight.AddDays(5), Midnight.AddDays(5).AddMonths(3)), c.Validity));
+    }
+
+    private static UserAttributes BornOn(int year, int month, int day) => new UserAttributes().Set("birth_date", new DateOnly(year, month, day));
+
+    [Theory]
+    [InlineData(1990, 5, 17, true, true)]
+    [InlineData(2007, 5, 17, true, false)] // 19.
+    [InlineData(2006, 1, 15, true, false)] // 21 next month, before the credentials end.
+    public async Task Every_credential_holds_age_over_18_and_every_other_age_true_only_if_it_is_true_until_it_ends(int year, int month, int day, bool over18, bool over21)
+    {
+        var (world, signer) = EuWorld(Options with { Facts = [World.Over21, World.Over18] });
+        world.Users[World.User] = BornOn(year, month, day);
+        var wallet = await Wallet.ReadyAsync(world);
+        foreach (var bytes in Raw((await wallet.SendCredentialAsync(await wallet.BodyAsync(3))).AssertOk()))
+        {
+            // The same names in the same order for everyone, so that the credential tells nothing by its shape.
+            Assert.Equal([("age_over_18", 0L, (object?)over18), ("age_over_21", 1L, over21)], IssuerSigned.Parse(bytes).Items.Select(i => (i.Element, i.DigestId, i.Value)));
+            Assert.True(IsSignedBy(bytes, signer.Certificate));
+        }
+    }
+
+    [Fact]
+    public async Task Someone_under_18_gets_no_offer_and_no_credentials()
+    {
+        var (world, _) = EuWorld();
+        world.Users[World.User] = BornOn(2010, 1, 1);
+        Assert.Null(await world.Issuer.CreateOfferAsync(World.User, EuAgeIssuerOptions.ConfigurationId));
+
+        world.Users[World.User] = World.Adult();
+        var wallet = await Wallet.ReadyAsync(world);
+        world.Users[World.User] = BornOn(2010, 1, 1);
+        (await wallet.SendCredentialAsync()).AssertError("credential_request_denied");
+    }
+
+    [Fact]
+    public async Task Offers_name_the_one_configuration_with_a_six_digit_code()
+    {
+        var (world, _) = EuWorld();
+        Assert.Throws<ArgumentException>(() => world.Issuer.CreateOfferAsync(World.User, World.Over18.Id).GetAwaiter().GetResult());
+        var offer = (await world.Issuer.CreateOfferAsync(World.User, EuAgeIssuerOptions.ConfigurationId))!;
+        Assert.StartsWith("openid-credential-offer://?credential_offer=", offer.Link);
+        Assert.Matches("^[0-9]{6}$", offer.TransactionCode);
+        var (_, json) = Wallet.ReadOffer(offer);
+        Assert.Equal(EuAgeIssuerOptions.ConfigurationId, json.GetProperty("credential_configuration_ids").EnumerateArray().Single().GetString());
+        var code = json.GetProperty("grants").GetProperty(Wallet.CodeGrant).GetProperty("tx_code");
+        Assert.Equal((6, "numeric"), (code.GetProperty("length").GetInt32(), code.GetProperty("input_mode").GetString()));
+
+        Assert.Equal("https://wallet.example/offer" + offer.Link["openid-credential-offer://".Length..], offer.LinkFor("https://wallet.example/offer"));
+        foreach (var wrong in new[] { "http://wallet.example/offer", "https://wallet.example/offer?x=1", "https://wallet.example/#a", "wallet.example" })
+            Assert.Throws<ArgumentException>(() => offer.LinkFor(wrong));
+        // The weekly issuer's code stays at 8 digits.
+        Assert.Matches("^[0-9]{8}$", (await new World().Issuer.CreateOfferAsync(World.User, World.Over18.Id))!.TransactionCode);
+    }
+
+    [Fact]
+    public void The_metadata_has_one_configuration_with_every_age_batches_and_wallet_attestation()
+    {
+        var (world, _) = EuWorld(Options with { Facts = [World.Over21, World.Over18] });
+        var issuer = JsonElement.Parse(world.Issuer.GetIssuerMetadata().Body);
+        Assert.Equal(30, issuer.GetProperty("batch_credential_issuance").GetProperty("batch_size").GetInt32());
+        var configuration = Assert.Single(issuer.GetProperty("credential_configurations_supported").EnumerateObject());
+        Assert.Equal((EuAgeIssuerOptions.ConfigurationId, "mso_mdoc", "eu.europa.ec.av.1"),
+            (configuration.Name, configuration.Value.GetProperty("format").GetString(), configuration.Value.GetProperty("doctype").GetString()));
+        Assert.Equal(["eu.europa.ec.av.1/age_over_18", "eu.europa.ec.av.1/age_over_21"], configuration.Value.GetProperty("credential_metadata").GetProperty("claims").EnumerateArray()
+            .Select(c => string.Join('/', c.GetProperty("path").EnumerateArray().Select(p => p.GetString()))));
+        Assert.Equal(["jwt"], configuration.Value.GetProperty("proof_types_supported").EnumerateObject().Select(p => p.Name));
+
+        var server = JsonElement.Parse(world.Issuer.GetServerMetadata().Body);
+        Assert.Equal(["attest_jwt_client_auth"], server.GetProperty("token_endpoint_auth_methods_supported").EnumerateArray().Select(m => m.GetString()));
+        Assert.Equal(["ES256"], server.GetProperty("client_attestation_signing_alg_values_supported").EnumerateArray().Select(m => m.GetString()));
+        Assert.Equal(["ES256"], server.GetProperty("client_attestation_pop_signing_alg_values_supported").EnumerateArray().Select(m => m.GetString()));
+
+        // Without wallet attestation, as for our weekly issuers.
+        var (off, _) = EuWorld(Options with { WalletAttestation = null });
+        var plain = JsonElement.Parse(off.Issuer.GetServerMetadata().Body);
+        Assert.Equal(["none"], plain.GetProperty("token_endpoint_auth_methods_supported").EnumerateArray().Select(m => m.GetString()));
+        Assert.False(plain.TryGetProperty("client_attestation_pop_signing_alg_values_supported", out _));
+    }
+
+    [Fact]
+    public async Task With_wallet_attestation_off_a_wallet_collects_without_one()
+    {
+        var (world, _) = EuWorld(Options with { WalletAttestation = null });
+        var wallet = await Wallet.ReadyAsync(world);
+        Assert.Equal(2, CredentialTests.Read((await wallet.SendCredentialAsync()).AssertOk()).Length);
     }
 }

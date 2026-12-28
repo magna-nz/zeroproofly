@@ -24,12 +24,17 @@ public sealed class OpenIdIssuer
     private const int MaxUserIdLength = 256;
     private const int SecretSize = 32;
     private const int TransactionCodeLength = 8;
-    private const int TransactionCodeCount = 100_000_000;
+    /// <summary>The most that the EU's age verification app takes (4 to 6 digits).</summary>
+    private const int EuTransactionCodeLength = 6;
+    private const int MaxEuAges = 10;
     private const int MaxProvableNamespace = 64;
     private const int MaxProvableElement = 30;
 
     private readonly OpenIdIssuerOptions _options;
+    /// <summary>By credential configuration ID. For the EU's profile, its one configuration, with <c>age_over_18</c>, which a user must meet.</summary>
     private readonly Dictionary<string, Fact> _facts;
+    /// <summary>For the EU's profile, every age that a credential holds, in the order of their digest IDs. Null for weekly certificates.</summary>
+    private readonly Fact[]? _ages;
     private readonly IssuerMetadata _metadata;
     /// <summary>Null for an issuer with a <see cref="DocumentSigner"/>.</summary>
     private readonly IKeyRing? _keys;
@@ -75,7 +80,15 @@ public sealed class OpenIdIssuer
         ArgumentNullException.ThrowIfNull(attributes);
         ArgumentNullException.ThrowIfNull(store);
         _options = options;
-        _facts = _options.Facts.ToDictionary(f => f.Id, StringComparer.Ordinal);
+        if (_options.IsEuAge)
+        {
+            _ages = [.. _options.Facts.OrderBy(f => f.Claim.Element, StringComparer.Ordinal)];
+            _facts = new(StringComparer.Ordinal) { [EuAgeIssuerOptions.ConfigurationId] = _ages.Single(f => f.Claim == MdocClaim.AgeOver18) };
+        }
+        else
+        {
+            _facts = _options.Facts.ToDictionary(f => f.Id, StringComparer.Ordinal);
+        }
         _metadata = new IssuerMetadata(_options);
         (_keys, _signer, _lifetimeMonths, _attributes, _clock, _onRefused) = (keys, signer, lifetimeMonths, attributes, clock ?? TimeProvider.System, onRefused);
         _grants = new Grants(_options.IssuerId, store, _clock);
@@ -126,30 +139,35 @@ public sealed class OpenIdIssuer
 
     /// <summary>Call only for the signed-in user. Null if the fact is not true of them, or not known.</summary>
     /// <param name="userId">Your own ID for the user, 1 to 256 characters. It is kept in the store until the user's last token ends.</param>
+    /// <param name="factId">
+    /// The fact's ID, which is its credential configuration ID. For the EU's profile, <see cref="EuAgeIssuerOptions.ConfigurationId"/>, for a user who is over 18.
+    /// </param>
     /// <param name="requireTransactionCode">Turn off only if nobody but the user can see the link. Otherwise whoever opens it first gets the credentials.</param>
     /// <exception cref="ArgumentException">There is no such fact, or the user ID is not allowed.</exception>
     public async Task<CredentialOffer?> CreateOfferAsync(string userId, string factId, bool requireTransactionCode = true, CancellationToken ct = default)
     {
         RequireUserId(userId);
         ArgumentNullException.ThrowIfNull(factId);
-        if (!_facts.TryGetValue(factId, out var fact)) throw new ArgumentException("There is no such fact.", nameof(factId));
+        if (!_facts.TryGetValue(factId, out var fact))
+            throw new ArgumentException(_ages is null ? "There is no such fact." : $"This issuer's one credential configuration is {EuAgeIssuerOptions.ConfigurationId}.", nameof(factId));
         if (await FindValidityAsync(userId, fact, ct).ConfigureAwait(false) is null) return null;
 
         var code = NewSecret();
+        var length = _ages is null ? TransactionCodeLength : EuTransactionCodeLength;
         var transactionCode = requireTransactionCode
-            ? RandomNumberGenerator.GetInt32(TransactionCodeCount).ToString($"D{TransactionCodeLength}", CultureInfo.InvariantCulture) : null;
+            ? RandomNumberGenerator.GetInt32((int)Math.Pow(10, length)).ToString($"D{length}", CultureInfo.InvariantCulture) : null;
         var codeHash = transactionCode is null ? null : _grants.HashTransactionCode(code, transactionCode);
         await _grants.AddOfferAsync(code, new Grant(userId, factId, codeHash), ct).ConfigureAwait(false);
 
         var grant = new JsonObject { ["pre-authorized_code"] = code };
-        if (transactionCode is not null) grant["tx_code"] = new JsonObject { ["length"] = TransactionCodeLength, ["input_mode"] = "numeric" };
+        if (transactionCode is not null) grant["tx_code"] = new JsonObject { ["length"] = length, ["input_mode"] = "numeric" };
         var offer = new JsonObject
         {
             ["credential_issuer"] = _options.IssuerId,
             ["credential_configuration_ids"] = new JsonArray(factId),
             ["grants"] = new JsonObject { [IssuerMetadata.CodeGrant] = grant },
         };
-        return new CredentialOffer($"openid-credential-offer://?credential_offer={Uri.EscapeDataString(offer.ToJsonString())}", transactionCode);
+        return new CredentialOffer($"{CredentialOffer.Scheme}?{CredentialOffer.Parameter}={Uri.EscapeDataString(offer.ToJsonString())}", transactionCode);
     }
 
     /// <summary>
@@ -172,13 +190,24 @@ public sealed class OpenIdIssuer
     public Task<ProtocolReply> CreateNonceAsync(CancellationToken ct = default) =>
         ReplyAsync(async () => new JsonObject { ["c_nonce"] = await _nonces.CreateAsync(ct).ConfigureAwait(false) }, ct);
 
+    /// <summary>For <c>POST /token</c>, from a wallet without a wallet attestation. Do not read more than 16 KiB of the body, or wait long for it.</summary>
+    /// <param name="contentType">The header as sent. Join repeated ones with a comma.</param>
+    /// <param name="dpopHeaders">Every DPoP header that was sent.</param>
+    public Task<ProtocolReply> TokenAsync(string? contentType, ReadOnlyMemory<byte> body, IReadOnlyList<string> dpopHeaders, CancellationToken ct = default) =>
+        TokenAsync(contentType, body, dpopHeaders, ClientAttestationHeaders.None, ct);
+
     /// <summary>For <c>POST /token</c>. Do not read more than 16 KiB of the body, or wait long for it.</summary>
     /// <param name="contentType">The header as sent. Join repeated ones with a comma.</param>
     /// <param name="dpopHeaders">Every DPoP header that was sent.</param>
-    public Task<ProtocolReply> TokenAsync(string? contentType, ReadOnlyMemory<byte> body, IReadOnlyList<string> dpopHeaders, CancellationToken ct = default)
+    /// <param name="clientAttestation">Every <c>OAuth-Client-Attestation</c> and <c>OAuth-Client-Attestation-PoP</c> header that was sent. Ignored if the issuer does not ask for them.</param>
+    public Task<ProtocolReply> TokenAsync(string? contentType, ReadOnlyMemory<byte> body, IReadOnlyList<string> dpopHeaders, ClientAttestationHeaders clientAttestation,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(dpopHeaders);
-        return ReplyAsync(() => CreateTokenAsync(contentType, body, dpopHeaders, ct), ct);
+        ArgumentNullException.ThrowIfNull(clientAttestation);
+        ArgumentNullException.ThrowIfNull(clientAttestation.Attestation, nameof(clientAttestation));
+        ArgumentNullException.ThrowIfNull(clientAttestation.Proof, nameof(clientAttestation));
+        return ReplyAsync(() => CreateTokenAsync(contentType, body, dpopHeaders, clientAttestation, ct), ct);
     }
 
     /// <summary>
@@ -206,7 +235,8 @@ public sealed class OpenIdIssuer
         return reply.Status == 200 ? null : reply;
     }
 
-    private async Task<JsonObject> CreateTokenAsync(string? contentType, ReadOnlyMemory<byte> body, IReadOnlyList<string> dpopHeaders, CancellationToken ct)
+    private async Task<JsonObject> CreateTokenAsync(string? contentType, ReadOnlyMemory<byte> body, IReadOnlyList<string> dpopHeaders, ClientAttestationHeaders clientAttestation,
+        CancellationToken ct)
     {
         if (!HttpText.IsType(contentType, HttpText.Form)) throw RefusedException.InvalidRequest("The body must be a form.");
         Dictionary<string, string> form;
@@ -232,13 +262,17 @@ public sealed class OpenIdIssuer
 
         // Nothing is stored for a sender who has no real code or token, so strangers cannot fill the store.
         var dpop = Dpop.Check(dpopHeaders, _metadata.TokenEndpoint, null, 400, _clock.GetUtcNow());
+        var attestation = _options.ClientAttestation is { } trusted
+            ? ClientAttestation.Check(trusted, clientAttestation, _options.IssuerId, form.GetValueOrDefault("client_id"), _clock.GetUtcNow()) : null;
         var grant = isRefill ? await _grants.FindRefreshTokenAsync(secret, ct).ConfigureAwait(false) : await _grants.FindOfferAsync(secret, ct).ConfigureAwait(false);
         if (grant is null || !_facts.TryGetValue(grant.FactId, out var fact)) throw RefusedException.InvalidGrant($"The {secretField} is unknown, used or expired.");
         if (isRefill && grant.KeyId != dpop.KeyId) throw RefusedException.InvalidGrant("The refresh token belongs to another key.");
-        if (requestedFact is not null && requestedFact != fact.Id) throw RefusedException.InvalidRequest("authorization_details asks for another credential.");
+        if (requestedFact is not null && requestedFact != grant.FactId) throw RefusedException.InvalidRequest("authorization_details asks for another credential.");
         // Before the proof is marked, so that someone who has the link but not the code cannot fill the store either.
         if (!isRefill) await CheckTransactionCodeAsync(secret, grant, form.GetValueOrDefault("tx_code"), ct).ConfigureAwait(false);
         await UseProofAsync(dpop, secret, 400, ct).ConfigureAwait(false);
+        if (attestation is not null && !await _grants.MarkUsedAsync(attestation, ct).ConfigureAwait(false))
+            throw new RefusedException("invalid_client", "The wallet attestation's proof was used before.", 401);
 
         if (await FindValidityAsync(grant.UserId, fact, ct).ConfigureAwait(false) is null)
         {
@@ -248,7 +282,7 @@ public sealed class OpenIdIssuer
 
         // Saved before the grant is used up, so that StopUserAsync cannot miss it. See Grants.
         var (accessToken, refreshToken) = (NewSecret(), !isRefill && _options.AllowRefills ? NewSecret() : null);
-        var tokenGrant = new Grant(grant.UserId, fact.Id, KeyId: dpop.KeyId);
+        var tokenGrant = new Grant(grant.UserId, grant.FactId, KeyId: dpop.KeyId);
         await _grants.AddTokenAsync(accessToken, tokenGrant, ct).ConfigureAwait(false);
         if (refreshToken is not null) await _grants.AddRefreshTokenAsync(refreshToken, tokenGrant, _options.RefillLifetime, ct).ConfigureAwait(false);
 
@@ -265,7 +299,7 @@ public sealed class OpenIdIssuer
 
         var reply = new JsonObject { ["access_token"] = accessToken, ["token_type"] = "DPoP", ["expires_in"] = (int)Grants.TokenLifetime.TotalSeconds };
         if (refreshToken is not null) reply["refresh_token"] = refreshToken;
-        if (requestedFact is not null) reply["authorization_details"] = CredentialRequest.WriteAuthorizationDetails(fact.Id);
+        if (requestedFact is not null) reply["authorization_details"] = CredentialRequest.WriteAuthorizationDetails(grant.FactId);
         return reply;
     }
 
@@ -300,23 +334,26 @@ public sealed class OpenIdIssuer
         await UseProofAsync(dpop, token, 401, ct).ConfigureAwait(false);
 
         if (!HttpText.IsType(contentType, HttpText.Json)) throw RefusedException.InvalidCredentialRequest("The body must be JSON.");
-        var request = CredentialRequest.Read(body.Span, MaxCredentialRequestBytes, fact.Id);
+        var request = CredentialRequest.Read(body.Span, MaxCredentialRequestBytes, grant.FactId);
         var keyProofs = KeyProofs.Check(request.Proofs, _options.MaxBatchSize, _options.IssuerId, dpop.PublicKey, _clock.GetUtcNow());
         var nonce = await _nonces.CheckAsync(keyProofs.Nonce, ct).ConfigureAwait(false) ?? throw RefusedException.InvalidNonce("The nonce is forged or expired.");
 
-        var validity = await FindValidityAsync(grant.UserId, fact, ct).ConfigureAwait(false)
+        var (validity, attributes) = await FindAsync(grant.UserId, fact, ct).ConfigureAwait(false)
             ?? throw new RefusedException("credential_request_denied", "The fact is no longer true.");
         var signer = await GetSignerAsync(validity, ct).ConfigureAwait(false);
+        // Every age, true or false, so that all credentials have the same elements, and their number tells nothing. Each is true for the whole time.
+        var now = _clock.GetUtcNow();
+        var ages = _ages?.Select(age => (age.Claim, age.Rule.Evaluate(attributes, now, validity.ValidUntil) == Truth.True)).ToArray();
 
-        var batch = await _grants.TakeBatchAsync(grant.UserId, fact.Id, _options.MaxBatchesPerDay, ct).ConfigureAwait(false)
+        var batch = await _grants.TakeBatchAsync(grant.UserId, grant.FactId, _options.MaxBatchesPerDay, ct).ConfigureAwait(false)
             ?? throw new RefusedException("temporarily_unavailable", "The user has had today's batches of this fact.", 429);
         var isIssued = false;
         try
         {
             if (!await _grants.MarkUsedAsync(nonce, ct).ConfigureAwait(false)) throw RefusedException.InvalidNonce("The nonce was used before.");
-            var credentials = await Task.WhenAll(keyProofs.PublicKeys.Select(key => _signer is null
+            var credentials = await Task.WhenAll(keyProofs.PublicKeys.Select(key => ages is null
                 ? IssuerSigned.CreateAsync(signer, fact.Claim, key, validity, ct)
-                : IssuerSigned.CreateWithAuthorityAsync(signer, fact.Claim, key, validity, ct))).ConfigureAwait(false);
+                : IssuerSigned.CreateWithAuthorityAsync(signer, ages, key, validity, ct))).ConfigureAwait(false);
 
             // Last, so that a failure above leaves the token usable, and a user stopped meanwhile gets nothing.
             isIssued = await _grants.UseTokenAsync(token, ct).ConfigureAwait(false);
@@ -348,12 +385,16 @@ public sealed class OpenIdIssuer
     }
 
     /// <summary>The dates to issue with, if the fact is true for all of the time the credential could be used. Otherwise null.</summary>
-    private async Task<ValidityPeriod?> FindValidityAsync(string userId, Fact fact, CancellationToken ct)
+    private async Task<ValidityPeriod?> FindValidityAsync(string userId, Fact fact, CancellationToken ct) =>
+        await FindAsync(userId, fact, ct).ConfigureAwait(false) is { } found ? found.Validity : null;
+
+    /// <summary>The same, and the attributes it was decided on.</summary>
+    private async Task<(ValidityPeriod Validity, UserAttributes Attributes)?> FindAsync(string userId, Fact fact, CancellationToken ct)
     {
         var attributes = await _attributes.GetAsync(userId, ct).ConfigureAwait(false);
         var now = _clock.GetUtcNow();
         var validity = Validity(now);
-        return attributes is not null && fact.Rule.Evaluate(attributes, now, validity.ValidUntil) == Truth.True ? validity : null;
+        return attributes is not null && fact.Rule.Evaluate(attributes, now, validity.ValidUntil) == Truth.True ? (validity, attributes) : null;
     }
 
     private ValidityPeriod Validity(DateTimeOffset now) => _signer is null ? ValidityPeriod.For(now, _options.LifetimeWeeks) : ValidityPeriod.ForDay(now, _lifetimeMonths);
@@ -478,6 +519,15 @@ public sealed class OpenIdIssuer
     {
         Fact[] facts = [.. options.Facts ?? []];
         if (facts.Any(f => f is not null && !AuthorityTrust.IsEuAge(f.Claim))) throw new ArgumentException("Give only age_over_NN facts, from Fact.AgeAtLeast.", nameof(options));
+        if (facts.Length > 0 && !facts.Any(f => f?.Claim == MdocClaim.AgeOver18))
+            throw new ArgumentException("Facts must have age_over_18, which every credential holds (Annex A.4.2).", nameof(options));
+        if (facts.Length > MaxEuAges) throw new ArgumentException($"Give at most {MaxEuAges} ages. Every credential holds them all.", nameof(options));
+        if (options.WalletAttestation is { } attestation)
+        {
+            if (attestation.TrustedKeys is not { Count: > 0 } keys || keys.Contains(null!))
+                throw new ArgumentException("WalletAttestation needs at least one trusted key.", nameof(options));
+            foreach (var key in keys) P256.RequirePublicKey(key);
+        }
         if (options.BatchSize is < 1 or > 100) throw new ArgumentException("BatchSize is 1 to 100.", nameof(options));
         if (options.LifetimeMonths is < 1 or > ValidityPeriod.MaxAuthorityMonths) throw new ArgumentException("LifetimeMonths is 1 to 3.", nameof(options));
         if (options.RefillLifetime > TimeSpan.FromDays(90)) throw new ArgumentException("RefillLifetime is 1 hour to 90 days.", nameof(options));
@@ -485,6 +535,7 @@ public sealed class OpenIdIssuer
         {
             IssuerId = options.IssuerId, Facts = facts, NonceSecretName = options.NonceSecretName, AllowRefills = options.AllowRefills,
             RefillLifetime = options.RefillLifetime, MaxBatchesPerDay = options.MaxBatchesPerDay, MaxBatchSize = options.BatchSize,
+            IsEuAge = true, ClientAttestation = options.WalletAttestation is { } trusted ? trusted with { TrustedKeys = [.. trusted.TrustedKeys.Select(k => (byte[])[.. k])] } : null,
         });
     }
 

@@ -81,12 +81,16 @@ public class IssuerAuthorityTests
             Assert.False(other.IsDaily());
     }
 
+    private static readonly MdocClaim Over21 = MdocClaim.AgeOver18 with { Element = "age_over_21" };
+    private static readonly MdocClaim Over65 = MdocClaim.AgeOver18 with { Element = "age_over_65" };
+    private static readonly (MdocClaim, bool)[] Only18 = [(MdocClaim.AgeOver18, true)];
+
     [Fact]
     public async Task A_credential_has_the_document_signing_certificate_alone_and_the_days_dates()
     {
         var (key, ds) = Signer();
         var dates = ValidityPeriod.ForDay(TestKeys.Now, 3);
-        var credential = IssuerSigned.Parse(await IssuerSigned.CreateWithAuthorityAsync(new CertifiedKey(key, ds), MdocClaim.AgeOver18, TestKeys.Device.PublicKey, dates));
+        var credential = IssuerSigned.Parse(await IssuerSigned.CreateWithAuthorityAsync(new CertifiedKey(key, ds), Only18, TestKeys.Device.PublicKey, dates));
 
         Assert.Equal(ds, credential.CertificateDer);
         Assert.True(credential.VerifyIssuer(key.PublicKey));
@@ -98,24 +102,43 @@ public class IssuerAuthorityTests
     }
 
     [Fact]
+    public async Task A_credential_holds_every_age_in_order_true_or_false_each_with_its_own_random_value()
+    {
+        var (key, ds) = Signer();
+        var bytes = await IssuerSigned.CreateWithAuthorityAsync(new CertifiedKey(key, ds), [(MdocClaim.AgeOver18, true), (Over21, true), (Over65, false)],
+            TestKeys.Device.PublicKey, ValidityPeriod.ForDay(TestKeys.Now, 3));
+        var credential = IssuerSigned.Parse(bytes);
+        Assert.True(credential.VerifyIssuer(key.PublicKey));
+        Assert.Equal([("age_over_18", 0L, (object?)true), ("age_over_21", 1L, true), ("age_over_65", 2L, false)], credential.Items.Select(i => (i.Element, i.DigestId, i.Value)));
+        Assert.Equal(3, credential.Items.Select(i => Convert.ToHexString(i.Random)).Distinct().Count());
+        Assert.Empty(credential.UnknownFields);
+        // Not our weekly profile, which has one element.
+        Assert.Equal(ProfileViolation.NotOneClaim, Assert.Throws<ProfileViolationException>(credential.RequireProfile).Reason);
+    }
+
+    [Fact]
     public async Task Only_an_eu_age_fact_with_the_days_dates_is_signed_with_an_authoritys_certificate()
     {
         var (key, ds) = Signer();
         var certified = new CertifiedKey(key, ds);
         var dates = ValidityPeriod.ForDay(TestKeys.Now, 3);
-        await Assert.ThrowsAsync<ArgumentException>(() => IssuerSigned.CreateWithAuthorityAsync(certified, new MdocClaim("example.club.facts.1", "example.club.facts.1", "member_v1"), TestKeys.Device.PublicKey, dates));
-        await Assert.ThrowsAsync<ArgumentException>(() => IssuerSigned.CreateWithAuthorityAsync(certified, MdocClaim.AgeOver18, TestKeys.Device.PublicKey, ValidityPeriod.For(TestKeys.Now, 2)));
+        await Assert.ThrowsAsync<ArgumentException>(() => IssuerSigned.CreateWithAuthorityAsync(certified, [(MdocClaim.AgeOver18, true), (new MdocClaim("example.club.facts.1", "example.club.facts.1", "member_v1"), true)], TestKeys.Device.PublicKey, dates));
+        await Assert.ThrowsAsync<ArgumentException>(() => IssuerSigned.CreateWithAuthorityAsync(certified, Only18, TestKeys.Device.PublicKey, ValidityPeriod.For(TestKeys.Now, 2)));
+        // Always age_over_18 (Annex A.4.2), and each element once.
+        await Assert.ThrowsAsync<ArgumentException>(() => IssuerSigned.CreateWithAuthorityAsync(certified, [(Over21, true)], TestKeys.Device.PublicKey, dates));
+        await Assert.ThrowsAsync<ArgumentException>(() => IssuerSigned.CreateWithAuthorityAsync(certified, [(MdocClaim.AgeOver18, true), (Over21, true), (Over21, false)], TestKeys.Device.PublicKey, dates));
+        await Assert.ThrowsAsync<ArgumentException>(() => IssuerSigned.CreateWithAuthorityAsync(certified, [], TestKeys.Device.PublicKey, dates));
         // Nor do our weekly issuers take these dates.
         await Assert.ThrowsAsync<ArgumentException>(() => IssuerSigned.CreateAsync(TestKeys.CertifiedIssuer, MdocClaim.AgeOver18, TestKeys.Device.PublicKey, dates));
         // A key that is not the certificate's.
-        await Assert.ThrowsAsync<SigningKeyException>(() => IssuerSigned.CreateWithAuthorityAsync(new CertifiedKey(Signer().Key, ds), MdocClaim.AgeOver18, TestKeys.Device.PublicKey, dates));
+        await Assert.ThrowsAsync<SigningKeyException>(() => IssuerSigned.CreateWithAuthorityAsync(new CertifiedKey(Signer().Key, ds), Only18, TestKeys.Device.PublicKey, dates));
     }
 
     [Fact]
     public async Task The_certificate_is_one_byte_string_in_the_unprotected_header()
     {
         var (key, ds) = Signer();
-        var encoded = await IssuerSigned.CreateWithAuthorityAsync(new CertifiedKey(key, ds), MdocClaim.AgeOver18, TestKeys.Device.PublicKey, ValidityPeriod.ForDay(TestKeys.Now, 3));
+        var encoded = await IssuerSigned.CreateWithAuthorityAsync(new CertifiedKey(key, ds), Only18, TestKeys.Device.PublicKey, ValidityPeriod.ForDay(TestKeys.Now, 3));
         var reader = new CborReader(encoded);
         reader.ReadStartMap();
         while (reader.ReadTextString() != "issuerAuth") reader.SkipValue();

@@ -132,6 +132,10 @@ internal sealed class Grants(string issuerId, ITransactionStore store, TimeProvi
     public Task<bool> MarkUsedAsync(CheckedDpop proof, CancellationToken ct) =>
         store.TryMarkUsedAsync(Hash("dpop", proof.KeyId, proof.Id), MarkEnd(proof.ExpiresAt), ct);
 
+    /// <summary>False if this wallet attestation proof was used before.</summary>
+    public Task<bool> MarkUsedAsync(CheckedAttestation proof, CancellationToken ct) =>
+        store.TryMarkUsedAsync(Hash("attestation-pop", proof.KeyId, proof.ProofId), MarkEnd(proof.ExpiresAt), ct);
+
     /// <summary>False if this nonce was used before.</summary>
     public Task<bool> MarkUsedAsync(CheckedNonce nonce, CancellationToken ct) =>
         store.TryMarkUsedAsync(Hash("nonce", Convert.ToHexString(nonce.Id)), MarkEnd(nonce.ExpiresAt), ct);

@@ -1,6 +1,7 @@
 using ZeroProofly.Core;
 using ZeroProofly.Core.Keys;
 using ZeroProofly.Core.Rules;
+using ZeroProofly.Issuer.OpenId;
 
 namespace ZeroProofly.Issuer.AspNetCore;
 
@@ -37,9 +38,19 @@ public sealed class IssuerSetup
     /// </summary>
     public void UseAuthorityCertificate(Action<AuthoritySetup>? configure = null)
     {
+        if (Authority is not null) throw new InvalidOperationException(WalletAttestation is null ? "UseAuthorityCertificate was already called. Call it once." : "ForEuAgeApp already uses the authority's certificate.");
         Authority = new AuthoritySetup();
         configure?.Invoke(Authority);
     }
+
+    /// <summary>
+    /// Set by <c>ForEuAgeApp</c> in <c>ZeroProofly.EuAge.Issuer</c>: the wallet attestations that the token endpoint takes, made when the app starts. It
+    /// returns null to turn them off.
+    /// </summary>
+    internal Func<IServiceProvider, ClientAttestationOptions?>? WalletAttestation { get; set; }
+
+    /// <summary>Facts to use if <see cref="Facts"/> is empty.</summary>
+    internal IReadOnlyList<Fact> DefaultFacts { get; set; } = [];
 }
 
 /// <summary>For <see cref="IssuerSetup.UseAuthorityCertificate"/>.</summary>

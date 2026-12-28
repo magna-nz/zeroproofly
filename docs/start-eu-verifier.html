@@ -93,7 +93,7 @@ dotnet add package ZeroProofly.Redis --prerelease</code></pre></div></div>
 <li>Map the addresses that wallets call, with a rate limit.</li>
 <li>Add a check, and a button that posts to it.</li>
 </ol>
-<p><strong>If you also trust an issuer of your own for the same age, the button's link is for other wallets, and the EU's app cannot open it.</strong> Then also ask <a href="site.html#browser">through the browser</a>, which finds either wallet, or start the EU's link yourself with <code>BrowserProofs.StartEuAgeAsync</code>.</p>
+<p><strong>If you also trust an issuer of your own for the same age, the button's link is for other wallets, and the EU's app cannot open it.</strong> Then also ask <a href="site.html#browser">through the browser</a>, which finds either wallet, or start the EU's link yourself with <code>BrowserProofs.StartEuAgeAsync</code>. It throws until the EU's list is first fetched.</p>
 <p><a href="what-people-see.html#eu">The recording</a> asks through the browser: <code>browserApi: true</code> on the check, our script on the page, and <code>data-zeroproofly</code> on the form.</p>
 <p>In production you also need the settings <code>ZeroProofly:Verifier:Key</code> and <code>ZeroProofly:Verifier:Certificate</code>. <a href="going-live.html#keys">Make them</a> on a computer you trust.</p>
 </div>
@@ -122,7 +122,7 @@ dotnet add package ZeroProofly.Redis --prerelease</code></pre></div></div>
 <ul>
 <li><strong>Use <code>EuAgeList.Live</code> for real visitors.</strong> The test list's issuers give credentials to anyone.</li>
 <li><strong>A Content-Security-Policy with <code>form-action</code> must allow <code>'self' openid4vp: av:</code>.</strong> Otherwise the browser does not open the app.</li>
-<li><strong>EU proofs are refused for the first moments</strong> after the app starts, until the list is first fetched.</li>
+<li><strong>EU proofs are refused for the first moments</strong> after the app starts, until the list is first fetched. Until then, the button's link is also one that the EU's app cannot open.</li>
 <li><strong>Your proxy lets large answers through</strong>, up to 1.5 MiB. <a href="going-live.html#proxy">How.</a></li>
 <li>Decide whether to be stricter than the EU, with <code>refuseUnknownRevocation</code> and <code>blockAboveLimit</code>. <a href="site.html#eu">What they do.</a></li>
 <li>The <a href="going-live.html#checklist">checklist for going live</a>: Redis with <code>noeviction</code>, rate limits, clocks, and the health check.</li>

@@ -146,7 +146,7 @@ app.MapZeroProoflyVerifier().RequireRateLimiting("visitors");</code></pre></div>
 <div class="eyebrow">Status</div>
 <h2>What is tested, and what is not <a class="anchor" href="#tested" aria-label="Link to this section">#</a></h2>
 <p><strong>Tested:</strong> the Multipaz library proves to our verifiers with real proofs, both through OpenID4VP and through the browser's API, in our <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">interop test</a> on desktop Java, and in a small <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/android/README.md">test app</a> on an Android emulator. Multipaz's own wallet app, version 2026.W51.1-186, also proved to our verifiers by hand: from a link on a real Android phone, and through the browser's API in Chrome on an emulator.</p>
-<p><strong>Good to know:</strong> after a link, Multipaz's app opens the way back in the phone's default browser. If your visitor started in another browser, the check cannot finish, and they must start again in the default one. With two wallets on one phone, Android first asks which one to open. And Multipaz's development build crashed when the link had to start it from fully closed. Opening the app first helped.</p>
+<p><strong>Good to know:</strong> after a link, Multipaz's app opens the way back in the phone's default browser. If your visitor started in another browser, the check cannot finish, and they must start again in the default one. Multipaz's development build crashed when the link had to start it from fully closed. Opening the app first helped.</p>
 <p><strong>Not tested:</strong> the browser's API on a real phone, or in any real browser but Chrome on Android.</p>
 </div>
 </div>

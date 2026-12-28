@@ -195,7 +195,7 @@ A check starts on its own thread, and is given up after 10 seconds with `CheckUn
 
 ### The EU's profile of OpenID4VP
 
-The EU's age verification profile (Annex A, section A.6) has its own way of asking over OpenID4VP, for its app and others built like it. That app reads no other kind of link. `CreateEuAgeRequestAsync` makes one, **only** for one `age_over_NN` fact that an `AuthorityIssuer` (section 4) is trusted for. The signed link above stays for our own issuers. `MapZeroProoflyCheck` gives this link only when no issuer of ours is trusted for the fact, deciding from one read of the trust source, and gives the signed link if that read fails. `BrowserProofs.StartEuAgeAsync` gives it in any case.
+The EU's age verification profile (Annex A, section A.6) has its own way of asking over OpenID4VP, for its app and others built like it. That app reads no other kind of link. `CreateEuAgeRequestAsync` makes one, **only** for one `age_over_NN` fact that an `AuthorityIssuer` (section 4) is trusted for. The signed link above stays for our own issuers. `MapZeroProoflyCheck` gives this link only when no issuer of ours is trusted for the fact, deciding from one read of the trust source, and gives the signed link if that read fails. `BrowserProofs.StartEuAgeAsync` gives it also when one is, and throws `InvalidOperationException` if no `AuthorityIssuer` is trusted for the fact at that moment, such as before the EU's list is first fetched.
 
 ```
 av://?response_type=vp_token&response_mode=direct_post&client_id=redirect_uri%3A<response_uri>&response_uri=<response_uri>
@@ -386,7 +386,7 @@ The EU's texts call a verifier a relying party. What the EU's app asks of a veri
 
 The request above, and the EU's link of section 7, are made to fit that, for `AuthorityIssuer`s (section 4) only. A verifier that trusts the EU's issuers that way, such as with `TrustEuAgeList` from `ZeroProofly.EuAge`, meets each of these rules. So it meets the EU's age verification rules for verifiers, except the issuer list, which is for issuers. What it cannot change:
 
-1. **The app does not collect from our own weekly issuers.** It takes an offer from any issuer, also one on no list, but only if that issuer asks for a wallet attestation and gives a code of 4 to 6 digits. Our own ask for none and give 8 digits. An issuer made with `ZeroProofly.EuAge.Issuer` does both, and the app collects from it. [How we know](design/eu-age-trust.md#both-wallets-on-an-emulator-28-december-2026).
+1. **The app does not collect from our own weekly issuers.** It takes an offer from any issuer, also one on no list, but only if that issuer asks for a wallet attestation, and any code that it gives has 4 to 6 digits. Our own ask for none, and their codes have 8 digits. An issuer made with `ZeroProofly.EuAge.Issuer` does both, and the app collects from it. [How we know](design/eu-age-trust.md#both-wallets-on-an-emulator-28-december-2026).
 2. **The app shows the whole credential if it cannot make a proof**, even when the request forbids that. For a fact that only our own issuers can state, the request requires a proof, and the verifier refuses such an answer, but by then it has received it.
 
 The EU has not approved or reviewed this project. The EU's examples of credentials without a proof, in Annex A.11, are tests: both are accepted with the EU's reference authority, once each.

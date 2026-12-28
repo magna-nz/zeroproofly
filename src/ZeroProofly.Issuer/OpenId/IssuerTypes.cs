@@ -30,11 +30,37 @@ public sealed record OpenIdIssuerOptions
     public int LifetimeWeeks { get; init; } = 2;
     /// <summary>1 to 100.</summary>
     public int MaxBatchSize { get; init; } = 20;
+
+    /// <summary>Set from <see cref="EuAgeIssuerOptions"/>: one configuration, whose credentials hold every age.</summary>
+    internal bool IsEuAge { get; init; }
+    /// <summary>Set from <see cref="EuAgeIssuerOptions.WalletAttestation"/>.</summary>
+    internal ClientAttestationOptions? ClientAttestation { get; init; }
 }
 
+/// <param name="Link">
+/// <c>openid-credential-offer://?credential_offer=...</c>, the scheme that wallets register, the EU's age verification app too. Show it as a QR code, or as a
+/// link on the phone.
+/// </param>
 /// <param name="TransactionCode">Show or send this separately from the link. Null if turned off.</param>
 public sealed record CredentialOffer(string Link, string? TransactionCode)
 {
+    internal const string Scheme = "openid-credential-offer://";
+    internal const string Parameter = "credential_offer";
+
+    /// <summary>
+    /// The same offer for a wallet's own HTTPS address, its credential offer endpoint, such as <c>https://wallet.example/offer</c>: that address with
+    /// <c>?credential_offer=...</c>.
+    /// </summary>
+    /// <exception cref="ArgumentException">It is not an HTTPS address without a query or fragment.</exception>
+    public string LinkFor(string walletEndpoint)
+    {
+        ArgumentNullException.ThrowIfNull(walletEndpoint);
+        if (!Uri.TryCreate(walletEndpoint, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps || uri.Query.Length > 0 || uri.Fragment.Length > 0
+            || walletEndpoint.Contains('?') || walletEndpoint.Contains('#'))
+            throw new ArgumentException("The wallet's address must be HTTPS, without a query or fragment.", nameof(walletEndpoint));
+        return walletEndpoint + Link[Scheme.Length..];
+    }
+
     /// <summary>Shows neither value, so they are not logged by accident.</summary>
     public override string ToString() => nameof(CredentialOffer);
 }

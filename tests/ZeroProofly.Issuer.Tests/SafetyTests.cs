@@ -189,7 +189,17 @@ public class SafetyTests
         _world = new World();
         _world.Options = _world.Options with { MaxBatchesPerDay = 1 };
         (await (await Wallet.ReadyAsync(_world)).SendCredentialAsync()).AssertOk(); // The key's first batch takes more steps, and is not what this is about.
-        if (flow == "credential") count -= 2;
+        if (flow == "credential")
+        {
+            // Counted, not assumed: how many steps the key's first batch adds changes with what the store keeps for a key.
+            _world.Clock.Now += TimeSpan.FromDays(1);
+            var later = await Wallet.ReadyAsync(_world);
+            var laterBody = await later.BodyAsync();
+            _world.Store.Reset();
+            (await later.SendCredentialAsync(laterBody)).AssertOk();
+            Assert.InRange(_world.Store.Calls, 4, count - 1);
+            count = _world.Store.Calls;
+        }
         for (var at = 1; at <= count; at++)
         {
             _world.Clock.Now += TimeSpan.FromDays(1);
@@ -330,6 +340,12 @@ public class SafetyTests
         _world.KeyFailure = new HttpRequestException("private detail");
         (await wallet.SendCredentialAsync()).AssertError("temporarily_unavailable", 503);
         Assert.Equal("Something the issuer depends on failed with HttpRequestException.", _world.LastRefusal.Detail);
+        // Even an InvalidOperationException from a key service is its own, not one of the issuer's reasons, so its message is not shown either.
+        _world.KeyFailure = new InvalidOperationException("private detail");
+        (await wallet.SendCredentialAsync()).AssertError("temporarily_unavailable", 503);
+        Assert.Equal("Something the issuer depends on failed with InvalidOperationException.", _world.LastRefusal.Detail);
+        Assert.Same(_world.KeyFailure, await Assert.ThrowsAsync<InvalidOperationException>(() => _world.Issuer.CheckReadyAsync()));
+        _world.KeyFailure = new HttpRequestException("private detail");
         Assert.True(_world.LastRefusal.IsFault);
 
         (await _world.Issuer.TokenAsync(null, default, [])).AssertError("invalid_request");
@@ -432,6 +448,6 @@ public class ApiTests
 {
     [Fact]
     public void Only_the_contracts_types_are_public() =>
-        Assert.Equal(["CredentialOffer", "IAttributeSource", "IssuerRefusal", "OpenIdIssuer", "OpenIdIssuerOptions"],
+        Assert.Equal(["ClientAttestationHeaders", "ClientAttestationOptions", "CredentialOffer", "DocumentSigner", "EuAgeIssuerOptions", "IAttributeSource", "IssuerRefusal", "OpenIdIssuer", "OpenIdIssuerOptions"],
             typeof(OpenIdIssuer).Assembly.GetExportedTypes().Where(t => t.Namespace == "ZeroProofly.Issuer.OpenId").Select(t => t.Name).Order());
 }

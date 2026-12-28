@@ -1,0 +1,29 @@
+# Open questions and loose ends
+
+Last updated 28 December 2026. Every pull request that answers or adds one updates this page. [STATUS.md](STATUS.md) says what works and what is not done yet. This page holds what nobody has answered yet, and the smaller gaps that the tests do not cover.
+
+## Questions that need an answer from outside
+
+| Question | Why it matters | Who could answer |
+|---|---|---|
+| Which keys sign the attestations of genuine age verification apps? The EU's texts say the Commission publishes them. We have not found that list. | An EU issuer must enter these keys itself, in `ZeroProofly:Issuer:EuAge:TrustedAttesters`, until there is a list to read. | The Commission, or the EU app's team |
+| How does a member state register an issuer for the EU's age list, and does the released app collect from any issuer with a valid offer? Its code suggests yes, but we have not tried it. | Without registration, verifiers on the EU's list do not trust our issuer. | A member state's supervisory body, the EU app's team |
+| Will the EU require key attestations, which show that the device keys are in secure hardware, when a credential is issued? | We do not check them yet. The EU's reference issuer checks them only when one is sent. | The EU's specification |
+| What will OpenID4VP call a request for a zero-knowledge proof? We use the names Multipaz reads. | They are not standardised and may change. | The OpenID Foundation's DCP working group |
+| Does Annex A.4.2 allow a credential that holds `age_over_18` and other ages set to false? We put every configured age in every credential, so that how many there are says nothing. | If not, an EU issuer could only give `age_over_18`. | The EU's specification |
+
+## Loose ends in the code
+
+- **Error code for an old EU list.** When the EU list is too old but a verifier's own issuers are fine, an EU proof is refused with `UntrustedIssuer` instead of `TrustUnavailable`. It is still refused. The fix reaches into the core.
+- **Access tokens are not tied to the attested app key.** The wallet attestation is checked at the token endpoint, but the access token is not bound to its key.
+- **No real proof from a credential holding several ages.** Our tests use a stand-in for the circuits there. `ZeroProofly.Longfellow` only checks proofs, so this needs a proof made by a real wallet from our issuer, for example in the Multipaz interop run.
+- **Keys that signed before the key-kind record.** A key that a weekly issuer used before key kinds were kept, and whose type records have lapsed (a year after it last signed), can still be given to an issuer with an authority's certificate. Only the rule in [SPEC.md section 6](SPEC.md) stops it: never give such an issuer a key that a weekly issuer has ever used.
+- **The key-kind record needs a lasting, shared store.** In the in-memory store it is lost on restart, and issuers with separate stores do not share it. Use one Redis store for every issuer that may hold the key.
+- **`UseAuthorityCertificate` without `ForEuAgeApp`** issues EU credentials with no wallet attestation, and logs no warning. `ForEuAgeApp` warns when attestation is turned off.
+- **No upper limit on how long a wallet attestation may be valid.** An attestation valid for years is accepted, if a trusted key signed it.
+- **The Redis store with a record that never expires** has not been run on this machine. The Redis tests run in CI only.
+- **Changing an authority-signed document signing key needs a restart.** No key source reloads it.
+- **Development defaults make no throwaway authority** for trying EU issuing locally.
+- **A very short `MaxAge` with slow history storage** can refuse EU issuers for a short time after a refresh.
+- **Shared keys are compared only across services recognised now**, not ones whose recognition starts later.
+- **One test may depend on timing:** `A_store_that_keeps_history_keeps_the_lists_sequence` failed once during a mutation run and has passed in every normal run since.

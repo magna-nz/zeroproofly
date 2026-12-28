@@ -1,5 +1,6 @@
 using ZeroProofly.AspNetCore;
 using ZeroProofly.Core;
+using ZeroProofly.Core.Crypto;
 using ZeroProofly.Core.Keys;
 using ZeroProofly.Core.Mdoc;
 using ZeroProofly.Core.Trust;
@@ -7,6 +8,7 @@ using ZeroProofly.Issuer.OpenId;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -34,7 +36,34 @@ public static class IssuerHosting
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(keys);
         RequireFirst(services);
-        return services.Add<TAttributes>(_ => options, keys, provider => provider.GetRequiredService<ISecretSource>(), provider => provider.GetRequiredService<ITransactionStore>());
+        return services.Add<TAttributes>((provider, attributes, clock, log) =>
+        {
+            RequireNoIgnoredSettings(provider);
+            return new OpenIdIssuer(options, keys(provider), provider.GetRequiredService<ISecretSource>(), attributes, provider.GetRequiredService<ITransactionStore>(),
+                clock, log);
+        });
+    }
+
+    /// <summary>
+    /// The same for an issuer of the EU's age credentials with a certificate from an authority (SPEC.md section 6). Also register an <see cref="ISecretSource"/>
+    /// and an <see cref="ITransactionStore"/>.
+    /// </summary>
+    /// <typeparam name="TAttributes">Your user records. Created for each question, so it may use a database context.</typeparam>
+    /// <param name="signer">Made when the app starts, which then stops if the certificate is not allowed.</param>
+    /// <exception cref="InvalidOperationException">This app already has an issuer.</exception>
+    public static IServiceCollection AddZeroProoflyIssuer<TAttributes>(this IServiceCollection services, EuAgeIssuerOptions options, Func<IServiceProvider, DocumentSigner> signer)
+        where TAttributes : class, IAttributeSource
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(signer);
+        RequireFirst(services);
+        return services.Add<TAttributes>((provider, attributes, clock, log) =>
+        {
+            RequireNoIgnoredSettings(provider);
+            return new OpenIdIssuer(options, signer(provider), provider.GetRequiredService<ISecretSource>(), attributes, provider.GetRequiredService<ITransactionStore>(),
+                clock, log);
+        });
     }
 
     /// <summary>
@@ -54,21 +83,82 @@ public static class IssuerHosting
         var setup = new IssuerSetup();
         configure(setup);
         if (setup.IsDevelopment) services.TryAddSingleton(provider => Read(provider).DevelopmentStore());
+        if (setup.Authority is { } authority)
+        {
+            return services.Add<TAttributes>((provider, attributes, clock, log) =>
+            {
+                var settings = Read(provider);
+                settings.RequireAllowedEnvironment();
+                RequireEuAgeApp(provider, setup);
+                var options = new EuAgeIssuerOptions
+                {
+                    IssuerId = address, Facts = setup.Facts.Count == 0 ? setup.DefaultFacts : [.. setup.Facts], NonceSecretName = $"{Section}:NonceKey",
+                    BatchSize = authority.BatchSize, LifetimeMonths = authority.LifetimeMonths, WalletAttestation = setup.WalletAttestation?.Invoke(provider),
+                };
+                return new OpenIdIssuer(options, AuthoritySigner(provider, settings, setup, authority), settings.NonceKeys("NonceKey"), attributes, settings.Store(), clock, log);
+            });
+        }
         services.AddSingleton(provider => new LocalIssuer(ct => provider.GetRequiredService<OpenIdIssuer>().GetDescriptionAsync(ct)));
 
-        return services.Add<TAttributes>(
-            provider =>
-            {
-                Read(provider).RequireAllowedEnvironment();
-                return new OpenIdIssuerOptions { IssuerId = address, Facts = [.. setup.Facts], NonceSecretName = $"{Section}:NonceKey" };
-            },
-            provider => Read(provider).Keys(setup.Keys, host: null, DocType(), clock => NewKey.ForIssuerAsync("Development", DocType(), clock: clock),
-                now => ValidityPeriod.For(now, new OpenIdIssuerOptions { IssuerId = address, Facts = [] }.LifetimeWeeks).ValidUntil),
-            provider => Read(provider).NonceKeys("NonceKey"),
-            provider => Read(provider).Store());
+        return services.Add<TAttributes>((provider, attributes, clock, log) =>
+        {
+            var settings = Read(provider);
+            settings.RequireAllowedEnvironment();
+            RequireEuAgeApp(provider, setup);
+            // Any of them: a leftover one would be ignored, or the same key could be used for both kinds.
+            if (SetUnder(provider, "Authority") is { } setting)
+                throw new InvalidOperationException($"{setting} is set, but UseAuthorityCertificate is not called. Never use one key for both kinds of certificate.");
+            var options = new OpenIdIssuerOptions { IssuerId = address, Facts = [.. setup.Facts], NonceSecretName = $"{Section}:NonceKey" };
+            var keys = settings.Keys(setup.Keys, host: null, DocType(), clock => NewKey.ForIssuerAsync("Development", DocType(), clock: clock),
+                now => ValidityPeriod.For(now, new OpenIdIssuerOptions { IssuerId = address, Facts = [] }.LifetimeWeeks).ValidUntil);
+            return new OpenIdIssuer(options, keys, settings.NonceKeys("NonceKey"), attributes, settings.Store(), clock, log);
+        });
 
         Settings Read(IServiceProvider provider) => new(provider, Section, setup.IsDevelopment);
         string DocType() => (setup.Facts.FirstOrDefault()?.Claim ?? MdocClaim.AgeOver18).DocType; // An issuer with no facts is refused later.
+    }
+
+    /// <summary>So that the EU's settings are not ignored by mistake.</summary>
+    private static void RequireEuAgeApp(IServiceProvider provider, IssuerSetup setup)
+    {
+        if (setup.WalletAttestation is null && SetUnder(provider, "EuAge") is { } setting)
+            throw new InvalidOperationException($"{setting} is set, but ForEuAgeApp, from ZeroProofly.EuAge.Issuer, is not called.");
+    }
+
+    /// <summary>
+    /// With options in code, the key and EU settings are not read. So that one left there, such as a key also given by a key service, is not ignored by mistake.
+    /// </summary>
+    private static void RequireNoIgnoredSettings(IServiceProvider provider)
+    {
+        foreach (var part in new[] { "Authority", "EuAge" })
+            if (SetUnder(provider, part) is { } setting)
+                throw new InvalidOperationException($"{setting} is set, but this AddZeroProoflyIssuer takes its options in code and does not read it. Remove it, or use the short way.");
+    }
+
+    /// <summary>The name of a setting with a value under <c>ZeroProofly:Issuer:&lt;part&gt;</c>, if there is one.</summary>
+    private static string? SetUnder(IServiceProvider provider, string part) =>
+        provider.GetService<IConfiguration>()?.GetSection($"{Section}:{part}").AsEnumerable().FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.Value)).Key;
+
+    /// <summary>The document signing key and certificates, checked now, so that a wrong one stops the app from starting.</summary>
+    private static DocumentSigner AuthoritySigner(IServiceProvider provider, Settings settings, IssuerSetup setup, AuthoritySetup authority)
+    {
+        if (setup.Keys is not null || settings["Key"] is not null || settings["Certificate"] is not null)
+            throw new InvalidOperationException($"{Section}:Key, {Section}:Certificate and Keys are for weekly self-signed certificates. With UseAuthorityCertificate, use {Section}:Authority:Key and {Section}:Authority:Certificate. Never use one key for both.");
+        if (authority.Key is null && settings["Authority:Key"] is null) throw new InvalidOperationException($"{Section}:Authority:Key is not set. It is the document signing key, 32 bytes in base64.");
+        if (authority.Key is not null && settings["Authority:Key"] is not null)
+            throw new InvalidOperationException($"{Section}:Authority:Key is set, and a key service is given too. Use one of them.");
+        if (settings["Authority:Certificate"] is null) throw new InvalidOperationException($"{Section}:Authority:Certificate is not set. It is the document signing certificate from your authority, in base64 DER.");
+        try
+        {
+            var key = authority.Key is { } own ? own(provider) ?? throw new InvalidOperationException("Key returned null in UseAuthorityCertificate.")
+                : new SoftwareSigningKey(Convert.FromBase64String(settings["Authority:Key"]!));
+            var authorityCertificate = settings["Authority:CaCertificate"] is { } ca ? Convert.FromBase64String(ca) : null;
+            return new DocumentSigner(key, Convert.FromBase64String(settings["Authority:Certificate"]!), authorityCertificate, provider.GetService<TimeProvider>());
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException)
+        {
+            throw new InvalidOperationException($"{Section}:Authority cannot be used. {e.Message}", e);
+        }
     }
 
     /// <summary>A second one would replace part of the first.</summary>
@@ -77,16 +167,14 @@ public static class IssuerHosting
         if (services.Any(s => s.ServiceType == typeof(OpenIdIssuer))) throw new InvalidOperationException("An issuer is already added. Each app can have one.");
     }
 
-    private static IServiceCollection Add<TAttributes>(this IServiceCollection services, Func<IServiceProvider, OpenIdIssuerOptions> options, Func<IServiceProvider, IKeyRing> keys,
-        Func<IServiceProvider, ISecretSource> secrets, Func<IServiceProvider, ITransactionStore> store) where TAttributes : class, IAttributeSource
+    private static IServiceCollection Add<TAttributes>(this IServiceCollection services,
+        Func<IServiceProvider, IAttributeSource, TimeProvider?, Action<IssuerRefusal>, OpenIdIssuer> create) where TAttributes : class, IAttributeSource
     {
         services.TryAddScoped<TAttributes>();
         services.AddSingleton(provider =>
         {
             var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger<OpenIdIssuer>();
-            return new OpenIdIssuer(options(provider), keys(provider), secrets(provider),
-                new ScopedAttributes<TAttributes>(provider.GetRequiredService<IServiceScopeFactory>()), store(provider),
-                provider.GetService<TimeProvider>(),
+            return create(provider, new ScopedAttributes<TAttributes>(provider.GetRequiredService<IServiceScopeFactory>()), provider.GetService<TimeProvider>(),
                 refusal => logger.Log(refusal.IsFault ? LogLevel.Warning : LogLevel.Information, "Refused a wallet's request with {Error}. {Detail}", refusal.Error, refusal.Detail));
         });
         return services;
@@ -119,7 +207,8 @@ public static class IssuerHosting
         return group.AllowAnonymous().ExcludeFromDescription();
 
         Task<ProtocolReply> Token(HttpRequest request, ReadOnlyMemory<byte> body, CancellationToken ct) =>
-            issuer.TokenAsync(HttpReplies.ContentType(request), body, HttpReplies.Header(request, "DPoP"), ct);
+            issuer.TokenAsync(HttpReplies.ContentType(request), body, HttpReplies.Header(request, "DPoP"), new ClientAttestationHeaders(
+                HttpReplies.Header(request, ClientAttestationHeaders.AttestationName), HttpReplies.Header(request, ClientAttestationHeaders.ProofName)), ct);
 
         Task<ProtocolReply> Credential(HttpRequest request, ReadOnlyMemory<byte> body, CancellationToken ct) =>
             issuer.CredentialAsync(HttpReplies.ContentType(request), body, HttpReplies.Header(request, "Authorization"), HttpReplies.Header(request, "DPoP"), ct);

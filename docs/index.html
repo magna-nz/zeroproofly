@@ -29,6 +29,12 @@
 </ul></div>
 <div class="nav-group"><p class="nav-label">Getting started</p><ul>
 <li><a href="install.html">Your first proof</a></li>
+<li><span class="nav-sub-label">Where to start</span><ul class="start-nav">
+<li><a href="start-eu-issuer.html">Issuing to the EU's age app</a></li>
+<li><a href="start-issuer.html">Issuing to a Multipaz wallet</a></li>
+<li><a href="start-eu-verifier.html">Accepting the EU's age app</a></li>
+<li><a href="start-verifier.html">Accepting a Multipaz wallet</a></li>
+</ul></li>
 <li><a href="testing.html">Testing without a phone</a></li>
 <li><a href="going-live.html">Going live</a></li>
 </ul></div>
@@ -67,7 +73,7 @@
 </tbody></table></div>
 <h3>Wallets today</h3>
 <ul>
-<li><strong>The EU's age verification app:</strong> a verifier that <a href="site.html#eu">trusts the EU's age issuers</a>, with <code>ZeroProofly.EuAge</code>, accepts a proof that a debug build sent from an Android emulator. Such a verifier meets the EU's rules for verifiers, except the issuer list, which is for issuers. ZeroProofly's issuers cannot give credentials to that app. Nobody has tried the released app on a real phone.</li>
+<li><strong>The EU's age verification app:</strong> a verifier that <a href="site.html#eu">trusts the EU's age issuers</a>, with <code>ZeroProofly.EuAge</code>, accepts a proof that a debug build sent from an Android emulator. Such a verifier meets the EU's rules for verifiers, except the issuer list, which is for issuers. An issuer with a certificate from an authority, on the EU's list, can give it credentials with <code>ZeroProofly.EuAge.Issuer</code>, which nobody has tried with the app yet. Nobody has tried the released app on a real phone.</li>
 <li><strong>Multipaz:</strong> its library collects from our issuers and proves to our verifiers in our tests, also in a small test app on an Android emulator. A team can build a wallet with it. Nobody has tried a real phone.</li>
 </ul>
 <p><a href="standards.html#wallets">Read what works with which wallet, and what has not been tried.</a></p>

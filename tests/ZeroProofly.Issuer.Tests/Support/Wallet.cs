@@ -18,9 +18,14 @@ internal sealed class Wallet(World world)
     public const string CodeGrant = "urn:ietf:params:oauth:grant-type:pre-authorized_code";
 
     public SoftwareSigningKey DpopKey { get; } = NewKey();
+    /// <summary>The key that the wallet provider attests, for an issuer that asks for wallet attestation.</summary>
+    public SoftwareSigningKey ClientKey { get; } = NewKey();
+    public string ClientId { get; } = "wallet-" + Guid.NewGuid();
     public string? AccessToken { get; set; }
     public string? RefreshToken { get; set; }
     public OpenIdIssuer Issuer { get; set; } = world.Issuer;
+    public string ConfigurationId => world.ConfigurationId();
+    public DateTimeOffset Now => world.Clock.Now;
 
     public static SoftwareSigningKey NewKey() => new(RandomNumberGenerator.GetBytes(32));
 
@@ -31,7 +36,7 @@ internal sealed class Wallet(World world)
     }
 
     public async Task<CredentialOffer> OfferAsync(bool withCode = true, Fact? fact = null) =>
-        (await world.Issuer.CreateOfferAsync(World.User, (fact ?? World.Over18).Id, withCode))!;
+        (await world.Issuer.CreateOfferAsync(World.User, world.ConfigurationId(fact), withCode))!;
 
     public static Dictionary<string, string> CodeForm(CredentialOffer offer)
     {
@@ -40,8 +45,31 @@ internal sealed class Wallet(World world)
         return form;
     }
 
-    public async Task<ProtocolReply> SendTokenAsync(Dictionary<string, string> form, Jwt? dpop = null, string? contentType = FormType) =>
-        await Issuer.TokenAsync(contentType, Encode(form), [await (dpop ?? TokenDpop()).SignAsync(DpopKey)]);
+    /// <param name="attestation">The headers to send. By default a good attestation and proof if the issuer asks for them, and none otherwise.</param>
+    public async Task<ProtocolReply> SendTokenAsync(Dictionary<string, string> form, Jwt? dpop = null, string? contentType = FormType, ClientAttestationHeaders? attestation = null)
+    {
+        var proof = await (dpop ?? TokenDpop()).SignAsync(DpopKey);
+        attestation ??= world.EuAge?.Options.WalletAttestation is null ? null : await AttestationHeadersAsync();
+        return attestation is null ? await Issuer.TokenAsync(contentType, Encode(form), [proof]) : await Issuer.TokenAsync(contentType, Encode(form), [proof], attestation);
+    }
+
+    /// <summary>What the wallet provider signs: this wallet's key, for a day.</summary>
+    public Jwt Attestation() => new("oauth-client-attestation+jwt", new()
+    {
+        ["iss"] = "https://wallet-provider.example", ["sub"] = ClientId, ["iat"] = world.Clock.Now.ToUnixTimeSeconds(), ["nbf"] = world.Clock.Now.ToUnixTimeSeconds(),
+        ["exp"] = world.Clock.Now.AddDays(1).ToUnixTimeSeconds(), ["cnf"] = new JsonObject { ["jwk"] = Core.Jose.Jwk.FromPublicKey(ClientKey.PublicKey) },
+        ["wallet_name"] = "Test", ["client_status"] = new JsonObject(),
+    }) { LeaveOutKey = true };
+
+    /// <summary>What the wallet signs with its attested key, for each token request, as the EU's app does.</summary>
+    public Jwt AttestationProof() => new("oauth-client-attestation-pop+jwt", new()
+    {
+        ["iss"] = ClientId, ["aud"] = world.Options.IssuerId, ["jti"] = Guid.NewGuid().ToString(), ["iat"] = world.Clock.Now.ToUnixTimeSeconds(),
+        ["nbf"] = world.Clock.Now.ToUnixTimeSeconds(),
+    }) { LeaveOutKey = true };
+
+    public async Task<ClientAttestationHeaders> AttestationHeadersAsync(Jwt? attestation = null, Jwt? proof = null, ISigningKey? attester = null, ISigningKey? prover = null) =>
+        new([await (attestation ?? Attestation()).SignAsync(attester ?? World.AttesterKey)], [await (proof ?? AttestationProof()).SignAsync(prover ?? ClientKey)]);
 
     public static byte[] Encode(Dictionary<string, string> form) => new FormUrlEncodedContent(form).ReadAsByteArrayAsync().Result;
 
@@ -87,11 +115,11 @@ internal sealed class Wallet(World world)
         var nonce = await NonceAsync();
         var proofs = new JsonArray();
         for (var i = 0; i < count; i++) proofs.Add((JsonNode)await Proof(nonce).SignAsync(NewKey()));
-        return BodyFor(proofs, fact);
+        return BodyFor(proofs, fact, world.ConfigurationId(fact));
     }
 
-    public static JsonObject BodyFor(JsonArray proofs, Fact? fact = null) =>
-        new() { ["credential_configuration_id"] = (fact ?? World.Over18).Id, ["proofs"] = new JsonObject { ["jwt"] = proofs } };
+    public static JsonObject BodyFor(JsonArray proofs, Fact? fact = null, string? configurationId = null) =>
+        new() { ["credential_configuration_id"] = configurationId ?? (fact ?? World.Over18).Id, ["proofs"] = new JsonObject { ["jwt"] = proofs } };
 
     public async Task<ProtocolReply> SendCredentialAsync(JsonObject? body = null, Jwt? dpop = null, string contentType = "application/json", string? authorization = null) =>
         await Issuer.CredentialAsync(contentType, Encoding.UTF8.GetBytes((body ?? await BodyAsync()).ToJsonString()),

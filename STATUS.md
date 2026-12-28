@@ -1,6 +1,6 @@
 # Where ZeroProofly is at
 
-Last updated 28 December 2026. Every pull request that changes something here updates this page. [SPEC.md](SPEC.md) says how it works.
+Last updated 28 December 2026. Every pull request that changes something here updates this page. [SPEC.md](SPEC.md) says how it works, and [OPEN.md](OPEN.md) lists open questions and loose ends.
 
 **In short:** ZeroProofly is a .NET library for issuers and verifiers. It is not a wallet, and nothing in it runs on a phone. The issuer, the verifier and their tests work, also with a real wallet library and real proofs. It is a preview: nothing is on NuGet, nobody outside the project has reviewed it, and it has been tried on an Android emulator but not yet on a real phone.
 
@@ -17,6 +17,7 @@ Last updated 28 December 2026. Every pull request that changes something here up
 | A verifier reads a whole answer from a debug build of the EU's age verification app, release 2026.11-1, and accepts it when it trusts the EU's test list | Tests that keep the answer that the app sent on an Android emulator |
 | Trusting the issuers on the EU's age verification list, with `ZeroProofly.EuAge`: the signed list, read in the background, with the Commission's signers pinned and the EU's defaults. [Its README](src/ZeroProofly.EuAge/README.md) | Unit and attack tests, saved copies of the real lists, and an end-to-end test through a real verifier |
 | For the EU's issuers only, a credential sent without a proof, when a phone cannot make one, and the EU's own OpenID4VP link (`av://`). So a verifier meets the EU's age verification rules for verifiers, except the issuer list, which is for issuers. Without a proof, the verifier sees the credential, and the `av://` link is not signed and its answer not encrypted. The EU accepts this. Our own issuers keep proofs only | The EU's two published examples, `TestWallet`, and the end-to-end test. Not tried with the EU's real app |
+| EU issuers: giving the EU's age credentials to the EU's age verification app, with `ZeroProofly.EuAge.Issuer`: a document signing certificate from an authority, wallet attestation, batches of 30, and `age_over_18` in every credential. [Its README](src/ZeroProofly.EuAge.Issuer/README.md). Needs registration by a member state before verifiers on the EU's list trust it | Works in tests, through a real verifier without a proof, and with a stand-in for the proof circuits. Not tried with the released app, which needs a public HTTPS address |
 | Storage shared by several servers, with Redis | Tests with a real Redis |
 | Signed trust lists | Unit and web server tests |
 | [Documentation site](https://magna-nz.github.io/zeroproofly/), from [docs](docs), and the C# that it shows | [A script](.github/scripts/check-docs.py), and [an app](docs/code) that runs most of the C# |
@@ -37,8 +38,7 @@ Last updated 28 December 2026. Every pull request that changes something here up
 ## Not planned for now
 
 - Accepting a credential sent without a proof from our own issuers. Only the EU's issuers' are accepted that way
-- Giving credentials to the EU's age verification app. It collects only from issuers that are built into it and registered on the EU's list
-- Checking which wallet app collects a credential
+- Checking which wallet app collects a credential from our own issuers. EU issuers check the wallet's attestation
 - Protection from quantum computers. The proofs work only with P-256
 
 What the design cannot prevent is in [known limits](SPEC.md#12-known-limits).

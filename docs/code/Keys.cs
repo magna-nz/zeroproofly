@@ -7,7 +7,7 @@ public static class Keys
     public static async Task PrintAsync()
     {
         // For a verifier: its host.
-        Console.WriteLine(await NewKey.ForSiteAsync("shop.example"));
+        Console.WriteLine(await NewKey.ForVerifierAsync("shop.example"));
 
         // For an issuer: its name, and the document type of its facts.
         Console.WriteLine(await NewKey.ForIssuerAsync("Example Bank", "eu.europa.ec.av.1"));
@@ -16,7 +16,7 @@ public static class Keys
 
     public static async Task PrintReplacementAsync()
     {
-        Console.WriteLine(await NewKey.ForSiteAsync("shop.example", isReplacement: true));
+        Console.WriteLine(await NewKey.ForVerifierAsync("shop.example", isReplacement: true));
         Console.WriteLine(await NewKey.ForIssuerAsync("Example Bank", "eu.europa.ec.av.1", isReplacement: true));
     }
 }

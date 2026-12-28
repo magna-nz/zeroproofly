@@ -17,7 +17,7 @@ namespace ZeroProofly.EuAge.Tests;
 /// <summary><c>TrustEuAgeList</c> in an app, beside the verifier's own issuers. The list comes from a pretend web.</summary>
 public class HostingTests
 {
-    private static readonly NewKey Bank = NewKey.ForIssuerAsync("Bank", MdocClaim.AgeOver18.DocType).Result, Shop = NewKey.ForSiteAsync("shop.example").Result;
+    private static readonly NewKey Bank = NewKey.ForIssuerAsync("Bank", MdocClaim.AgeOver18.DocType).Result, Shop = NewKey.ForVerifierAsync("shop.example").Result;
 
     private sealed class Logs : ILoggerProvider
     {

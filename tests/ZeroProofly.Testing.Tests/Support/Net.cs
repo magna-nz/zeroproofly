@@ -47,14 +47,14 @@ internal sealed class Net : HttpMessageHandler, IAttributeSource, ITrustSource
         _store = new InMemoryTransactionStore(Clock);
         var secrets = new StaticSecretSource(new Dictionary<string, IReadOnlyList<byte[]>> { ["zeroproofly-nonce-keys"] = [new byte[32]] });
         Issuer = new OpenIdIssuer(options, new StaticKeyRing(issuerKeys is [] ? [TestKeys.CertifiedIssuer] : issuerKeys), secrets, this, _store, Clock, Refusals.Add);
-        Site = MakeSite("shop.example", TestKeys.Site, encrypt);
-        Bank = MakeSite("bank.example", new SoftwareSigningKey(TestKeys.Seed(70)), encrypt);
+        Site = MakeVerifier("shop.example", TestKeys.Site, encrypt);
+        Bank = MakeVerifier("bank.example", new SoftwareSigningKey(TestKeys.Seed(70)), encrypt);
         Wallet = new TestWallet(this, this, Clock);
     }
 
-    private OpenIdVerifier MakeSite(string host, ISigningKey key, bool encrypt)
+    private OpenIdVerifier MakeVerifier(string host, ISigningKey key, bool encrypt)
     {
-        var certificate = Certificates.CreateSiteAsync(key, host, TestKeys.NotBefore, TestKeys.NotAfter).Result;
+        var certificate = Certificates.CreateVerifierAsync(key, host, TestKeys.NotBefore, TestKeys.NotAfter).Result;
         var options = new OpenIdVerifierOptions
         {
             Host = host, ResponseUriBase = $"https://{host}/response", RequestUriBase = $"https://{host}/request", ReturnUri = $"https://{host}/back", Origin = $"https://{host}", EncryptAnswers = encrypt,

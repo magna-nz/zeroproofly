@@ -3,7 +3,7 @@ using ZeroProofly.Core.Mdoc;
 
 namespace ZeroProofly.Core.Keys;
 
-/// <summary>A new signing key and its certificate, as text for your settings. Make one on a trusted computer: <c>Console.WriteLine(await NewKey.ForSiteAsync("shop.example"))</c>.</summary>
+/// <summary>A new signing key and its certificate, as text for your settings. Make one on a trusted computer: <c>Console.WriteLine(await NewKey.ForVerifierAsync("shop.example"))</c>.</summary>
 /// <remarks>For a key in a key service, use <see cref="Certificates"/> instead.</remarks>
 public sealed class NewKey
 {
@@ -29,8 +29,8 @@ public sealed class NewKey
 
     /// <param name="host">The verifier's host, such as <c>shop.example</c>.</param>
     /// <param name="isReplacement">As for <see cref="ForIssuerAsync"/>.</param>
-    public static Task<NewKey> ForSiteAsync(string host, bool isReplacement = false, TimeProvider? clock = null) =>
-        CreateAsync((key, start) => Certificates.CreateSiteAsync(key, host, start, start.AddYears(1)), isReplacement, clock);
+    public static Task<NewKey> ForVerifierAsync(string host, bool isReplacement = false, TimeProvider? clock = null) =>
+        CreateAsync((key, start) => Certificates.CreateVerifierAsync(key, host, start, start.AddYears(1)), isReplacement, clock);
 
     private static async Task<NewKey> CreateAsync(Func<ISigningKey, DateTimeOffset, Task<byte[]>> certify, bool isReplacement, TimeProvider? clock)
     {

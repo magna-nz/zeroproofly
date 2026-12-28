@@ -20,7 +20,7 @@ public class EuAgeRequestTests
     private static readonly TestAgeAuthority Eu = new("eu-av:XX:test", new TestClock(TestKeys.Now));
 
     /// <summary>A site that trusts the EU's test authority for over 18, and our own issuers as before.</summary>
-    private static TestVerifier EuSite(bool ownAgeIssuer = true)
+    private static TestVerifier EuTestVerifier(bool ownAgeIssuer = true)
     {
         var site = new TestVerifier { Options = new TestVerifier().Options with { Origin = BrowserAsked.Origin } };
         var own = ownAgeIssuer ? site.Trust.Issuers : [.. site.Trust.Issuers.Where(i => i.Issuer.IssuerId != TestVerifier.IssuerId)];
@@ -57,7 +57,7 @@ public class EuAgeRequestTests
     [Fact]
     public async Task The_link_is_the_eus_profile_of_openid4vp()
     {
-        var site = EuSite();
+        var site = EuTestVerifier();
         var request = await site.Verifier.CreateEuAgeRequestAsync(TestVerifier.Session, TestVerifier.Over18, ProofFlow.SameDevice);
         Assert.StartsWith("av://?", request.Link);
         var query = Query(request);
@@ -77,7 +77,7 @@ public class EuAgeRequestTests
     [Theory, MemberData(nameof(NotEuFacts))]
     public async Task The_link_is_only_for_one_age_fact_that_an_authority_is_trusted_for(string problem)
     {
-        var site = EuSite();
+        var site = EuTestVerifier();
         var over21 = MdocClaim.AgeOver18 with { Element = "age_over_21" };
         var policy = problem switch
         {
@@ -98,7 +98,7 @@ public class EuAgeRequestTests
     [InlineData(ProofFlow.OtherDevice)]
     public async Task A_credential_shown_for_the_link_is_accepted_once(ProofFlow flow)
     {
-        var site = EuSite();
+        var site = EuTestVerifier();
         var (query, transcript) = await AskAsync(site, flow);
         var form = Form(query, await ShowAsync(transcript));
         var reply = await PostAsync(site, query, form);
@@ -110,7 +110,7 @@ public class EuAgeRequestTests
     [Fact]
     public async Task The_answer_must_have_the_state_be_unencrypted_and_come_in_time()
     {
-        var site = EuSite();
+        var site = EuTestVerifier();
         var (query, transcript) = await AskAsync(site);
         var response = await ShowAsync(transcript);
         Assert.Equal(400, (await PostAsync(site, query, Form(query, response).Where(f => f.Key != "state").ToDictionary())).Status);
@@ -127,7 +127,7 @@ public class EuAgeRequestTests
     [Fact]
     public async Task The_link_takes_only_a_credential_and_only_for_its_own_transcript()
     {
-        var site = EuSite();
+        var site = EuTestVerifier();
         var (query, transcript) = await AskAsync(site);
         var signedTranscript = SessionTranscript.ForRedirect("x509_san_dns:shop.example", query["nonce"]!, null, query["response_uri"]!);
         Assert.Equal(ProofFailure.InvalidProof, (await site.CompleteAsync(Asked.Code(await PostAsync(site, query, Form(query, await ShowAsync(signedTranscript)))))).Failure);
@@ -141,7 +141,7 @@ public class EuAgeRequestTests
     [Fact]
     public async Task A_new_request_replaces_the_links()
     {
-        var site = EuSite();
+        var site = EuTestVerifier();
         var (query, transcript) = await AskAsync(site);
         await site.AskAsync();
         Assert.Equal(400, (await PostAsync(site, query, Form(query, await ShowAsync(transcript)))).Status);
@@ -150,7 +150,7 @@ public class EuAgeRequestTests
     [Fact]
     public async Task Our_signed_link_still_takes_only_proofs()
     {
-        var site = EuSite();
+        var site = EuTestVerifier();
         site.Options = site.Options with { EncryptAnswers = false };
         var asked = await site.AskAsync();
         var result = await site.CompleteAsync(Asked.Code(await asked.SendAsync(await ShowAsync(asked.Transcript))));
@@ -173,7 +173,7 @@ public class EuAgeRequestTests
     [Fact]
     public async Task The_browsers_request_allows_a_credential_only_for_facts_that_an_authority_is_trusted_for()
     {
-        var site = EuSite();
+        var site = EuTestVerifier();
         var over21 = MdocClaim.AgeOver18 with { Element = "age_over_21" };
         Assert.Equal((bool[])[false], ZkRequired(await BrowserAsked.AskAsync(site)));
         Assert.Equal((bool[])[true], ZkRequired(await BrowserAsked.AskAsync(site, ProofPolicy.Require(TestVerifier.Member))));
@@ -192,14 +192,14 @@ public class EuAgeRequestTests
     [Fact]
     public async Task The_browsers_iso_answer_may_be_a_credential_only_where_its_request_allowed_one()
     {
-        var site = EuSite();
+        var site = EuTestVerifier();
         var asked = await BrowserAsked.AskAsync(site);
         var response = await ShowAsync(asked.Transcript(BrowserAsked.Iso));
         var result = await asked.ResultAsync(asked.IsoBody(response));
         Assert.Equal((ProofFailure.None, Eu.IssuerId, true), (result.Failure, Assert.Single(result.Facts).IssuerId, result.RelayProtected));
 
         // Asked when the site did not yet trust the authority, so a proof was required.
-        site = EuSite();
+        site = EuTestVerifier();
         var authorities = site.Trust;
         site.Trust = new TestVerifier().Trust;
         asked = await BrowserAsked.AskAsync(site);
@@ -207,7 +207,7 @@ public class EuAgeRequestTests
         Assert.Equal(ProofFailure.Malformed, (await asked.ResultAsync(asked.IsoBody(await ShowAsync(asked.Transcript(BrowserAsked.Iso))))).Failure);
 
         // (control) A proof still works where a credential would have done.
-        site = EuSite();
+        site = EuTestVerifier();
         asked = await BrowserAsked.AskAsync(site);
         Assert.True((await asked.ResultAsync(await asked.AnswerAsync(BrowserAsked.Iso))).IsValid);
     }
@@ -215,7 +215,7 @@ public class EuAgeRequestTests
     [Fact]
     public async Task The_browsers_signed_request_takes_only_proofs()
     {
-        var site = EuSite();
+        var site = EuTestVerifier();
         site.Options = site.Options with { EncryptAnswers = false };
         var asked = await BrowserAsked.AskAsync(site);
         var body = asked.OpenIdBody(Asked.Token(("proof", await ShowAsync(asked.Transcript(BrowserAsked.Signed)))));
@@ -225,9 +225,9 @@ public class EuAgeRequestTests
     [Fact]
     public async Task A_link_uses_the_eus_profile_only_where_no_issuer_of_ours_could_answer()
     {
-        Assert.True(await EuSite(ownAgeIssuer: false).Verifier.PrefersEuAgeAsync(TestVerifier.Over18, default));
-        Assert.False(await EuSite().Verifier.PrefersEuAgeAsync(TestVerifier.Over18, default));
-        Assert.False(await EuSite(ownAgeIssuer: false).Verifier.PrefersEuAgeAsync(ProofPolicy.Require(TestVerifier.Member), default));
+        Assert.True(await EuTestVerifier(ownAgeIssuer: false).Verifier.PrefersEuAgeAsync(TestVerifier.Over18, default));
+        Assert.False(await EuTestVerifier().Verifier.PrefersEuAgeAsync(TestVerifier.Over18, default));
+        Assert.False(await EuTestVerifier(ownAgeIssuer: false).Verifier.PrefersEuAgeAsync(ProofPolicy.Require(TestVerifier.Member), default));
         Assert.False(await new TestVerifier().Verifier.PrefersEuAgeAsync(TestVerifier.Over18, default));
     }
 
@@ -235,7 +235,7 @@ public class EuAgeRequestTests
     [Fact]
     public async Task A_link_uses_our_signed_link_where_the_trust_is_incomplete()
     {
-        var site = EuSite(ownAgeIssuer: false);
+        var site = EuTestVerifier(ownAgeIssuer: false);
         Assert.StartsWith("av://", (await site.Verifier.CreateLinkRequestAsync(TestVerifier.Session, TestVerifier.Over18, ProofFlow.SameDevice)).Link); // (control)
         var whole = site.Trust;
         site.Trust = whole with { Issuers = null! };
@@ -250,7 +250,7 @@ public class EuAgeRequestTests
     [Fact]
     public async Task Other_policies_never_read_the_trust_source_for_a_link()
     {
-        var site = EuSite(ownAgeIssuer: false);
+        var site = EuTestVerifier(ownAgeIssuer: false);
         site.TrustFailure = new TrustUnavailableException("down");
         foreach (var policy in new[] { ProofPolicy.Require(TestVerifier.Member), ProofPolicy.AllOf(MdocClaim.AgeOver18, TestVerifier.Member), ProofPolicy.AnyOf(ProofPolicy.Require(MdocClaim.AgeOver18), ProofPolicy.Require(TestVerifier.Member)) })
         {

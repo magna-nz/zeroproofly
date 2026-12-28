@@ -26,7 +26,7 @@ public class SetupTests
 {
     private static readonly MdocClaim Member = new("example.member.1", "example.member.1", "member");
     private static readonly NewKey Bank = NewKey.ForIssuerAsync("Bank", MdocClaim.AgeOver18.DocType).Result, Other = NewKey.ForIssuerAsync("Other", MdocClaim.AgeOver18.DocType).Result,
-        Club = NewKey.ForIssuerAsync("Club", Member.DocType).Result, Shop = NewKey.ForSiteAsync("shop.example").Result;
+        Club = NewKey.ForIssuerAsync("Club", Member.DocType).Result, Shop = NewKey.ForVerifierAsync("shop.example").Result;
 
     private static string TextOf(NewKey key, string id = "https://id.example") => new IssuerDescription(id, 2, [Convert.FromBase64String(key.Certificate)]).ToText();
 
@@ -166,7 +166,7 @@ public class SetupTests
     [Fact]
     public async Task Certificates_of_the_wrong_kind_or_host_stop_the_app()
     {
-        var elsewhere = await NewKey.ForSiteAsync("elsewhere.example");
+        var elsewhere = await NewKey.ForVerifierAsync("elsewhere.example");
         foreach (var (side, key, expected) in new[] { ("Issuer", Shop, "cannot be used by an issuer"), ("Issuer", Club, "is for example.member.1, not eu.europa.ec.av.1"), ("Verifier", Bank, "for an issuer, not shop.example"), ("Verifier", elsewhere, "for elsewhere.example, not shop.example") })
         {
             var settings = Good();
@@ -308,14 +308,14 @@ public class SetupTests
     public async Task A_site_does_not_start_with_a_certificate_that_ends_too_soon(string today, string? expected)
     {
         var made = new FixedClock(new(2027, 1, 4, 0, 0, 0, TimeSpan.Zero));
-        await AssertStartsAsync(today, expected, null, await NewKey.ForSiteAsync("shop.example", clock: made));
+        await AssertStartsAsync(today, expected, null, await NewKey.ForVerifierAsync("shop.example", clock: made));
     }
 
     /// <summary>The other side gets a key that is new on that day.</summary>
     private static async Task AssertStartsAsync(string today, string? expected, NewKey? issuer, NewKey? site)
     {
         var clock = new FixedClock(DateTimeOffset.Parse(today + "T00:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
-        var (bank, shop) = (issuer ?? await NewKey.ForIssuerAsync("Bank", MdocClaim.AgeOver18.DocType, clock: clock), site ?? await NewKey.ForSiteAsync("shop.example", clock: clock));
+        var (bank, shop) = (issuer ?? await NewKey.ForIssuerAsync("Bank", MdocClaim.AgeOver18.DocType, clock: clock), site ?? await NewKey.ForVerifierAsync("shop.example", clock: clock));
         var settings = Good();
         (settings["ZeroProofly:Issuer:Key"], settings["ZeroProofly:Issuer:Certificate"], settings["ZeroProofly:Verifier:Issuers:Bank"]) = (bank.Key, bank.Certificate, TextOf(bank));
         (settings["ZeroProofly:Verifier:Key"], settings["ZeroProofly:Verifier:Certificate"]) = (shop.Key, shop.Certificate);
@@ -349,7 +349,7 @@ public class SetupTests
     [Fact]
     public async Task A_site_starts_until_the_last_second_that_its_certificate_covers_a_request()
     {
-        var key = await NewKey.ForSiteAsync("shop.example");
+        var key = await NewKey.ForVerifierAsync("shop.example");
         using var certificate = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadCertificate(Convert.FromBase64String(key.Certificate));
         var last = new DateTimeOffset(certificate.NotAfter.ToUniversalTime()) - new OpenIdVerifierOptions { Host = "a", RequestUriBase = "a", ResponseUriBase = "a", ReturnUri = "a", Proofs = new PretendProofs() }.RequestLifetime;
         foreach (var (now, starts) in new[] { (last, true), (last.AddSeconds(1), false) })
@@ -372,7 +372,7 @@ public class SetupTests
     [InlineData("\r\n")]
     public async Task Old_and_new_keys_can_be_listed_together(string separator)
     {
-        var next = await NewKey.ForSiteAsync("shop.example", isReplacement: true);
+        var next = await NewKey.ForVerifierAsync("shop.example", isReplacement: true);
         var settings = Good();
         settings["ZeroProofly:Verifier:Key"] = Shop.Key + separator + next.Key;
         settings["ZeroProofly:Verifier:Certificate"] = Shop.Certificate + separator + next.Certificate;

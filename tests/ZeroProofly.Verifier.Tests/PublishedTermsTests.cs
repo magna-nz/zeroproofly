@@ -188,7 +188,7 @@ public class PublishedTermsTests
             "same start" => Described(2, good, Make(48, Start).CertificateDer),
             "same certificate" => Described(2, good, good),
             "not a certificate" => Described(2, good, [1, 2, 3]),
-            "a site's" => Described(2, good, await Certificates.CreateSiteAsync(TestKeys.Site, "shop.example", Replacement, Replacement.AddYears(1))),
+            "a site's" => Described(2, good, await Certificates.CreateVerifierAsync(TestKeys.Site, "shop.example", Replacement, Replacement.AddYears(1))),
             "lifetime 0" => Described(0, good),
             "lifetime 13" => Described(13, good),
             _ => throw new ArgumentException(problem),

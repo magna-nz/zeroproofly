@@ -30,7 +30,7 @@ public static class Certificates
         return CreateAsync(key, name, new GeneralName(GeneralName.UniformResourceIdentifier, DocTypePrefix + docType), notBefore, notAfter, ct);
     }
 
-    public static Task<byte[]> CreateSiteAsync(ISigningKey key, string host, DateTimeOffset notBefore, DateTimeOffset notAfter, CancellationToken ct = default)
+    public static Task<byte[]> CreateVerifierAsync(ISigningKey key, string host, DateTimeOffset notBefore, DateTimeOffset notAfter, CancellationToken ct = default)
     {
         if (!IsHost(host)) throw new ArgumentException("Not a DNS host name.", nameof(host));
         return CreateAsync(key, host.Length <= MaxNameLength ? host : "Site", new GeneralName(GeneralName.DnsName, host), notBefore, notAfter, ct);

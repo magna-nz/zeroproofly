@@ -69,7 +69,7 @@ internal sealed class DeviceResponse
         writer.WriteTextString("docType");
         writer.WriteTextString(docType);
         writer.WriteTextString("issuerSigned");
-        writer.WriteEncodedValue(credential.EncodeForSite());
+        writer.WriteEncodedValue(credential.EncodeForVerifier());
         writer.WriteTextString("deviceSigned");
         writer.WriteStartMap(2);
         writer.WriteTextString("nameSpaces");

@@ -19,7 +19,7 @@ public class SetupTests
     private static async Task<WebApplication> StartAsync(string environment, Action<VerifierSetup> verifier)
     {
         var bank = await NewKey.ForIssuerAsync("Bank", MdocClaim.AgeOver18.DocType);
-        var shop = await NewKey.ForSiteAsync("shop.example");
+        var shop = await NewKey.ForVerifierAsync("shop.example");
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");

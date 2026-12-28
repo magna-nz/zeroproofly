@@ -234,7 +234,7 @@ public class TrustListTests
         await Bad("Certificate refused", good, Convert.ToBase64String(Flip(later, later.Length - 1))); // The end of its signature.
         await Bad("same time", good, Convert.ToBase64String(await Certificates.CreateIssuerAsync(Device, "Twin", TestTrust.Member.DocType, NotBefore, NotAfter)));
         await Bad("same time", good, good);
-        await Bad("verifier", good, Convert.ToBase64String(await Certificates.CreateSiteAsync(Site, "shop.example", NotBefore.AddDays(-7), NotAfter)));
+        await Bad("verifier", good, Convert.ToBase64String(await Certificates.CreateVerifierAsync(Site, "shop.example", NotBefore.AddDays(-7), NotAfter)));
         await Bad("base64", good.Insert(4, " "));
         await Bad("base64", good + "\n");
 

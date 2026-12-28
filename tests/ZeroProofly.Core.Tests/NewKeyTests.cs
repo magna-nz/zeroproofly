@@ -21,7 +21,7 @@ public class NewKeyTests
     public async Task Starts_on_the_right_monday(double daysIntoWeek, bool isReplacement, int startsAfterDays)
     {
         var clock = new TestClock(Monday.AddDays(daysIntoWeek));
-        foreach (var key in new[] { await NewKey.ForIssuerAsync("Test", MdocClaim.AgeOver18.DocType, isReplacement, clock), await NewKey.ForSiteAsync("shop.example", isReplacement, clock) })
+        foreach (var key in new[] { await NewKey.ForIssuerAsync("Test", MdocClaim.AgeOver18.DocType, isReplacement, clock), await NewKey.ForVerifierAsync("shop.example", isReplacement, clock) })
         {
             Assert.Equal(Monday.AddDays(startsAfterDays), key.StartsOn);
             var certificate = Certificates.Read(Bytes(key.Certificate));
@@ -34,7 +34,7 @@ public class NewKeyTests
     public async Task Works_as_settings_and_a_replacement_takes_over_on_its_monday()
     {
         var clock = new TestClock(Monday);
-        var (first, second) = (await NewKey.ForSiteAsync("shop.example", clock: clock), await NewKey.ForSiteAsync("shop.example", isReplacement: true, clock));
+        var (first, second) = (await NewKey.ForVerifierAsync("shop.example", clock: clock), await NewKey.ForVerifierAsync("shop.example", isReplacement: true, clock));
         var ring = new SecretKeyRing(new TextSecretSource(_ => $"{first.Key} {second.Key}"), "key", () => [Bytes(first.Certificate), Bytes(second.Certificate)]);
         var keys = await ring.GetAsync();
         Assert.Equal(Bytes(first.Certificate), keys.Current(second.StartsOn.AddSeconds(-1)).CertificateDer);
@@ -52,7 +52,7 @@ public class NewKeyTests
         await Assert.ThrowsAsync<ArgumentException>(() => NewKey.ForIssuerAsync("", MdocClaim.AgeOver18.DocType));
         await Assert.ThrowsAsync<ArgumentException>(() => NewKey.ForIssuerAsync("Test", ""));
         await Assert.ThrowsAsync<ArgumentException>(() => NewKey.ForIssuerAsync("Test", "two words"));
-        await Assert.ThrowsAsync<ArgumentException>(() => NewKey.ForSiteAsync("https://shop.example"));
+        await Assert.ThrowsAsync<ArgumentException>(() => NewKey.ForVerifierAsync("https://shop.example"));
     }
 
     private static string Encode(string json) => Convert.ToBase64String(Encoding.UTF8.GetBytes(json));
@@ -72,7 +72,7 @@ public class NewKeyTests
     public async Task An_issuers_text_must_be_allowed()
     {
         var certificate = Convert.ToBase64String(TestKeys.IssuerCertificate);
-        var site = Convert.ToBase64String(await Certificates.CreateSiteAsync(TestKeys.Site, "shop.example", TestKeys.NotBefore, TestKeys.NotAfter));
+        var site = Convert.ToBase64String(await Certificates.CreateVerifierAsync(TestKeys.Site, "shop.example", TestKeys.NotBefore, TestKeys.NotAfter));
         IssuerDescription.Parse(Encode($$"""{"issuer_id":"https://id.example","lifetime_weeks":2,"certificates":["{{certificate}}"]}"""));
         foreach (var text in new[]
         {

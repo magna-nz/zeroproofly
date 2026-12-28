@@ -51,7 +51,7 @@ public class ZeroKnowledgeTests
     private static Core.TrustedIssuer Trusted(string id, byte[] certificate, params MdocClaim[] claims) => TestVerifier.Issuer(id, [certificate], claims);
     private static Core.TrustedIssuer Trusted(string id, byte[][] certificates, params MdocClaim[] claims) => TestVerifier.Issuer(id, certificates, claims);
 
-    private static TestVerifier NewSite(IZeroKnowledgeProofs? proofs = null, bool encrypts = true)
+    private static TestVerifier NewTestVerifier(IZeroKnowledgeProofs? proofs = null, bool encrypts = true)
     {
         var site = new TestVerifier { Trust = new([Trusted(TestVerifier.IssuerId, AgeIssuer, MdocClaim.AgeOver18), Trusted(ClubId, ClubIssuer, TestVerifier.Member)], []) };
         site.Options = site.Options with { Proofs = proofs ?? new StandIn(), EncryptAnswers = encrypts };
@@ -107,7 +107,7 @@ public class ZeroKnowledgeTests
     [InlineData(false)]
     public async Task Accepts_a_proof_once(bool encrypts)
     {
-        var site = NewSite(encrypts: encrypts);
+        var site = NewTestVerifier(encrypts: encrypts);
         var asked = await AskAsync(site);
         var code = Asked.Code(await asked.SendAsync(new Answer().For(asked)));
         var result = await site.CompleteAsync(code);
@@ -119,7 +119,7 @@ public class ZeroKnowledgeTests
     [Fact]
     public async Task Accepts_two_facts_from_two_issuers()
     {
-        var site = NewSite();
+        var site = NewTestVerifier();
         var asked = await AskAsync(site, Both);
         var ids = asked.Jwt.Claims.GetProperty("dcql_query").GetProperty("credentials").EnumerateArray().Select(c => c.GetProperty("id").GetString()!).ToArray();
         var reply = await asked.SendAsync(Asked.Token(
@@ -134,12 +134,12 @@ public class ZeroKnowledgeTests
     public async Task Answers_as_big_as_real_ones_reach_the_check_and_bigger_ones_do_not()
     {
         var proofs = new StandIn();
-        var site = NewSite(proofs);
+        var site = NewTestVerifier(proofs);
         // The padding breaks the stand-in's proof, so InvalidProof shows that every size limit let it through.
         Assert.Equal(ProofFailure.InvalidProof, (await ResultAsync(site, new Answer { Padding = 400_000 })).Failure);
         Assert.Equal(1, proofs.Calls);
         // More than any real proof, but within the limit for the whole body.
-        Assert.Equal(ProofFailure.Malformed, (await ResultAsync(NewSite(proofs, encrypts: false), new Answer { Padding = 525_000 })).Failure);
+        Assert.Equal(ProofFailure.Malformed, (await ResultAsync(NewTestVerifier(proofs, encrypts: false), new Answer { Padding = 525_000 })).Failure);
         Assert.Equal(1, proofs.Calls);
         var asked = await AskAsync(site);
         Assert.Equal(400, (await asked.SendAsync(new Answer { Padding = 700_000 }.For(asked))).Status);
@@ -149,7 +149,7 @@ public class ZeroKnowledgeTests
     [Fact]
     public async Task Asks_for_the_proof_systems_in_the_form_that_Multipaz_reads()
     {
-        var claims = (await AskAsync(NewSite())).Jwt.Claims;
+        var claims = (await AskAsync(NewTestVerifier())).Jwt.Claims;
         var entry = claims.GetProperty("dcql_query").GetProperty("credentials")[0];
         Assert.Equal("mso_mdoc_zk", entry.GetProperty("format").GetString());
         var expected = JsonNode.Parse($$"""
@@ -196,7 +196,7 @@ public class ZeroKnowledgeTests
     [MemberData(nameof(BadAnswers))]
     public async Task Refuses(string problem, ProofFailure expected)
     {
-        Assert.Equal(ProofFailure.None, (await ResultAsync(NewSite(), new Answer())).Failure); // The control.
+        Assert.Equal(ProofFailure.None, (await ResultAsync(NewTestVerifier(), new Answer())).Failure); // The control.
         var extra = Cbor.Text("serial-1");
         var answer = problem switch
         {
@@ -229,13 +229,13 @@ public class ZeroKnowledgeTests
             "bytes after the response" => new Answer { AfterAll = [0] },
             _ => throw new ArgumentException(problem),
         };
-        Assert.Equal(expected, (await ResultAsync(NewSite(), answer)).Failure);
+        Assert.Equal(expected, (await ResultAsync(NewTestVerifier(), answer)).Failure);
     }
 
     [Fact]
     public async Task Refuses_a_proof_made_for_another_request()
     {
-        var site = NewSite();
+        var site = NewTestVerifier();
         var first = await AskAsync(site);
         var second = await AskAsync(site);
         var result = await site.CompleteAsync(Asked.Code(await second.SendAsync(new Answer().For(first))));
@@ -245,7 +245,7 @@ public class ZeroKnowledgeTests
     [Fact]
     public async Task Refuses_an_ordinary_credential()
     {
-        var site = NewSite();
+        var site = NewTestVerifier();
         var asked = await AskAsync(site);
         var credential = await IssuerSigned.CreateAsync(TestKeys.CertifiedIssuer, MdocClaim.AgeOver18, TestKeys.Device.PublicKey, ValidityPeriod.For(TestKeys.Now, 2));
         var shown = await DeviceResponse.CreateAsync(credential, TestKeys.Device, asked.Transcript);
@@ -255,7 +255,7 @@ public class ZeroKnowledgeTests
     [Fact]
     public async Task Tells_two_issuers_of_the_same_fact_apart()
     {
-        var site = NewSite();
+        var site = NewTestVerifier();
         var other = NewIssuer();
         site.Trust = new([Trusted(TestVerifier.IssuerId, AgeIssuer, MdocClaim.AgeOver18), Trusted(ClubId, other, MdocClaim.AgeOver18)], []);
         Assert.Equal(TestVerifier.IssuerId, (await ResultAsync(site, new Answer())).Facts.Single().IssuerId);
@@ -263,7 +263,7 @@ public class ZeroKnowledgeTests
     }
 
     private static readonly MdocClaim Staff = MdocClaim.AgeOver18 with { Namespace = "eu.europa.ec.av.1.staff" };
-    private static readonly byte[] SiteAsIssuer = Certificates.CreateSiteAsync(AgeKey, "shop.example", TestKeys.NotBefore, TestKeys.NotAfter).Result;
+    private static readonly byte[] SiteAsIssuer = Certificates.CreateVerifierAsync(AgeKey, "shop.example", TestKeys.NotBefore, TestKeys.NotAfter).Result;
 
     /// <summary>
     /// What an app's own trust source could hold. A proof does not say which document type or namespace it came from, so two would let a holder pass one
@@ -278,7 +278,7 @@ public class ZeroKnowledgeTests
     {
         var good = Trusted(TestVerifier.IssuerId, AgeIssuer, MdocClaim.AgeOver18);
         var proofs = new StandIn();
-        var site = NewSite(proofs);
+        var site = NewTestVerifier(proofs);
         site.Trust = new([.. problem switch
         {
             "two document types" => new[] { Trusted(TestVerifier.IssuerId, AgeIssuer, MdocClaim.AgeOver18, TestVerifier.Member) },
@@ -302,7 +302,7 @@ public class ZeroKnowledgeTests
     [Fact]
     public async Task Another_issuers_broken_certificate_changes_nothing()
     {
-        var site = NewSite();
+        var site = NewTestVerifier();
         // The second holds the bytes of the good issuer's key, but is not a certificate for it.
         site.Trust = new([.. site.Trust.Issuers, Trusted("https://a.example", [1, 2, 3], TestVerifier.Resident), Trusted("https://b.example", [1, .. AgeKey.PublicKey, 3], TestVerifier.Resident)], []);
         Assert.Equal(ProofFailure.None, (await ResultAsync(site, new Answer())).Failure);
@@ -316,7 +316,7 @@ public class ZeroKnowledgeTests
         foreach (var bad in new TrustSnapshot?[] { null, new(null!, []), new([null!], []), new([good with { Issuer = null! }], []), new([good with { AllowedClaims = null! }], []),
             new([good with { Issuer = good.Issuer with { Certificates = null! } }], []), new([good with { Issuer = good.Issuer with { IssuerId = null! } }], []) })
         {
-            var site = NewSite();
+            var site = NewTestVerifier();
             site.Trust = bad!;
             Assert.Equal(ProofFailure.TrustUnavailable, (await ResultAsync(site, new Answer())).Failure);
         }
@@ -336,7 +336,7 @@ public class ZeroKnowledgeTests
         {
             foreach (var issuers in new Core.TrustedIssuer[][] { [bad!, good], [good, bad!] })
             {
-                var site = NewSite();
+                var site = NewTestVerifier();
                 site.Trust = new(issuers, []);
                 Assert.Equal(ProofFailure.None, (await ResultAsync(site, new Answer())).Failure);
             }
@@ -346,7 +346,7 @@ public class ZeroKnowledgeTests
     [Fact]
     public async Task A_fact_that_is_missing_from_the_list_is_the_trust_sources_fault()
     {
-        var site = NewSite();
+        var site = NewTestVerifier();
         site.Trust = new([Trusted(TestVerifier.IssuerId, AgeIssuer, MdocClaim.AgeOver18, null!)], []);
         Assert.Equal(ProofFailure.TrustUnavailable, (await ResultAsync(site, new Answer())).Failure);
     }
@@ -361,7 +361,7 @@ public class ZeroKnowledgeTests
     public async Task Accepts_a_replaced_certificate_only_while_its_credentials_last(int weeksLater, bool isAccepted)
     {
         var next = NewIssuer(startWeek: 4);
-        var site = NewSite();
+        var site = NewTestVerifier();
         site.Trust = new([Trusted(TestVerifier.IssuerId, [next, AgeIssuer], MdocClaim.AgeOver18)], []);
         site.Clock.Now = TestKeys.Now.AddDays(7 * weeksLater);
         var time = site.Clock.Now.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
@@ -397,7 +397,7 @@ public class ZeroKnowledgeTests
     public async Task Gives_up_on_a_check_that_hangs(string kind)
     {
         var proofs = new Hanging(kind);
-        var site = NewSite(proofs);
+        var site = NewTestVerifier(proofs);
         var asked = await AskAsync(site);
         var reply = asked.SendAsync(new Answer().For(asked));
         await proofs.Started.WaitAsync(TimeSpan.FromSeconds(20));
@@ -440,7 +440,7 @@ public class ZeroKnowledgeTests
             mayGoOn.Wait(TimeSpan.FromMinutes(1));
         });
         var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var site = NewSite(new Custom(ct =>
+        var site = NewTestVerifier(new Custom(ct =>
         {
             started.TrySetResult(ct.IsCancellationRequested);
             throw new IOException("Too late.");
@@ -464,7 +464,7 @@ public class ZeroKnowledgeTests
     public async Task Two_checks_that_hang_are_given_up_together()
     {
         var proofs = new Hanging("ignores");
-        var site = NewSite(proofs);
+        var site = NewTestVerifier(proofs);
         var asked = await AskAsync(site, Both);
         var reply = asked.SendAsync(Asked.Token(("f0", new Answer().For(asked)), ("f1", new Answer { Claim = TestVerifier.Member, Certificate = ClubIssuer }.For(asked))));
         for (var i = 0; i < 2; i++) Assert.True(await proofs.Started.WaitAsync(TimeSpan.FromSeconds(20)), "The second check waited for the first.");
@@ -479,7 +479,7 @@ public class ZeroKnowledgeTests
     {
         foreach (var bad in new[] { 0, 1 })
         {
-            var site = NewSite();
+            var site = NewTestVerifier();
             var asked = await AskAsync(site, Both);
             var result = await site.CompleteAsync(Asked.Code(await asked.SendAsync(Asked.Token(
                 ("f0", new Answer { ProvedTime = bad == 0 ? "2026-12-01T10:30:00Z" : null }.For(asked)),
@@ -501,7 +501,7 @@ public class ZeroKnowledgeTests
     public async Task Does_not_stop_a_check_that_has_ended()
     {
         var calls = 0;
-        var site = NewSite(new Custom(ct =>
+        var site = NewTestVerifier(new Custom(ct =>
         {
             ct.Register(() => Interlocked.Increment(ref calls));
             return Task.FromResult(true);
@@ -535,7 +535,7 @@ public class ZeroKnowledgeTests
         static async Task GiveUpAsync()
         {
             var (started, end) = (new SemaphoreSlim(0), new SemaphoreSlim(0));
-            var site = NewSite(new Custom(async ct =>
+            var site = NewTestVerifier(new Custom(async ct =>
             {
                 ct.Register(() => throw new IOException("late-failure"));
                 started.Release();
@@ -557,7 +557,7 @@ public class ZeroKnowledgeTests
     public async Task Reads_the_list_of_proof_systems_only_once()
     {
         var proofs = new Custom(_ => Task.FromResult(true));
-        var site = NewSite(proofs);
+        var site = NewTestVerifier(proofs);
         _ = site.Verifier;
         proofs.Ids = () => throw new IOException("Gone.");
         Assert.Equal(ProofFailure.None, (await ResultAsync(site, new Answer())).Failure);
@@ -567,7 +567,7 @@ public class ZeroKnowledgeTests
     [Fact]
     public async Task Ignores_unknown_fields_around_the_answer()
     {
-        var site = NewSite(encrypts: false);
+        var site = NewTestVerifier(encrypts: false);
         var asked = await AskAsync(site);
         var form = asked.Form(Asked.Token(("proof", new Answer().For(asked))));
         form["extra"] = "1";
@@ -577,7 +577,7 @@ public class ZeroKnowledgeTests
     [Fact]
     public async Task Refuses_an_issuer_whose_certificate_ended()
     {
-        var site = NewSite();
+        var site = NewTestVerifier();
         var ended = NewIssuer(end: TestKeys.Now);
         site.Trust = new([Trusted(TestVerifier.IssuerId, ended, MdocClaim.AgeOver18)], []);
         Assert.Equal(ProofFailure.UntrustedIssuer, (await ResultAsync(site, new Answer { Certificate = ended })).Failure);
@@ -585,14 +585,14 @@ public class ZeroKnowledgeTests
 
     [Fact]
     public async Task Says_when_the_check_itself_failed() =>
-        Assert.Equal(ProofFailure.CheckUnavailable, (await ResultAsync(NewSite(new StandIn { Failure = new IOException("Gone.") }), new Answer())).Failure);
+        Assert.Equal(ProofFailure.CheckUnavailable, (await ResultAsync(NewTestVerifier(new StandIn { Failure = new IOException("Gone.") }), new Answer())).Failure);
 
     /// <summary>Many checks that never yield would otherwise take the threads that the app answers its visitors with.</summary>
     [Fact]
     public async Task A_check_has_its_own_thread()
     {
         var proofs = new Watching();
-        Assert.Equal(ProofFailure.None, (await ResultAsync(NewSite(proofs), new Answer())).Failure);
+        Assert.Equal(ProofFailure.None, (await ResultAsync(NewTestVerifier(proofs), new Answer())).Failure);
         Assert.False(proofs.WasOnSharedThread);
     }
 
@@ -612,7 +612,7 @@ public class ZeroKnowledgeTests
     public async Task A_result_lasts_two_minutes_after_a_late_answer_and_a_slow_check()
     {
         var proofs = new Hanging("blocks");
-        var site = NewSite(proofs);
+        var site = NewTestVerifier(proofs);
         var asked = await AskAsync(site);
         site.Clock.Now += TimeSpan.FromSeconds(119);
         var reply = asked.SendAsync(new Answer { Time = "2026-12-22T10:31:59Z" }.For(asked));
@@ -630,7 +630,7 @@ public class ZeroKnowledgeTests
         var site = new TestVerifier();
         site.Options = site.Options with { Proofs = null! };
         Assert.ThrowsAny<ArgumentException>(() => site.Verifier);
-        Assert.Throws<ArgumentException>(() => NewSite(new StandIn { SystemIds = null! }).Verifier);
+        Assert.Throws<ArgumentException>(() => NewTestVerifier(new StandIn { SystemIds = null! }).Verifier);
     }
 
     [Theory]
@@ -641,5 +641,5 @@ public class ZeroKnowledgeTests
     [InlineData("longfellow-libzk-v1_7_1_4151_4096_8d07")]
     [InlineData("longfellow-libzk-v1_x_1_4151_4096_8d079211715200ff06c5109639245502bfe94aa869908d31176aae4016182121")]
     public void Refuses_proof_systems_it_cannot_describe(params string[] ids) =>
-        Assert.Throws<ArgumentException>(() => NewSite(new StandIn { SystemIds = ids }).Verifier);
+        Assert.Throws<ArgumentException>(() => NewTestVerifier(new StandIn { SystemIds = ids }).Verifier);
 }

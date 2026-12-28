@@ -78,7 +78,7 @@ public static class VerifierHosting
             provider =>
             {
                 Read(provider).RequireAllowedEnvironment();
-                return Read(provider).Keys(setup.Keys, host, docType: null, clock => NewKey.ForSiteAsync(host, clock: clock), now => now + provider.GetRequiredService<OpenIdVerifierOptions>().RequestLifetime);
+                return Read(provider).Keys(setup.Keys, host, docType: null, clock => NewKey.ForVerifierAsync(host, clock: clock), now => now + provider.GetRequiredService<OpenIdVerifierOptions>().RequestLifetime);
             },
             provider => (ITrustSource?)provider.GetService<CombinedTrust>() ?? provider.GetService<ITrustSource>()
                 ?? throw new InvalidOperationException("No issuer is trusted. Call Trust or TrustEuAgeList in AddZeroProoflyVerifier, or register an ITrustSource."),

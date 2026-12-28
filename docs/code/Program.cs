@@ -21,7 +21,7 @@ try
 {
     var bank = (await StartAsync(Bank.Build, "id.example")).Services.GetRequiredService<OpenIdIssuer>();
     var club = (await StartAsync(Club.Build, "club.example")).Services.GetRequiredService<OpenIdIssuer>();
-    var (bankText, clubText) = (await Bank.TextForSitesAsync(bank), await Bank.TextForSitesAsync(club));
+    var (bankText, clubText) = (await Bank.TextForVerifiersAsync(bank), await Bank.TextForVerifiersAsync(club));
     await StartAsync(Shop.Build, "shop.example", "--ZeroProofly:Verifier:Issuers:ExampleBank", bankText, "--ZeroProofly:Verifier:Issuers:ExampleClub", clubText);
 
     // The signed list says the same as the shop's settings, so the wallet uses it.

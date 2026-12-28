@@ -95,7 +95,7 @@ public class HostingTests
     {
         var (builder, logs) = LiveApp.CreateBuilder("Development");
         var issuer = await NewKeyAsync(k => Certificates.CreateIssuerAsync(k, "Test", MdocClaim.AgeOver18.DocType, Monday, Monday.AddYears(1)));
-        var site = await NewKeyAsync(k => Certificates.CreateSiteAsync(k, "shop.example", Monday, Monday.AddYears(1)));
+        var site = await NewKeyAsync(k => Certificates.CreateVerifierAsync(k, "shop.example", Monday, Monday.AddYears(1)));
         var trust = new StaticTrustSource(new([], []));
         builder.Services.AddSingleton<ISecretSource>(new StaticSecretSource(new Dictionary<string, IReadOnlyList<byte[]>> { ["zeroproofly-nonce-keys"] = [new byte[32]] }));
         builder.Services.AddSingleton<ITransactionStore>(new InMemoryTransactionStore());

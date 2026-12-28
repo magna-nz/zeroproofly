@@ -95,7 +95,7 @@ public class AnswerTests
     public async Task A_credential_works_from_its_first_second_until_its_last(string time, ProofFailure expected)
     {
         // A site certificate that is good for all of these times.
-        _site.Keys = new([new CertifiedKey(TestKeys.Site, await Certificates.CreateSiteAsync(TestKeys.Site, "shop.example", TestKeys.NotBefore.AddDays(-7), TestKeys.NotAfter))], []);
+        _site.Keys = new([new CertifiedKey(TestKeys.Site, await Certificates.CreateVerifierAsync(TestKeys.Site, "shop.example", TestKeys.NotBefore.AddDays(-7), TestKeys.NotAfter))], []);
         _site.Clock.Now = DateTimeOffset.Parse(time);
         var asked = await _site.AskAsync();
         await AssertResultAsync(expected, await asked.SendAsync(await asked.ProveAsync()));

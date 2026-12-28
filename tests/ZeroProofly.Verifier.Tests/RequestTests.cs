@@ -170,7 +170,7 @@ public class RequestTests
     [Theory, MemberData(nameof(BadKeys))]
     public async Task No_request_is_made_without_a_good_certificate(string problem)
     {
-        Task<byte[]> Make(string host, DateTimeOffset from, DateTimeOffset to) => Certificates.CreateSiteAsync(TestKeys.Site, host, from, to);
+        Task<byte[]> Make(string host, DateTimeOffset from, DateTimeOffset to) => Certificates.CreateVerifierAsync(TestKeys.Site, host, from, to);
         var (from, to) = (TestKeys.NotBefore, TestKeys.NotAfter);
         var certificate = problem switch
         {
@@ -216,7 +216,7 @@ public class RequestTests
     [Fact]
     public async Task The_health_check_tries_the_current_key_and_not_an_older_one()
     {
-        var older = await Certificates.CreateSiteAsync(TestKeys.Issuer, "shop.example", TestKeys.NotBefore.AddDays(-70), TestKeys.NotAfter);
+        var older = await Certificates.CreateVerifierAsync(TestKeys.Issuer, "shop.example", TestKeys.NotBefore.AddDays(-70), TestKeys.NotAfter);
         var tried = new CountingKey(TestKeys.Issuer);
         _site.Keys = new KeySet([new CertifiedKey(tried, older), .. _site.Keys.Keys], []);
         await _site.Verifier.CheckReadyAsync();

@@ -26,7 +26,7 @@ internal sealed class TestVerifier : ITrustSource, IKeyRing
     /// <summary>Each document type has its own issuer, because a proof does not say which type it came from.</summary>
     public static readonly CertifiedKey Club = NewIssuer(61, Member.DocType), City = NewIssuer(62, Resident.DocType);
     public static readonly ProofPolicy Over18 = ProofPolicy.Require(MdocClaim.AgeOver18);
-    private static readonly byte[] Certificate = Certificates.CreateSiteAsync(TestKeys.Site, "shop.example", TestKeys.NotBefore, TestKeys.NotAfter).Result;
+    private static readonly byte[] Certificate = Certificates.CreateVerifierAsync(TestKeys.Site, "shop.example", TestKeys.NotBefore, TestKeys.NotAfter).Result;
 
     public TestClock Clock { get; } = new(TestKeys.Now);
     public SpyStore Store { get; }

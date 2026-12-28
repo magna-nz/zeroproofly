@@ -297,7 +297,7 @@ public class SafetyTests
         await _world.Issuer.CheckReadyAsync();
         async Task FailsAsync() => await Assert.ThrowsAnyAsync<Exception>(() => _world.Issuer.CheckReadyAsync());
 
-        var site = await Certificates.CreateSiteAsync(World.IssuerKey, "shop.example", World.Monday, World.Monday.AddYears(1));
+        var site = await Certificates.CreateVerifierAsync(World.IssuerKey, "shop.example", World.Monday, World.Monday.AddYears(1));
         var good = _world.Keys;
         _world.Keys = new([new CertifiedKey(World.IssuerKey, site)], []);
         await FailsAsync();

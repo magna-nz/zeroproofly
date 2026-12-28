@@ -60,7 +60,7 @@ public class RealSiteTests
 
     private static async Task<(WebApplication App, int Port)> StartAsync(byte[] listed, Func<byte[], byte[]> list, EuAgeList eu)
     {
-        var shop = await NewKey.ForSiteAsync("shop.example");
+        var shop = await NewKey.ForVerifierAsync("shop.example");
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseKestrelHttpsConfiguration().ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0, l => l.UseHttps(Tls)));
         builder.Logging.ClearProviders();

@@ -59,7 +59,7 @@ internal sealed class Shared
         var issuerKey = new SoftwareSigningKey(RandomNumberGenerator.GetBytes(32));
         var issuer = new CertifiedKey(issuerKey, await Certificates.CreateIssuerAsync(issuerKey, "Test", MdocClaim.AgeOver18.DocType, monday, monday.AddYears(1)));
         var siteKey = new SoftwareSigningKey(RandomNumberGenerator.GetBytes(32));
-        var site = new CertifiedKey(siteKey, await Certificates.CreateSiteAsync(siteKey, "shop.example", monday, monday.AddYears(1)));
+        var site = new CertifiedKey(siteKey, await Certificates.CreateVerifierAsync(siteKey, "shop.example", monday, monday.AddYears(1)));
         return new Shared { Issuer = issuer, Site = site, Trust = new StaticTrustSource(Trusting(issuer)) };
     }
 

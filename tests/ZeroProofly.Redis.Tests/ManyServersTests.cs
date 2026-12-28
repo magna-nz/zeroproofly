@@ -126,7 +126,7 @@ public class ManyServersTests
         var (issuerKey, siteKey) = (new SoftwareSigningKey(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)), new SoftwareSigningKey(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
         var issuerCertificate = await Certificates.CreateIssuerAsync(issuerKey, "Test", MdocClaim.AgeOver18.DocType, monday, monday.AddYears(1));
         var issuerKeys = new StaticKeyRing(new CertifiedKey(issuerKey, issuerCertificate));
-        var siteKeys = new StaticKeyRing(new CertifiedKey(siteKey, await Certificates.CreateSiteAsync(siteKey, "shop.example", monday, monday.AddYears(1))));
+        var siteKeys = new StaticKeyRing(new CertifiedKey(siteKey, await Certificates.CreateVerifierAsync(siteKey, "shop.example", monday, monday.AddYears(1))));
         var trust = new StaticTrustSource(new([new Core.TrustedIssuer(new IssuerDescription("https://id.example", 2, [issuerCertificate]), new HashSet<MdocClaim> { MdocClaim.AgeOver18 })], []));
         var secrets = new TextSecretSource(_ => Convert.ToBase64String(new byte[32]));
         var users = new Farm { Issuers = [], Sites = [] };

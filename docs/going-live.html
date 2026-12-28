@@ -85,7 +85,7 @@
 <p><strong>Use an issuer's key for one document type only, for ever.</strong> With two, someone could pass one fact off as the other. <a href="facts.html#second-issuer">Why, and what to do instead.</a></p>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Make keys, on a computer you trust</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Keys.cs">// For a verifier: its host.
-Console.WriteLine(await NewKey.ForSiteAsync("shop.example"));
+Console.WriteLine(await NewKey.ForVerifierAsync("shop.example"));
 
 // For an issuer: its name, and the document type of its facts.
 Console.WriteLine(await NewKey.ForIssuerAsync("Example Bank", "eu.europa.ec.av.1"));</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Make a nonce key</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">openssl rand -base64 32</code></pre></div><p class="rail-note">Each key prints two texts: the secret key and the public certificate. Never put the key in source control or a log.</p></div>
@@ -101,9 +101,9 @@ Console.WriteLine(await NewKey.ForIssuerAsync("Example Bank", "eu.europa.ec.av.1
 <li>Take the old key away once the new one has started. An issuer keeps the old <em>certificate</em> in the setting until its last credentials have ended.</li>
 </ol>
 <h3>Using a key service</h3>
-<p>To keep a key in a key service, such as a cloud HSM, implement <code>ISigningKey</code> and <code>IKeyRing</code>, and set <code>Keys</code> in the set-up. The service must sign with P-256 and SHA-256. <code>Certificates.CreateIssuerAsync</code> and <code>Certificates.CreateSiteAsync</code> make the certificate. There is no ready-made package for any service.</p>
+<p>To keep a key in a key service, such as a cloud HSM, implement <code>ISigningKey</code> and <code>IKeyRing</code>, and set <code>Keys</code> in the set-up. The service must sign with P-256 and SHA-256. <code>Certificates.CreateIssuerAsync</code> and <code>Certificates.CreateVerifierAsync</code> make the certificate. There is no ready-made package for any service.</p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Make replacements</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Keys.cs">Console.WriteLine(await NewKey.ForSiteAsync("shop.example", isReplacement: true));
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Make replacements</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Keys.cs">Console.WriteLine(await NewKey.ForVerifierAsync("shop.example", isReplacement: true));
 Console.WriteLine(await NewKey.ForIssuerAsync("Example Bank", "eu.europa.ec.av.1", isReplacement: true));</code></pre></div></div>
 </div>
 </section>

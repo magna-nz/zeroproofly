@@ -101,8 +101,12 @@ dotnet add package ZeroProofly.Redis</code></pre></div></div>
 {
     verifier.UseLongfellow();
     verifier.TrustEuAgeList(EuAgeList.Live); // Or EuAgeList.Test, never for real visitors.
-});</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Some countries and ages</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/EuIssuers.cs">verifier.TrustEuAgeList(EuAgeList.Live, only: ["DK"], ages: [18, 21]);</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Your code</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Shop.cs">app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =&gt;
+});</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Some countries and ages</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/EuIssuers.cs">verifier.TrustEuAgeList(EuAgeList.Live, only: ["DK"], ages: [18, 21]);</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Your code</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/EuIssuers.cs">app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (http, result) =&gt;
 {
+    if (result.Failure == ProofFailure.SeveralCredentials)
+    {
+        return Results.Redirect("/untick-one"); // "Your app sent two proofs of age. Try again, and leave only one ticked."
+    }
     if (!result.IsValid)
     {
         return Results.Redirect("/sorry");
@@ -136,7 +140,7 @@ dotnet add package ZeroProofly.Redis</code></pre></div></div>
 <div class="eyebrow">Status</div>
 <h2>What is tested, and what is not <a class="anchor" href="#tested" aria-label="Link to this section">#</a></h2>
 <p><strong>Tested:</strong> a debug build of the EU's app, on an Android emulator, sent a zero-knowledge proof through Chrome, and a verifier that trusts saved copies of the EU's test list accepts it. The released app, on a real phone, answered the <code>av://</code> link with a credential and no proof, from a test issuer, and a verifier that trusts that issuer accepts it.</p>
-<p><strong>Good to know:</strong> the debug build sometimes ignored an <code>av://</code> link while the app was already open on its home screen. Closing the app and pressing the link again helped. A person who holds proofs of age from two issuers must untick one before sharing, because the app sends both and the verifier then refuses the answer. A wallet can also open the way back in the phone's default browser. We saw this with Multipaz. A check that started in another browser then cannot finish.</p>
+<p><strong>Good to know:</strong> the debug build sometimes ignored an <code>av://</code> link while the app was already open on its home screen. Closing the app and pressing the link again helped. A person who holds proofs of age from two issuers must untick one before sharing, because the app sends both and the verifier then refuses the answer. Our example sends them to a page that says so. A wallet can also open the way back in the phone's default browser. We saw this with Multipaz. A check that started in another browser then cannot finish.</p>
 <p><strong>Not tested:</strong> the browser's API on a real phone, a country's own app, and a production EU issuer.</p>
 </div>
 </div>

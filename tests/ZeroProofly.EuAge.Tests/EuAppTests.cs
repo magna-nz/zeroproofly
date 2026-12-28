@@ -1,4 +1,3 @@
-using System.Reflection;
 using ZeroProofly.Core;
 using ZeroProofly.Core.Trust;
 using ZeroProofly.EuAge.Tests.Support;
@@ -33,12 +32,12 @@ public class EuAppTests
     }
 
     /// <summary>The site's own checker, which is internal to ZeroProofly.Verifier, so that the saved answer needs no new request.</summary>
-    private static async Task<ProofResult> CheckAsync(ITrustSource trust, Circuits circuits, ProofPolicy? policy = null)
+    private static Task<ProofResult> CheckAsync(ITrustSource trust, Circuits circuits, ProofPolicy? policy = null)
     {
-        var type = typeof(OpenIdVerifier).Assembly.GetType("ZeroProofly.Verifier.OpenId.AnswerChecker", throwOnError: true)!;
-        var checker = Activator.CreateInstance(type, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, [trust, new Clock(EuApp.AnsweredAt), circuits], null)!;
-        var check = type.GetMethod("CheckIsoAsync", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!;
-        return await (Task<ProofResult>)check.Invoke(checker, [policy ?? Over18, EuApp.Transcript, EuApp.Response, true, Ct])!;
+        var clock = new Clock(EuApp.AnsweredAt);
+        // With somewhere to mark credentials used, as a site has, although this request asked for a proof.
+        var checker = new AnswerChecker(trust, clock, circuits, new UsedCredentials(new InMemoryTransactionStore(clock), "shop.example"));
+        return checker.CheckIsoAsync(policy ?? Over18, EuApp.Transcript, EuApp.Response, relayProtected: true, Ct);
     }
 
     private static async Task<EuAgeTrustSource> TrustingAsync(EuAgeList list, byte[] xml, AuthorityChecks checks, EuAgeTrustOptions? options = null)

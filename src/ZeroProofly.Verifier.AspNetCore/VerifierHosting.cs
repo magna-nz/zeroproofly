@@ -139,7 +139,7 @@ public static class VerifierHosting
     /// <summary>
     /// A whole check behind one button, for a wallet on the same device. Make the button a form that posts to <paramref name="path"/>. The visitor comes back,
     /// and <paramref name="finish"/> decides what happens next. Add a rate limit to what this returns. For a QR code, use <see cref="BrowserProofs"/>.
-    /// If your page has a Content-Security-Policy with form-action, it must allow <c>'self' openid4vp:</c>.
+    /// If your page has a Content-Security-Policy with form-action, it must allow <c>'self' openid4vp:</c>, and <c>av:</c> for the EU's issuers.
     /// </summary>
     /// <param name="path">On this site, such as <c>/age-check</c>. <c>{path}/finish</c> is used too. It can have parts such as <c>{id}</c>, but not optional ones.</param>
     /// <exception cref="ArgumentException">The path has an optional part.</exception>

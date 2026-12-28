@@ -14,28 +14,19 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ZeroProofly.Core;
 using ZeroProofly.Core.Keys;
-using ZeroProofly.Core.Rules;
 using ZeroProofly.Core.Trust;
 using ZeroProofly.EuAge.Tests.Support;
-using ZeroProofly.Issuer.AspNetCore;
-using ZeroProofly.Issuer.OpenId;
 using ZeroProofly.Testing;
 using ZeroProofly.Verifier.AspNetCore;
 
 namespace ZeroProofly.EuAge.Tests;
 
 /// <summary>
-/// A whole check through a real site, over real TLS: a wallet collects from an issuer in the same app, and proves over 18. The site trusts that issuer only
-/// because a list of our own, read as the EU's list is, names its certificate.
+/// A whole check through a real site, over real TLS, in the EU's way: the site trusts an authority only because a list of our own, read as the EU's list is,
+/// names it, and a phone that cannot make a proof shows its credential over the <c>av://</c> link (SPEC.md section 7).
 /// </summary>
 public class RealSiteTests
 {
-    private sealed class Users : IAttributeSource
-    {
-        public Task<UserAttributes?> GetAsync(string userId, CancellationToken ct = default) =>
-            Task.FromResult<UserAttributes?>(new UserAttributes().Set("birth_date", new DateOnly(1990, 1, 1)));
-    }
-
     private static readonly X509Certificate2 Tls = MakeTls();
 
     private static X509Certificate2 MakeTls()
@@ -67,36 +58,28 @@ public class RealSiteTests
         },
     };
 
-    private static async Task<(WebApplication App, int Port, NewKey Bank)> StartAsync(Func<byte[], byte[]> list, EuAgeList eu)
+    private static async Task<(WebApplication App, int Port)> StartAsync(byte[] listed, Func<byte[], byte[]> list, EuAgeList eu)
     {
-        var bank = await NewKey.ForIssuerAsync("Bank", MdocClaim.AgeOver18.DocType);
         var shop = await NewKey.ForSiteAsync("shop.example");
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseKestrelHttpsConfiguration().ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0, l => l.UseHttps(Tls)));
         builder.Logging.ClearProviders();
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["ZeroProofly:Issuer:Key"] = bank.Key, ["ZeroProofly:Issuer:Certificate"] = bank.Certificate,
-            ["ZeroProofly:Issuer:NonceKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
-            ["ZeroProofly:Site:Key"] = shop.Key, ["ZeroProofly:Site:Certificate"] = shop.Certificate,
-        });
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["ZeroProofly:Site:Key"] = shop.Key, ["ZeroProofly:Site:Certificate"] = shop.Certificate });
         builder.Services.AddSingleton<ITransactionStore>(new InMemoryTransactionStore());
         var web = new FakeWeb();
-        web.Serve(eu.Address.AbsoluteUri, list(Convert.FromBase64String(bank.Certificate)));
+        web.Serve(eu.Address.AbsoluteUri, list(listed));
         builder.Services.AddHttpClient(EuAgeSetup.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => web);
-        builder.Services.AddZeroProoflyIssuer<Users>("https://id.example", setup => setup.Facts.Add(Fact.AgeAtLeast(18)));
         builder.Services.AddZeroProoflyVerifier("https://shop.example", setup =>
         {
             setup.Proofs = _ => new PretendProofs();
             setup.TrustEuAgeList(eu);
         });
         var app = builder.Build();
-        app.MapZeroProoflyIssuer();
         app.MapZeroProoflyVerifier();
         app.MapZeroProoflyCheck("/age-check", MdocClaim.AgeOver18, (_, result) => Results.Text(result.IsValid ? $"Welcome, from {Assert.Single(result.Facts).IssuerId}" : $"No: {result.Failure}"));
         await app.StartAsync();
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        return (app, new Uri(address).Port, bank);
+        return (app, new Uri(address).Port);
     }
 
     /// <summary>The list is read in the background, so the test waits for it.</summary>
@@ -118,56 +101,59 @@ public class RealSiteTests
         throw new TimeoutException("The list was not read.");
     }
 
-    private static async Task<string> ProveAsync(WebApplication app, int port, NewKey bank)
+    /// <summary>A phone that cannot make a proof, with one credential of the authority's, answers the site's link.</summary>
+    private static async Task<string> ShowAsync(int port, TestAgeAuthority authority)
     {
-        var description = new IssuerDescription("https://id.example", 2, [Convert.FromBase64String(bank.Certificate)]);
-        var wallet = new TestWallet(Handler(port), new StaticTrustSource(new([new TrustedIssuer(description, new HashSet<MdocClaim> { MdocClaim.AgeOver18 })], [])));
-        var offer = (await app.Services.GetRequiredService<OpenIdIssuer>().CreateOfferAsync("user", "age_over_18"))!;
-        Assert.Equal(1, await wallet.CollectAsync(offer.Link, offer.TransactionCode, 1, TestContext.Current.CancellationToken));
+        var wallet = new TestWallet(Handler(port), new StaticTrustSource(new([], []))) { CanMakeProofs = false };
+        Assert.Equal(1, authority.IssueTo(wallet, MdocClaim.AgeOver18, 1));
 
         using var browser = new HttpClient(Handler(port)) { BaseAddress = new("https://shop.example") };
         using var start = await browser.PostAsync("/age-check", null, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.SeeOther, start.StatusCode);
-        var back = (await wallet.PresentAsync(start.Headers.Location!.OriginalString, _ => true, TestContext.Current.CancellationToken))!.Split("#response_code=");
+        var link = start.Headers.Location!.OriginalString;
+        Assert.StartsWith("av://?", link); // The EU's way, as no issuer of ours is trusted.
+        var back = (await wallet.PresentAsync(link, _ => true, TestContext.Current.CancellationToken))!.Split("#response_code=");
         var page = await browser.GetStringAsync(back[0], TestContext.Current.CancellationToken);
         using var finish = await browser.PostAsync(WebUtility.HtmlDecode(Regex.Match(page, "action=\"([^\"]*)\"").Groups[1].Value),
             new FormUrlEncodedContent([new("code", back[1])]), TestContext.Current.CancellationToken);
+        Assert.Equal(0, wallet.CredentialsLeft(MdocClaim.AgeOver18));
         return await finish.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
     }
 
-    private static (EuAgeList List, Func<byte[], byte[]> Signed) OwnList(bool listsTheBank)
+    private static (EuAgeList List, Func<byte[], byte[]> Signed) OwnList()
     {
         var now = DateTimeOffset.UtcNow;
         var signer = TestList.NewSigner("Live list signer", now.AddDays(-1), now.AddYears(1));
         var list = new EuAgeList(new Uri("https://list.example/av-tl.xml"), EuAgeList.Test.ListType, [signer.RawData]);
-        return (list, bank => new TestList
+        return (list, listed => new TestList
         {
             IssuedAt = now.AddDays(-1),
             NextUpdate = now.AddDays(30),
-            Providers = [new("DK", "DK", new TestList.Service("Bank", [listsTheBank ? bank : Certs.SelfSigned().RawData], Since: now.AddDays(-1)))],
+            Providers = [new("DK", "DK", new TestList.Service("Age authority", [listed], Since: now.AddDays(-1)))],
         }.Signed(signer));
     }
 
     [Fact]
-    public async Task A_proof_from_an_issuer_on_the_list_is_accepted_through_the_real_site()
+    public async Task A_credential_from_an_authority_on_the_list_is_accepted_without_a_proof_through_the_real_site()
     {
-        var (list, signed) = OwnList(listsTheBank: true);
-        var (app, port, bank) = await StartAsync(signed, list);
+        using var authority = new TestAgeAuthority();
+        var (list, signed) = OwnList();
+        var (app, port) = await StartAsync(authority.AuthorityCertificate, signed, list);
         await using var _ = app;
         await WaitForListAsync(app);
-        var page = await ProveAsync(app, port, bank);
-        var id = $"eu-av:DK:{Convert.ToHexStringLower(SHA256.HashData(Convert.FromBase64String(bank.Certificate)))[..16]}";
-        Assert.Equal($"Welcome, from {id}", page);
+        var id = $"eu-av:DK:{Convert.ToHexStringLower(SHA256.HashData(authority.AuthorityCertificate))[..16]}";
+        Assert.Equal($"Welcome, from {id}", await ShowAsync(port, authority));
     }
 
     /// <summary>(control) The same, with another certificate on the list.</summary>
     [Fact]
-    public async Task A_proof_from_an_issuer_not_on_the_list_is_refused_through_the_real_site()
+    public async Task A_credential_from_an_authority_not_on_the_list_is_refused_through_the_real_site()
     {
-        var (list, signed) = OwnList(listsTheBank: false);
-        var (app, port, bank) = await StartAsync(signed, list);
+        using var authority = new TestAgeAuthority();
+        var (list, signed) = OwnList();
+        var (app, port) = await StartAsync(Certs.SelfSigned().RawData, signed, list);
         await using var _ = app;
         await WaitForListAsync(app);
-        Assert.Equal("No: UntrustedIssuer", await ProveAsync(app, port, bank));
+        Assert.Equal("No: UntrustedIssuer", await ShowAsync(port, authority));
     }
 }

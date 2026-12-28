@@ -85,7 +85,7 @@ app.MapZeroProoflyVerifier().RequireRateLimiting("visitors");</code></pre></div>
 <p>Your page needs one form. It must be a POST.</p>
 <p>Your code gets a <code>result</code>. If <code>result.IsValid</code> is true, the fact is proved. <strong>Remember that in your own session</strong>, because each result can be read only once.</p>
 <p>The path that you choose, plus <code>/finish</code>, is used too: here <code>/age-check</code> and <code>/age-check/finish</code>.</p>
-<p>If your page sends a Content-Security-Policy with <code>form-action</code>, it must allow <code>'self' openid4vp:</code>. Otherwise the browser does not open the wallet.</p>
+<p>If your page sends a Content-Security-Policy with <code>form-action</code>, it must allow <code>'self' openid4vp:</code>, and also <code>av:</code> if the site trusts the EU's age issuers. Otherwise the browser does not open the wallet.</p>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Your page</span><span class="cb-lang">html</span></div><pre><code class="language-html">&lt;form method="post" action="/age-check"&gt;
   &lt;button&gt;Prove I'm over 18&lt;/button&gt;

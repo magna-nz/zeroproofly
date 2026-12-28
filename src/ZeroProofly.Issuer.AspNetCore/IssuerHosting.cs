@@ -8,6 +8,7 @@ using ZeroProofly.Issuer.OpenId;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -80,7 +81,7 @@ public static class IssuerHosting
             {
                 var settings = Read(provider);
                 settings.RequireAllowedEnvironment();
-                RequireEuAgeApp(settings, setup);
+                RequireEuAgeApp(provider, setup);
                 var options = new EuAgeIssuerOptions
                 {
                     IssuerId = address, Facts = setup.Facts.Count == 0 ? setup.DefaultFacts : [.. setup.Facts], NonceSecretName = $"{Section}:NonceKey",
@@ -95,9 +96,10 @@ public static class IssuerHosting
         {
             var settings = Read(provider);
             settings.RequireAllowedEnvironment();
-            RequireEuAgeApp(settings, setup);
-            if (settings["Authority:Key"] is not null || settings["Authority:Certificate"] is not null)
-                throw new InvalidOperationException($"{Section}:Authority:Key and {Section}:Authority:Certificate are set, but UseAuthorityCertificate is not called. Never use one key for both kinds of certificate.");
+            RequireEuAgeApp(provider, setup);
+            // Any of them: a leftover one would be ignored, or the same key could be used for both kinds.
+            if (SetUnder(provider, "Authority") is { } setting)
+                throw new InvalidOperationException($"{setting} is set, but UseAuthorityCertificate is not called. Never use one key for both kinds of certificate.");
             var options = new OpenIdIssuerOptions { IssuerId = address, Facts = [.. setup.Facts], NonceSecretName = $"{Section}:NonceKey" };
             var keys = settings.Keys(setup.Keys, host: null, DocType(), clock => NewKey.ForIssuerAsync("Development", DocType(), clock: clock),
                 now => ValidityPeriod.For(now, new OpenIdIssuerOptions { IssuerId = address, Facts = [] }.LifetimeWeeks).ValidUntil);
@@ -109,11 +111,15 @@ public static class IssuerHosting
     }
 
     /// <summary>So that the EU's settings are not ignored by mistake.</summary>
-    private static void RequireEuAgeApp(Settings settings, IssuerSetup setup)
+    private static void RequireEuAgeApp(IServiceProvider provider, IssuerSetup setup)
     {
-        if (setup.WalletAttestation is null && settings["EuAge:TrustedAttesters"] is not null)
-            throw new InvalidOperationException($"{Section}:EuAge:TrustedAttesters is set, but ForEuAgeApp, from ZeroProofly.EuAge.Issuer, is not called.");
+        if (setup.WalletAttestation is null && SetUnder(provider, "EuAge") is { } setting)
+            throw new InvalidOperationException($"{setting} is set, but ForEuAgeApp, from ZeroProofly.EuAge.Issuer, is not called.");
     }
+
+    /// <summary>The name of a setting with a value under <c>ZeroProofly:Issuer:&lt;part&gt;</c>, if there is one.</summary>
+    private static string? SetUnder(IServiceProvider provider, string part) =>
+        provider.GetRequiredService<IConfiguration>().GetSection($"{Section}:{part}").AsEnumerable().FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.Value)).Key;
 
     /// <summary>The document signing key and certificates, checked now, so that a wrong one stops the app from starting.</summary>
     private static DocumentSigner AuthoritySigner(IServiceProvider provider, Settings settings, IssuerSetup setup, AuthoritySetup authority)
@@ -121,6 +127,8 @@ public static class IssuerHosting
         if (setup.Keys is not null || settings["Key"] is not null || settings["Certificate"] is not null)
             throw new InvalidOperationException($"{Section}:Key, {Section}:Certificate and Keys are for weekly self-signed certificates. With UseAuthorityCertificate, use {Section}:Authority:Key and {Section}:Authority:Certificate. Never use one key for both.");
         if (authority.Key is null && settings["Authority:Key"] is null) throw new InvalidOperationException($"{Section}:Authority:Key is not set. It is the document signing key, 32 bytes in base64.");
+        if (authority.Key is not null && settings["Authority:Key"] is not null)
+            throw new InvalidOperationException($"{Section}:Authority:Key is set, and a key service is given too. Use one of them.");
         if (settings["Authority:Certificate"] is null) throw new InvalidOperationException($"{Section}:Authority:Certificate is not set. It is the document signing certificate from your authority, in base64 DER.");
         try
         {

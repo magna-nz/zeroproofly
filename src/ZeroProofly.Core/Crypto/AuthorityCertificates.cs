@@ -40,6 +40,12 @@ internal static class AuthorityCertificates
     /// </summary>
     private static readonly string[] SigningPurposes = ["1.0.18013.5.1.2", "2.5.29.37.0", "1.3.130.2.0.0.1.2"];
 
+    /// <summary>
+    /// True if the certificate says that it is for signing mdocs, as ISO 18013-5 Annex B requires of a document signing certificate. Our weekly certificates
+    /// never do, and damage cannot make one say so.
+    /// </summary>
+    public static bool NamesMdocSigning(AuthorityCertificate certificate) => certificate.Purposes is { } purposes && purposes.Any(SigningPurposes.Contains);
+
     private static readonly DerObjectIdentifier[] Known =
     [
         X509Extensions.BasicConstraints, X509Extensions.KeyUsage, X509Extensions.ExtendedKeyUsage, X509Extensions.SubjectKeyIdentifier,

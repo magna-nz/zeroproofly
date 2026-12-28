@@ -116,6 +116,7 @@ public class AuthorityIssuerHostingTests
         Assert.True(reply.Status == 200, reply.Body);
 
         var credentials = JsonElement.Parse(reply.Body).GetProperty("credentials").EnumerateArray().Select(c => Base64Url.Decode(c.GetProperty("credential").GetString()!)).ToArray();
+        Assert.Equal(devices.Length, credentials.Length); // Zip below would hide a short or long reply.
         return [.. credentials.Zip(devices, (bytes, device) =>
         {
             var parsed = IssuerSigned.Parse(bytes);
@@ -190,12 +191,28 @@ public class AuthorityIssuerHostingTests
         Assert.Contains(problem, error.Message);
     }
 
-    [Fact]
-    public async Task Authority_settings_without_UseAuthorityCertificate_stop_the_app_from_starting()
+    [Theory]
+    [InlineData("Authority:Certificate")]
+    [InlineData("Authority:Key")]
+    [InlineData("Authority:CaCertificate")] // Any of them, so that a leftover one is not ignored.
+    [InlineData("Authority:Anything:Else")]
+    [InlineData("EuAge:TrustedAttesters")]
+    [InlineData("EuAge:Anything")]
+    public async Task Authority_or_EU_settings_without_UseAuthorityCertificate_stop_the_app_from_starting(string name)
     {
         var settings = SetupTests.Good();
-        settings["ZeroProofly:Issuer:Authority:Certificate"] = Convert.ToBase64String(Signer.Certificate);
-        Assert.Contains("UseAuthorityCertificate is not called", (await Assert.ThrowsAsync<InvalidOperationException>(() => SetupTests.StartAsync(settings))).Message);
+        settings[$"ZeroProofly:Issuer:{name}"] = Convert.ToBase64String(Signer.Certificate);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => SetupTests.StartAsync(settings));
+        Assert.Contains($"ZeroProofly:Issuer:{name} is set", error.Message);
+        Assert.Contains(name.StartsWith("EuAge", StringComparison.Ordinal) ? "ForEuAgeApp" : "UseAuthorityCertificate is not called", error.Message);
+    }
+
+    [Fact]
+    public async Task A_key_service_and_the_key_setting_together_stop_the_app_from_starting()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => SetupTests.StartAsync(Settings(), issuer: setup =>
+            setup.UseAuthorityCertificate(authority => authority.Key = _ => new SoftwareSigningKey(Signer.Key))));
+        Assert.Contains("Authority:Key is set, and a key service is given too", error.Message);
     }
 
     [Fact]

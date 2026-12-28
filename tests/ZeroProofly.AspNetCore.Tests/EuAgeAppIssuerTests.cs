@@ -211,7 +211,9 @@ public class EuAgeAppIssuerTests
             var (credentialStatus, reply) = await PostAsync("/credential", new StringContent(body.ToJsonString(), new MediaTypeHeaderValue("application/json")),
                 new() { ["Authorization"] = $"DPoP {accessToken}", ["DPoP"] = await DpopAsync("/credential", accessToken) });
             Assert.True(credentialStatus == HttpStatusCode.OK, reply.ToString());
-            return [.. reply.GetProperty("credentials").EnumerateArray().Zip(devices, (c, d) => (Base64Url.Decode(c.GetProperty("credential").GetString()!), d))];
+            var credentials = reply.GetProperty("credentials");
+            Assert.Equal(count, credentials.GetArrayLength()); // Zip below would hide a short or long reply.
+            return [.. credentials.EnumerateArray().Zip(devices, (c, d) => (Base64Url.Decode(c.GetProperty("credential").GetString()!), d))];
         }
     }
 

@@ -330,6 +330,12 @@ public class SafetyTests
         _world.KeyFailure = new HttpRequestException("private detail");
         (await wallet.SendCredentialAsync()).AssertError("temporarily_unavailable", 503);
         Assert.Equal("Something the issuer depends on failed with HttpRequestException.", _world.LastRefusal.Detail);
+        // Even an InvalidOperationException from a key service is its own, not one of the issuer's reasons, so its message is not shown either.
+        _world.KeyFailure = new InvalidOperationException("private detail");
+        (await wallet.SendCredentialAsync()).AssertError("temporarily_unavailable", 503);
+        Assert.Equal("Something the issuer depends on failed with InvalidOperationException.", _world.LastRefusal.Detail);
+        Assert.Same(_world.KeyFailure, await Assert.ThrowsAsync<InvalidOperationException>(() => _world.Issuer.CheckReadyAsync()));
+        _world.KeyFailure = new HttpRequestException("private detail");
         Assert.True(_world.LastRefusal.IsFault);
 
         (await _world.Issuer.TokenAsync(null, default, [])).AssertError("invalid_request");

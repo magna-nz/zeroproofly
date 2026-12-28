@@ -124,17 +124,38 @@ public sealed class IssuerSigned
         return writer.Encode();
     }
 
-    /// <summary>Checks the issuer signature and every digest over the received bytes. Does not check trust or dates.</summary>
-    public bool VerifyIssuer()
+    /// <summary>
+    /// Checks the issuer signature, with the key of the certificate in <c>x5chain</c>, and every digest over the received bytes. That certificate may be one
+    /// of our weekly self-signed ones (SPEC.md section 4), or a document signing certificate from an authority (section 6) whose Extended Key Usage allows
+    /// signing mdocs, as ISO 18013-5 requires. Checks the signature only: <b>not</b> that the certificate is trusted, nor any dates, because anyone can make
+    /// a certificate and sign with it. Nor, for an authority's certificate, that its other bytes are as the authority signed them: that needs the
+    /// authority's certificate, which a verifier checks it against.
+    /// </summary>
+    public bool VerifyIssuer() => IssuerKey(CertificateDer) is { } publicKey && VerifyIssuer(publicKey);
+
+    /// <summary>Null if the certificate is neither kind.</summary>
+    private static byte[]? IssuerKey(byte[] der)
     {
         try
         {
-            return VerifyIssuer(Certificates.Read(CertificateDer).PublicKey);
+            return Certificates.Read(der).PublicKey;
         }
         catch (FormatException)
         {
-            return false;
         }
+        Crypto.AuthorityCertificate certificate;
+        try
+        {
+            certificate = Crypto.AuthorityCertificates.Read(der);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+        // The purpose too, so that one of our weekly certificates that was changed is not taken for an authority's: ours never names one.
+        var isSigner = Crypto.AuthorityCertificates.NamesMdocSigning(certificate) && !certificate.IsAuthority && certificate.SignedWithEs256
+            && !certificate.HasUnknownLimit && (certificate.KeyUsage is not { } usage || (usage & Org.BouncyCastle.Asn1.X509.KeyUsage.DigitalSignature) != 0);
+        return isSigner ? certificate.PublicKey : null;
     }
 
     /// <summary>The same for a key that is known, whatever certificate the credential holds.</summary>

@@ -88,6 +88,33 @@ internal sealed class Grants(string issuerId, ITransactionStore store, TimeProvi
         return null;
     }
 
+    /// <summary>For a record that must outlive every credential and certificate. The stores take a date this far away.</summary>
+    private static readonly DateTimeOffset Never = new(9999, 12, 31, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>
+    /// Call before signing. Remembers, for ever, which kind of certificate a key signs with: weekly or an authority's. Unlike the document type, this is not
+    /// allowed to lapse, because a key that was retired and is brought back years later must still not sign with the other kind. Returns the other kind if
+    /// the key has signed with it, and then it must not sign.
+    /// </summary>
+    public async Task<string?> ClaimKindAsync(byte[] publicKey, string kind, CancellationToken ct)
+    {
+        if (await FindKindAsync(publicKey, ct).ConfigureAwait(false) is { } known) return known == kind ? null : known;
+        var key = KeyKind(publicKey);
+        if (await store.TryAddAsync(key, key, Encoding.UTF8.GetBytes(kind), Never, ct: ct).ConfigureAwait(false)) return null;
+        var found = await FindKindAsync(publicKey, ct).ConfigureAwait(false) ?? throw new InvalidOperationException("The store lost a key's kind of certificate.");
+        return found == kind ? null : found;
+    }
+
+    /// <summary>The kind of certificate that a key has signed with, if that is another one. Only looks.</summary>
+    public async Task<string?> FindOtherKindAsync(byte[] publicKey, string kind, CancellationToken ct) =>
+        await FindKindAsync(publicKey, ct).ConfigureAwait(false) is { } known && known != kind ? known : null;
+
+    private async Task<string?> FindKindAsync(byte[] publicKey, CancellationToken ct) =>
+        await store.GetAsync(KeyKind(publicKey), ct).ConfigureAwait(false) is { } saved ? Encoding.UTF8.GetString(saved) : null;
+
+    /// <summary>Without the issuer's ID, as for the document type.</summary>
+    private static byte[] KeyKind(byte[] publicKey) => StoreKey.Hash("zeroproofly-key-kind", Convert.ToHexString(publicKey));
+
     private int[] KeyYears() => [clock.GetUtcNow().UtcDateTime.Year + 1, clock.GetUtcNow().UtcDateTime.Year];
 
     private async Task<string?> FindKeyTypeAsync(byte[] publicKey, int year, CancellationToken ct) =>
@@ -112,9 +139,10 @@ internal sealed class Grants(string issuerId, ITransactionStore store, TimeProvi
         await TakeSlotAsync(Hash("attempts", code), MaxCodeAttempts, MarkEnd(clock.GetUtcNow() + OfferLifetime), ct).ConfigureAwait(false);
 
     /// <summary>Takes one of today's batches for this user and fact. Null if none is left. Give it back if no batch was issued.</summary>
-    public async Task<byte[]?> TakeBatchAsync(string userId, string factId, int maxPerDay, CancellationToken ct)
+    /// <param name="now">The time that the batch's dates are for, so that it counts for the same day.</param>
+    public async Task<byte[]?> TakeBatchAsync(string userId, string factId, int maxPerDay, DateTimeOffset now, CancellationToken ct)
     {
-        var today = clock.GetUtcNow().UtcDateTime.Date;
+        var today = now.UtcDateTime.Date;
         var day = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         // An hour longer, for a server whose clock is a little behind.
         var expiresAt = new DateTimeOffset(today.AddDays(1), TimeSpan.Zero).AddHours(1);

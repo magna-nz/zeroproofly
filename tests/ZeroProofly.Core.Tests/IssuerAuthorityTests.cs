@@ -109,6 +109,10 @@ public class IssuerAuthorityTests
             TestKeys.Device.PublicKey, ValidityPeriod.ForDay(TestKeys.Now, 3));
         var credential = IssuerSigned.Parse(bytes);
         Assert.True(credential.VerifyIssuer(key.PublicKey));
+        // The public check too, with the key of the certificate in x5chain, which is not one of our self-signed ones.
+        Assert.True(credential.VerifyIssuer());
+        bytes[^1] ^= 1;
+        Assert.False(IssuerSigned.Parse(bytes).VerifyIssuer());
         Assert.Equal([("age_over_18", 0L, (object?)true), ("age_over_21", 1L, true), ("age_over_65", 2L, false)], credential.Items.Select(i => (i.Element, i.DigestId, i.Value)));
         Assert.Equal(3, credential.Items.Select(i => Convert.ToHexString(i.Random)).Distinct().Count());
         Assert.Empty(credential.UnknownFields);
@@ -149,9 +153,26 @@ public class IssuerAuthorityTests
         Assert.Equal(ds, reader.ReadByteString()); // Not an array: no authority's certificate with it.
     }
 
-    private static (SoftwareSigningKey Key, byte[] Certificate) Signer()
+    [Theory]
+    [InlineData("1.0.18013.5.1.2", true)]
+    [InlineData("2.5.29.37.0", true)]
+    [InlineData("1.3.130.2.0.0.1.2", true)] // The EU reference issuer's spelling, which verifiers take too.
+    [InlineData(null, false)] // Otherwise one of our weekly certificates that was changed could pass for an authority's.
+    [InlineData("1.3.6.1.5.5.7.3.1", false)]
+    public async Task The_public_check_takes_an_authoritys_certificate_only_if_it_says_it_signs_mdocs(string? purpose, bool verified)
     {
-        var ds = TestAuthority.Signer(Ca, extra: MdocSigning);
+        var (key, ds) = Signer(purpose is null ? [] : [new X509EnhancedKeyUsageExtension([new Oid(purpose)], false)]);
+        var credential = IssuerSigned.Parse(await IssuerSigned.CreateWithAuthorityAsync(new CertifiedKey(key, ds), [(MdocClaim.AgeOver18, true)],
+            TestKeys.Device.PublicKey, ValidityPeriod.ForDay(TestKeys.Now, 3)));
+        Assert.True(credential.VerifyIssuer(key.PublicKey));
+        Assert.Equal(verified, credential.VerifyIssuer());
+    }
+
+    private static (SoftwareSigningKey Key, byte[] Certificate) Signer() => Signer([MdocSigning]);
+
+    private static (SoftwareSigningKey Key, byte[] Certificate) Signer(X509Extension[] extra)
+    {
+        var ds = TestAuthority.Signer(Ca, extra: extra);
         using var ecdsa = ds.GetECDsaPrivateKey()!;
         return (new SoftwareSigningKey(ecdsa.ExportParameters(true).D!), ds.Der());
     }

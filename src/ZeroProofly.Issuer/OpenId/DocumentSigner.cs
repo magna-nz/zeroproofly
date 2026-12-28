@@ -29,13 +29,22 @@ public sealed class DocumentSigner
         }
         if (!checkedCertificate.PublicKey!.AsSpan().SequenceEqual(key.PublicKey)) throw new ArgumentException("The document signing certificate is for another key.", nameof(key));
         (Key, NotBefore, NotAfter) = (key, checkedCertificate.NotBefore, checkedCertificate.NotAfter);
+        if (AuthorityCertificate is not null)
+        {
+            var authority = AuthorityCertificates.Read(AuthorityCertificate); // Already checked above.
+            (AuthorityNotBefore, AuthorityNotAfter) = (authority.NotBefore, authority.NotAfter);
+        }
     }
 
     public ISigningKey Key { get; }
     public byte[] Certificate { get; }
     public byte[]? AuthorityCertificate { get; }
+    /// <summary>When the document signing certificate is valid.</summary>
     public DateTimeOffset NotBefore { get; }
     public DateTimeOffset NotAfter { get; }
+    /// <summary>When the authority's certificate is valid, if it was given. A verifier refuses a credential once either has ended, so both must cover it.</summary>
+    public DateTimeOffset? AuthorityNotBefore { get; }
+    public DateTimeOffset? AuthorityNotAfter { get; }
 
     internal CertifiedKey Certified => new(Key, Certificate);
 }

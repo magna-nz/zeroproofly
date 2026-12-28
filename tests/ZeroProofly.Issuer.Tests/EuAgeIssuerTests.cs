@@ -283,6 +283,9 @@ public class EuAgeIssuerTests
             // The same names in the same order for everyone, so that the credential tells nothing by its shape.
             Assert.Equal([("age_over_18", 0L, (object?)over18), ("age_over_21", 1L, over21)], IssuerSigned.Parse(bytes).Items.Select(i => (i.Element, i.DigestId, i.Value)));
             Assert.True(IsSignedBy(bytes, signer.Certificate));
+            Assert.True(IssuerSigned.Parse(bytes).VerifyIssuer()); // With the certificate's key, although it is not self-signed.
+            bytes[^1] ^= 1; // The last byte of the signature.
+            Assert.False(IssuerSigned.Parse(bytes).VerifyIssuer());
         }
     }
 
@@ -350,5 +353,84 @@ public class EuAgeIssuerTests
         var (world, _) = EuWorld(Options with { WalletAttestation = null });
         var wallet = await Wallet.ReadyAsync(world);
         Assert.Equal(2, CredentialTests.Read((await wallet.SendCredentialAsync()).AssertOk()).Length);
+    }
+
+    [Fact]
+    public async Task A_key_brought_back_years_later_still_never_signs_with_the_other_kind_of_certificate()
+    {
+        var storeClock = new TestClock(World.Start);
+        var store = new InMemoryTransactionStore(storeClock);
+        var key = Wallet.NewKey();
+        var weekly = new World(store) { Options = new() { IssuerId = World.IssuerId, Facts = [World.Over18] }, Keys = new([World.Certify(key, World.Over18.Claim.DocType, years: 6)], []) };
+        (await (await Wallet.ReadyAsync(weekly)).SendCredentialAsync()).AssertOk();
+
+        // Long after the key's document type records have expired.
+        var later = World.Start.AddYears(3);
+        storeClock.Now = later;
+        var eu = new World(store);
+        eu.Clock.Now = later;
+        var (signingKey, certificate) = NewSigner(notBefore: later.AddDays(-30), notAfter: later.AddYears(1), key: key);
+        eu.EuAge = (Options, new DocumentSigner(signingKey, certificate, Ca.RawData, eu.Clock));
+        Assert.Contains("one kind of certificate", (await Assert.ThrowsAsync<SigningKeyException>(() => eu.Issuer.CheckReadyAsync())).Message);
+        (await (await Wallet.ReadyAsync(eu)).SendCredentialAsync()).AssertError("temporarily_unavailable", 503);
+        Assert.Contains("one kind of certificate", eu.LastRefusal.Detail);
+    }
+
+    /// <summary>An authority whose own certificate ends at <paramref name="notAfter"/>, and a document signing certificate from it that lasts longer.</summary>
+    private static (DocumentSigner Signer, World World) ShortAuthority(DateTimeOffset notAfter, int months)
+    {
+        using var caKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var caRequest = new CertificateRequest("CN=Short CA", caKey, HashAlgorithmName.SHA256);
+        caRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+        caRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
+        using var ca = caRequest.CreateSelfSigned(World.Start.AddYears(-1), notAfter);
+        var key = Wallet.NewKey();
+        using var ecdsa = ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new ECPoint { X = key.PublicKey[..32], Y = key.PublicKey[32..] } });
+        var request = new CertificateRequest("CN=Test DS", ecdsa, HashAlgorithmName.SHA256);
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        using var ds = request.Create(ca.SubjectName, X509SignatureGenerator.CreateForECDsa(caKey), World.Start.AddDays(-30), World.Start.AddYears(2), RandomNumberGenerator.GetBytes(16));
+        var world = new World();
+        var signer = new DocumentSigner(key, ds.RawData, ca.RawData, world.Clock);
+        world.EuAge = (Options with { LifetimeMonths = months }, signer);
+        return (signer, world);
+    }
+
+    [Fact]
+    public async Task Credentials_never_outlast_the_authoritys_certificate()
+    {
+        var ends = Midnight.AddMonths(2).AddDays(10);
+        var (signer, tooLong) = ShortAuthority(ends, 3);
+        Assert.Equal(ends, signer.AuthorityNotAfter);
+        Assert.Contains("authority's certificate ends", Assert.Throws<ArgumentException>(tooLong.NewIssuer).Message);
+
+        var (_, world) = ShortAuthority(ends, 1);
+        var wallet = await Wallet.ReadyAsync(world);
+        (await wallet.SendCredentialAsync()).AssertOk();
+        await world.Issuer.CheckReadyAsync();
+        // Once a credential of today would outlast it, nothing is signed and the health check says why.
+        world.Clock.Now = ends.AddMonths(-1).AddDays(1);
+        Assert.Contains("authority's certificate ends", (await Assert.ThrowsAsync<SigningKeyException>(() => world.Issuer.CheckReadyAsync())).Message);
+        (await (await Wallet.ReadyAsync(world)).SendCredentialAsync()).AssertError("temporarily_unavailable", 503);
+    }
+
+    [Fact]
+    public async Task A_request_that_runs_over_midnight_has_the_dates_and_the_count_of_the_day_it_began()
+    {
+        var (world, _) = EuWorld(Options with { MaxBatchesPerDay = 1 });
+        world.Clock.Now = Midnight.AddDays(1).AddMinutes(-1);
+        var wallet = await Wallet.ReadyAsync(world);
+        var body = await wallet.BodyAsync();
+        world.OnAttributes = () =>
+        {
+            world.Clock.Now = Midnight.AddDays(1).AddSeconds(30);
+            return Task.CompletedTask;
+        };
+        var credentials = CredentialTests.Read((await wallet.SendCredentialAsync(body)).AssertOk());
+        Assert.All(credentials, c => Assert.Equal(Midnight, c.Validity.Signed));
+
+        // It counted for the day before, so the new day still has its batch.
+        world.OnAttributes = null;
+        var next = await Wallet.ReadyAsync(world);
+        Assert.All(CredentialTests.Read((await next.SendCredentialAsync()).AssertOk()), c => Assert.Equal(Midnight.AddDays(1), c.Validity.Signed));
     }
 }

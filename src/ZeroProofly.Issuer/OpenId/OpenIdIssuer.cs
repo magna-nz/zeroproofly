@@ -100,17 +100,19 @@ public sealed class OpenIdIssuer
     /// <remarks>Makes a trial signature at most once a minute, so it can be that late to notice that a key has stopped signing.</remarks>
     public async Task CheckReadyAsync(CancellationToken ct = default)
     {
+        // Outside the try: a key service's own failure is not one of our reasons, and its message is not ours to show.
+        var keys = _keys is null ? null : await _keys.GetAsync(ct).ConfigureAwait(false);
         CertifiedKey signer;
         try
         {
-            signer = _keys is null ? FindAuthoritySigner(Validity(_clock.GetUtcNow()))
-                : FindSigner(await _keys.GetAsync(ct).ConfigureAwait(false), Validity(_clock.GetUtcNow()));
+            signer = keys is null ? FindAuthoritySigner(Validity(_clock.GetUtcNow())) : FindSigner(keys, Validity(_clock.GetUtcNow()));
         }
         catch (InvalidOperationException e)
         {
             throw new SigningKeyException(e.Message, e); // So that the reason can be logged.
         }
         // Only looks. Otherwise a wrong setting could use up a key that has signed nothing.
+        if (await _grants.FindOtherKindAsync(signer.Key.PublicKey, Kind, ct).ConfigureAwait(false) is { } otherKind) throw new SigningKeyException(WrongKind(otherKind));
         if (await _grants.FindOtherTypeAsync(signer.Key.PublicKey, KeyType, ct).ConfigureAwait(false) is { } other) throw new SigningKeyException(WrongType(other));
         await _trial.CheckAsync(signer.Key, ct).ConfigureAwait(false);
         await _nonces.CreateAsync(ct).ConfigureAwait(false);
@@ -338,14 +340,15 @@ public sealed class OpenIdIssuer
         var keyProofs = KeyProofs.Check(request.Proofs, _options.MaxBatchSize, _options.IssuerId, dpop.PublicKey, _clock.GetUtcNow());
         var nonce = await _nonces.CheckAsync(keyProofs.Nonce, ct).ConfigureAwait(false) ?? throw RefusedException.InvalidNonce("The nonce is forged or expired.");
 
-        var (validity, attributes) = await FindAsync(grant.UserId, fact, ct).ConfigureAwait(false)
+        // One time for the dates, the rules and the day's count, so that a request that runs over midnight cannot mix two days.
+        var now = _clock.GetUtcNow();
+        var (validity, attributes) = await FindAsync(grant.UserId, fact, now, ct).ConfigureAwait(false)
             ?? throw new RefusedException("credential_request_denied", "The fact is no longer true.");
         var signer = await GetSignerAsync(validity, ct).ConfigureAwait(false);
         // Every age, true or false, so that all credentials have the same elements, and their number tells nothing. Each is true for the whole time.
-        var now = _clock.GetUtcNow();
         var ages = _ages?.Select(age => (age.Claim, age.Rule.Evaluate(attributes, now, validity.ValidUntil) == Truth.True)).ToArray();
 
-        var batch = await _grants.TakeBatchAsync(grant.UserId, grant.FactId, _options.MaxBatchesPerDay, ct).ConfigureAwait(false)
+        var batch = await _grants.TakeBatchAsync(grant.UserId, grant.FactId, _options.MaxBatchesPerDay, now, ct).ConfigureAwait(false)
             ?? throw new RefusedException("temporarily_unavailable", "The user has had today's batches of this fact.", 429);
         var isIssued = false;
         try
@@ -385,14 +388,18 @@ public sealed class OpenIdIssuer
     }
 
     /// <summary>The dates to issue with, if the fact is true for all of the time the credential could be used. Otherwise null.</summary>
-    private async Task<ValidityPeriod?> FindValidityAsync(string userId, Fact fact, CancellationToken ct) =>
-        await FindAsync(userId, fact, ct).ConfigureAwait(false) is { } found ? found.Validity : null;
-
-    /// <summary>The same, and the attributes it was decided on.</summary>
-    private async Task<(ValidityPeriod Validity, UserAttributes Attributes)?> FindAsync(string userId, Fact fact, CancellationToken ct)
+    private async Task<ValidityPeriod?> FindValidityAsync(string userId, Fact fact, CancellationToken ct)
     {
         var attributes = await _attributes.GetAsync(userId, ct).ConfigureAwait(false);
-        var now = _clock.GetUtcNow();
+        return Decide(attributes, fact, _clock.GetUtcNow())?.Validity;
+    }
+
+    /// <summary>The same at a given time, and the attributes it was decided on.</summary>
+    private async Task<(ValidityPeriod Validity, UserAttributes Attributes)?> FindAsync(string userId, Fact fact, DateTimeOffset now, CancellationToken ct) =>
+        Decide(await _attributes.GetAsync(userId, ct).ConfigureAwait(false), fact, now);
+
+    private (ValidityPeriod Validity, UserAttributes Attributes)? Decide(UserAttributes? attributes, Fact fact, DateTimeOffset now)
+    {
         var validity = Validity(now);
         return attributes is not null && fact.Rule.Evaluate(attributes, now, validity.ValidUntil) == Truth.True ? (validity, attributes) : null;
     }
@@ -401,15 +408,17 @@ public sealed class OpenIdIssuer
 
     private async Task<CertifiedKey> GetSignerAsync(ValidityPeriod validity, CancellationToken ct)
     {
+        var keys = _keys is null ? null : await _keys.GetAsync(ct).ConfigureAwait(false); // Outside the try, as in CheckReadyAsync.
         CertifiedKey signer;
         try
         {
-            signer = _keys is null ? FindAuthoritySigner(validity) : FindSigner(await _keys.GetAsync(ct).ConfigureAwait(false), validity);
+            signer = keys is null ? FindAuthoritySigner(validity) : FindSigner(keys, validity);
         }
         catch (InvalidOperationException e)
         {
             throw RefusedException.Unavailable(e.Message);
         }
+        if (await _grants.ClaimKindAsync(signer.Key.PublicKey, Kind, ct).ConfigureAwait(false) is { } otherKind) throw RefusedException.Unavailable(WrongKind(otherKind));
         if (await _grants.ClaimKeyAsync(signer.Key.PublicKey, KeyType, ct).ConfigureAwait(false) is { } other) throw RefusedException.Unavailable(WrongType(other));
         return signer;
     }
@@ -424,6 +433,12 @@ public sealed class OpenIdIssuer
 
     private const string AuthorityMark = " with an authority's certificate";
 
+    /// <summary>The kind of certificate, which the store keeps for each key for ever (see <see cref="Grants.ClaimKindAsync"/>).</summary>
+    private string Kind => _signer is null ? "weekly" : "authority";
+
+    private string WrongKind(string other) =>
+        $"The current key has signed with {other} certificates, not {Kind} ones. A key signs with one kind of certificate only, so this needs a new key.";
+
     /// <summary>What to say if a key has signed another type. The certificates alone cannot show this, once the old one is gone.</summary>
     private string WrongType(string other) => $"The current key has signed credentials of {other}, not {KeyType}. "
         + (_signer is null && !other.EndsWith(AuthorityMark, StringComparison.Ordinal) ? "A new document type needs a new key." : "A key signs with one kind of certificate only, so this needs a new key.");
@@ -435,6 +450,11 @@ public sealed class OpenIdIssuer
             throw new InvalidOperationException($"The document signing certificate starts at {signer.NotBefore:u}, after the credentials of today would ({validity.Signed:u}). It can sign from the next day.");
         if (signer.NotAfter < validity.ValidUntil)
             throw new InvalidOperationException($"The document signing certificate ends at {signer.NotAfter:u}, before the credentials of today would ({validity.ValidUntil:u}). Get a new one, or set a shorter lifetime.");
+        // Verifiers check the authority's dates too, so a credential must not outlast it either.
+        if (signer.AuthorityNotBefore > validity.Signed)
+            throw new InvalidOperationException($"The authority's certificate starts at {signer.AuthorityNotBefore:u}, after the credentials of today would ({validity.Signed:u}). It can sign from the next day.");
+        if (signer.AuthorityNotAfter < validity.ValidUntil)
+            throw new InvalidOperationException($"The authority's certificate ends at {signer.AuthorityNotAfter:u}, before the credentials of today would ({validity.ValidUntil:u}). Get a new one, or set a shorter lifetime.");
         return signer.Certified;
     }
 

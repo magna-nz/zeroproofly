@@ -43,7 +43,7 @@ Two proofs from one credential cannot be matched, so two verifiers cannot find o
 
 ## Packages
 
-Nothing is on NuGet yet.
+They are on [NuGet](https://www.nuget.org/packages?q=ZeroProofly), as previews.
 
 | Package | What it is for |
 |---|---|
@@ -78,7 +78,7 @@ dotnet run --project samples/Over18
 
 It runs an issuer, a shop and a pretend wallet on your computer. The proofs in it are pretend ones, which hide nothing. [samples/Issuer](samples/Issuer) and [samples/Website](samples/Website) are two apps to copy, and [samples/Website.Tests](samples/Website.Tests) shows how to test them.
 
-Nothing is on NuGet yet, so [refer to the projects in your copy](https://magna-nz.github.io/zeroproofly/install.html#your-app) for now.
+To use it in your own app, [add the packages](https://magna-nz.github.io/zeroproofly/install.html#your-app).
 
 ## Verifier
 

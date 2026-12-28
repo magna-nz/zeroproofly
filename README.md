@@ -11,7 +11,7 @@
   <img src="docs/how-it-works.gif" alt="Animation in five steps. A bank checks its own records and gives Alice's wallet a signed credential that says over 18. A wine shop asks if she is over 18. She agrees, and her wallet makes a new proof. The shop learns only that the answer is yes and that her bank signed it. Another site gets a different proof, and nothing in the two proofs shows that both came from Alice." width="820" />
 </div>
 
-> **This is a preview.** Nobody outside the project has reviewed its security. It has been tried on an Android emulator, but not yet on a real phone. Nothing is on NuGet yet. Do not rely on it for anything important. See [what works](STATUS.md) and the [limits](https://magna-nz.github.io/zeroproofly/security.html#limits).
+> **This is currently in preview.** See [what works](STATUS.md) and the [limits](https://magna-nz.github.io/zeroproofly/security.html#limits).
 
 ## What it is
 

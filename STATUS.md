@@ -1,6 +1,6 @@
 # Where ZeroProofly is at
 
-Last updated 28 December 2026. Every pull request that changes something here updates this page. [SPEC.md](SPEC.md) says how it works.
+Last updated 28 December 2026. Every pull request that changes something here updates this page. [SPEC.md](SPEC.md) says how it works, and [OPEN.md](OPEN.md) lists open questions and loose ends.
 
 **In short:** ZeroProofly is a .NET library for issuers and verifiers. It is not a wallet, and nothing in it runs on a phone. The issuer, the verifier and their tests work, also with a real wallet library and real proofs. It is a preview: nothing is on NuGet, nobody outside the project has reviewed it, and it has been tried on an Android emulator but not yet on a real phone.
 
@@ -38,7 +38,7 @@ Last updated 28 December 2026. Every pull request that changes something here up
 ## Not planned for now
 
 - Accepting a credential sent without a proof from our own issuers. Only the EU's issuers' are accepted that way
-- Checking which wallet app collects a credential
+- Checking which wallet app collects a credential from our own issuers. EU issuers check the wallet's attestation
 - Protection from quantum computers. The proofs work only with P-256
 
 What the design cannot prevent is in [known limits](SPEC.md#12-known-limits).

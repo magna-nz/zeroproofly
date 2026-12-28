@@ -43,6 +43,11 @@ The rules of `SPEC.md` section 4 then apply to every proof. A document signing c
 - An issuer that uses more than 3 new certificates in 30 days is reported, not refused. To refuse its proofs, set `blockAboveLimit: true`.
 - A certificate that names no revocation list counts as not revoked, because there is nothing to check. The EU does not require revocation. So `refuseUnknownRevocation: true` does **not** refuse such a certificate. One that names only lists that cannot be fetched here, such as LDAP, is unknown.
 
+## Good to know
+
+- **The first fetch:** the list is first fetched when the site first checks a proof, so EU proofs are refused with `TrustUnavailable` for the first moments after the app starts.
+- **Revocation lists can tell an issuer something.** The site fetches each certificate's revocation list from the address in it, in the background. An issuer that gave each person a certificate of their own, with an address of its own, would learn roughly when that person's credential was shown. That is the same risk as an issuer marking people with certificates of their own: the count of new certificates warns about it.
+
 ## What it does not do
 
 - **It does not put an issuer on the list.** Only the Commission does that, for issuers that a member state notifies.

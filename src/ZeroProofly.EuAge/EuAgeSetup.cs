@@ -33,7 +33,8 @@ public static class EuAgeSetup
     /// </param>
     /// <param name="blockAboveLimit">Refuse a proof from a provider that has used too many new certificates, with <c>UntrustedIssuer</c>.</param>
     /// <exception cref="ArgumentException">A country or an age is not allowed.</exception>
-    /// <exception cref="InvalidOperationException">It was already called. Also when the app starts, if the site's own <see cref="ITrustSource"/> has issuers with an authority.</exception>
+    /// <exception cref="InvalidOperationException">It was already called.</exception>
+    /// <remarks>If the site's own <see cref="ITrustSource"/> also has issuers with an authority, every proof is refused with <c>TrustUnavailable</c>, and an error is logged.</remarks>
     public static void TrustEuAgeList(this SiteSetup site, EuAgeList list, IReadOnlyCollection<string>? only = null, IReadOnlyCollection<int>? ages = null,
         bool refuseUnknownRevocation = false, bool blockAboveLimit = false)
     {

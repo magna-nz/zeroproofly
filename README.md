@@ -32,31 +32,25 @@ It uses **zero-knowledge proofs**.
 
 Two proofs from one credential cannot be matched, so two sites cannot find out that they met the same person. [The science](https://magna-nz.github.io/zeroproofly/science.html) explains how, and [How it works](https://magna-nz.github.io/zeroproofly/how-it-works.html) goes step by step.
 
-## Compared with other ways
+## Packages
 
-| Way to check | What the site learns | Can sites match the person across sites? | What the site must keep safe | What the person needs |
-|---|---|---|---|---|
-| A photo of an ID document | All of the document: name, date of birth, number, photo, often the address | Yes, by name or document number | Copies of ID documents, or whatever its provider keeps | The document and a camera |
-| A selfie, with a face age estimate | An estimate of the age, which can be wrong near the limit | Yes, if a picture or data of the face is kept | Pictures of faces, unless they are deleted at once | A camera |
-| A login or identity check by another company, such as a bank or an ID provider | What that company passes on, often a name or an account number | Yes, if the company gives the same number to every site. The company also sees each site that asks | What it is passed | An account with that company |
-| A digital credential shown without a proof | Only the element asked for, and also the issuer's signature, the wallet's key and the dates | Yes, if the wallet shows the same credential twice: the signature and the key repeat. Unless it uses a new credential each time | Little, but those values can mark the person | A wallet app |
-| **ZeroProofly** | The one fact, which issuer vouches for it, and the time | No. Two proofs from one credential cannot be matched | Nothing that names the person | A wallet app that makes Longfellow proofs, and a credential from an issuer that the site trusts |
+Nothing is on NuGet yet.
 
-With every way, cookies, accounts and IP addresses still identify people. With ZeroProofly, the issuer does not learn where the credential is used, but the wallet does.
+| Package | What it is for |
+|---|---|
+| `ZeroProofly.Issuer.AspNetCore` | Giving people credentials, from an ASP.NET Core app |
+| `ZeroProofly.Verifier.AspNetCore` | Asking for a fact and checking the proof, in an ASP.NET Core app |
+| `ZeroProofly.Longfellow` | Checking real proofs, on Linux x64 |
+| `ZeroProofly.EuAge` | Accepting the EU's age verification app, by trusting the issuers on the EU's list |
+| `ZeroProofly.Redis` | Shared storage, for an app on more than one server |
+| `ZeroProofly.Testing` | Testing without a phone, with a pretend wallet |
 
 ## Wallets
 
-**The EU's age verification app**
-
-- **A proof from it holds.** On 28 December 2026, a debug build of its release 2026.11-1, on an Android emulator, sent a ZeroProofly site a zero-knowledge proof that `ZeroProofly.Longfellow` accepts, and a site that trusts the EU's test list accepts it. CI keeps that answer as a test.
-- **Sites can trust its issuers**, with `ZeroProofly.EuAge`. A site then meets the EU's age verification rules for sites, except the issuer list, which is for issuers. When a phone cannot make a proof, the site sees the credential. Not tried: the real app sending a credential without a proof, the released app on a real phone, and a production issuer. Our issuers cannot give credentials to the app, and the EU has not approved or reviewed this project. [The details](https://magna-nz.github.io/zeroproofly/standards.html#wallets)
-
-**Multipaz**
-
-- **Its library, 0.103.0, works with ZeroProofly** in the [interop test](interop/README.md): it collects from our issuers and proves to our sites. Our [Android test app](interop/android/README.md) is built with it, and passed 33 checks on an emulator.
-- **It is a library for building wallets.** A real wallet still needs its own screens, consent, PIN or fingerprint, backup, a release in the app stores, and a security review.
-
-Not tried yet: Multipaz's own wallet app, a real phone, the EU's reference wallet, wwWallet and Google Wallet.
+| Wallet | What works | Not tried yet |
+|---|---|---|
+| **The EU's age verification app** | A test build's proof holds, and a site that trusts the EU's test list with `ZeroProofly.EuAge` accepts it. Sites meet the EU's rules for sites, except the issuer list. [Details](https://magna-nz.github.io/zeroproofly/standards.html#wallets) | The released app on a real phone, a credential sent without a proof, and a production issuer. Our issuers cannot give it credentials |
+| **[Multipaz](https://github.com/openwallet-foundation/multipaz)** | Its library collects from our issuers and proves to our sites in the [interop test](interop/README.md), also in our [Android test app](interop/android/README.md) | Multipaz's own wallet app, and a real phone |
 
 ## Limits
 

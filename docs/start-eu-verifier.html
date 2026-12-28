@@ -66,7 +66,7 @@
 <li>A Linux x64 server, to <a href="checking.html">check real proofs</a>.</li>
 <li>A public HTTPS address, such as <code>https://shop.example</code>.</li>
 </ul>
-<div class="note"><p><strong>The EU's way has a privacy cost.</strong> When a phone cannot make a proof, the app sends the credential itself, as the EU's rules allow. You then see the fact, the issuer's certificate, rounded dates and a one-use device key. Your code still gets only the fact and the issuer.</p></div>
+<div class="note"><p><strong>The EU's way has a privacy cost.</strong> The app does not always send a proof. When it is opened with a link, or the phone cannot make a proof, it sends the credential itself, as the EU's rules allow. Your server then sees the fact, the issuer's certificate, rounded dates and a one-use device key, but still no name or date of birth. Your code gets only the fact and the issuer. ZeroProofly accepts this only from the EU's issuers.</p></div>
 </div>
 </div>
 </section>

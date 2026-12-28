@@ -33,8 +33,6 @@ It uses **zero-knowledge proofs**.
 
 Two proofs from one credential cannot be matched, so two verifiers cannot find out that they met the same person. [The science](https://magna-nz.github.io/zeroproofly/science.html) explains how, and [How it works](https://magna-nz.github.io/zeroproofly/how-it-works.html) goes step by step.
 
-**The EU's age app does not always send a proof.** When it is opened with a link, or the phone cannot make a proof, it sends the credential itself, as the EU's rules allow. The verifier's server then also sees its rounded dates and a one-use device key, but still no name or date of birth. ZeroProofly accepts this only from the EU's issuers. [More about this](https://magna-nz.github.io/zeroproofly/start-eu-verifier.html).
-
 ## Try it
 
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download), and no phone.
@@ -75,6 +73,8 @@ Add `ZeroProofly.Redis` to share storage between servers and keep it through a r
 | **[Multipaz](https://github.com/openwallet-foundation/multipaz)** | ✅ | ✅ |
 
 Both work on a real Android phone with their released apps, from a link. Through the browser's own wallet prompt, they have worked only on an emulator so far. [What was tested, and how](https://magna-nz.github.io/zeroproofly/standards.html#wallets).
+
+From a link, the EU's app sends the credential itself, not a proof. [What the verifier then sees](https://magna-nz.github.io/zeroproofly/start-eu-verifier.html#before).
 
 Watch each one collect a proof of age and use it in a shop:
 

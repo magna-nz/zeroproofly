@@ -14,7 +14,7 @@ using ZeroProofly.Verifier.OpenId;
 
 namespace ZeroProofly.EuAge.Tests;
 
-/// <summary><c>TrustEuAgeList</c> in an app, beside the site's own issuers. The list comes from a pretend web.</summary>
+/// <summary><c>TrustEuAgeList</c> in an app, beside the verifier's own issuers. The list comes from a pretend web.</summary>
 public class HostingTests
 {
     private static readonly NewKey Bank = NewKey.ForIssuerAsync("Bank", MdocClaim.AgeOver18.DocType).Result, Shop = NewKey.ForSiteAsync("shop.example").Result;
@@ -48,7 +48,7 @@ public class HostingTests
         public Task<SeenTrustList> KeepNewestAsync(string listId, SeenTrustList seen, CancellationToken ct = default) => history.KeepNewestAsync(listId, seen, ct);
     }
 
-    private static (WebApplication App, Logs Logs, FakeWeb Web) Build(Action<SiteSetup> site, bool ownIssuer = true, HttpStatusCode status = HttpStatusCode.OK, ITransactionStore? store = null,
+    private static (WebApplication App, Logs Logs, FakeWeb Web) Build(Action<VerifierSetup> verifier, bool ownIssuer = true, HttpStatusCode status = HttpStatusCode.OK, ITransactionStore? store = null,
         ITrustSource? ownSource = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
@@ -56,8 +56,8 @@ public class HostingTests
         builder.Logging.ClearProviders().AddProvider(logs);
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["ZeroProofly:Site:Key"] = Shop.Key, ["ZeroProofly:Site:Certificate"] = Shop.Certificate,
-            ["ZeroProofly:Site:Issuers:Bank"] = new IssuerDescription("https://id.example", 2, [Convert.FromBase64String(Bank.Certificate)]).ToText(),
+            ["ZeroProofly:Verifier:Key"] = Shop.Key, ["ZeroProofly:Verifier:Certificate"] = Shop.Certificate,
+            ["ZeroProofly:Verifier:Issuers:Bank"] = new IssuerDescription("https://id.example", 2, [Convert.FromBase64String(Bank.Certificate)]).ToText(),
         });
         builder.Services.AddSingleton(store ?? new InMemoryTransactionStore());
         builder.Services.AddSingleton<TimeProvider>(new Clock(Lists.ReadAt));
@@ -69,7 +69,7 @@ public class HostingTests
         {
             if (ownIssuer) setup.Trust("Bank", MdocClaim.AgeOver18);
             setup.Proofs = _ => new PretendProofs();
-            site(setup);
+            verifier(setup);
         });
         return (builder.Build(), logs, web);
     }
@@ -96,7 +96,7 @@ public class HostingTests
     [Fact]
     public async Task The_eus_issuers_are_trusted_beside_the_sites_own_with_its_store_and_log()
     {
-        var (app, logs, web) = Build(site => site.TrustEuAgeList(EuAgeList.Test, only: ["IS", "DK"], ages: [18, 21], refuseUnknownRevocation: true, blockAboveLimit: true));
+        var (app, logs, web) = Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test, only: ["IS", "DK"], ages: [18, 21], refuseUnknownRevocation: true, blockAboveLimit: true));
         await using var _ = app;
         Assert.NotNull(app.Services.GetRequiredService<OpenIdVerifier>());
         var snapshot = await LoadedAsync(app.Services.GetRequiredService<CombinedTrust>());
@@ -117,7 +117,7 @@ public class HostingTests
     [Fact]
     public async Task By_default_it_follows_the_eus_defaults_and_warns_about_a_missing_history()
     {
-        var (app, logs, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test), ownIssuer: false);
+        var (app, logs, _) = Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test), ownIssuer: false);
         await using var _ = app;
         var snapshot = await LoadedAsync(app.Services.GetRequiredService<CombinedTrust>());
         Assert.Empty(snapshot.Issuers);
@@ -131,7 +131,7 @@ public class HostingTests
     public async Task A_store_that_keeps_history_keeps_the_lists_sequence()
     {
         var history = new MemoryHistory();
-        var (app, logs, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test), store: new StoreWithHistory(new InMemoryTransactionStore(), history));
+        var (app, logs, _) = Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test), store: new StoreWithHistory(new InMemoryTransactionStore(), history));
         await using var _ = app;
         await LoadedAsync(app.Services.GetRequiredService<CombinedTrust>());
         Assert.Equal(19, Assert.Single(history.Saved).Value.Sequence);
@@ -141,7 +141,7 @@ public class HostingTests
     [Fact]
     public async Task Without_the_list_the_sites_own_issuers_still_work_and_without_them_nothing_is_trusted()
     {
-        var (app, _, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test), status: HttpStatusCode.InternalServerError);
+        var (app, _, _) = Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test), status: HttpStatusCode.InternalServerError);
         await using (app)
         {
             var snapshot = await app.Services.GetRequiredService<CombinedTrust>().GetAsync(TestContext.Current.CancellationToken);
@@ -149,7 +149,7 @@ public class HostingTests
             Assert.Empty(snapshot.AuthorityIssuers);
         }
 
-        var (alone, _, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test), ownIssuer: false, status: HttpStatusCode.InternalServerError);
+        var (alone, _, _) = Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test), ownIssuer: false, status: HttpStatusCode.InternalServerError);
         await using (alone)
             await Assert.ThrowsAsync<TrustUnavailableException>(async () => await alone.Services.GetRequiredService<CombinedTrust>().GetAsync(TestContext.Current.CancellationToken));
     }
@@ -157,20 +157,20 @@ public class HostingTests
     [Fact]
     public void It_can_be_called_once_with_countries_and_ages_that_are_allowed()
     {
-        Assert.Throws<InvalidOperationException>(() => Build(site =>
+        Assert.Throws<InvalidOperationException>(() => Build(verifier =>
         {
-            site.TrustEuAgeList(EuAgeList.Test);
-            site.TrustEuAgeList(EuAgeList.Live);
+            verifier.TrustEuAgeList(EuAgeList.Test);
+            verifier.TrustEuAgeList(EuAgeList.Live);
         }));
-        Assert.Throws<ArgumentException>(() => Build(site => site.TrustEuAgeList(EuAgeList.Test, only: ["dk"])));
-        Assert.Throws<ArgumentException>(() => Build(site => site.TrustEuAgeList(EuAgeList.Test, ages: [])));
-        Assert.ThrowsAny<ArgumentException>(() => Build(site => site.TrustEuAgeList(EuAgeList.Test, maxAge: TimeSpan.FromMinutes(30))));
+        Assert.Throws<ArgumentException>(() => Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test, only: ["dk"])));
+        Assert.Throws<ArgumentException>(() => Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test, ages: [])));
+        Assert.ThrowsAny<ArgumentException>(() => Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test, maxAge: TimeSpan.FromMinutes(30))));
     }
 
     [Fact]
     public async Task Once_the_list_held_is_older_than_its_maximum_age_only_the_sites_own_issuers_work()
     {
-        var (app, logs, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test, maxAge: TimeSpan.FromHours(2)));
+        var (app, logs, _) = Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test, maxAge: TimeSpan.FromHours(2)));
         await using var _ = app;
         var trust = app.Services.GetRequiredService<CombinedTrust>();
         Assert.Equal(11, (await LoadedAsync(trust)).AuthorityIssuers.Count);
@@ -213,8 +213,8 @@ public class HostingTests
     };
 
     /// <summary>
-    /// Two sets of checks for issuers with an authority cannot be merged, so the site must use one or the other. The app starts without waiting on the
-    /// site's own source, and refuses at use, with a log that says why.
+    /// Two sets of checks for issuers with an authority cannot be merged, so the verifier must use one or the other. The app starts without waiting on the
+    /// verifier's own source, and refuses at use, with a log that says why.
     /// </summary>
     [Theory]
     [InlineData(true, true)]
@@ -223,7 +223,7 @@ public class HostingTests
     public async Task A_site_whose_own_source_has_issuers_with_an_authority_starts_and_is_refused_at_use(bool issuers, bool checks)
     {
         var own = new LaterSource(WithAuthorities(issuers, checks), ready: true);
-        var (app, logs, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test), ownIssuer: false, ownSource: own);
+        var (app, logs, _) = Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test), ownIssuer: false, ownSource: own);
         await using var _ = app;
         Assert.NotNull(app.Services.GetRequiredService<OpenIdVerifier>());
         Assert.Equal(0, own.Asked); // Not while the app starts.
@@ -240,7 +240,7 @@ public class HostingTests
     public async Task One_that_has_them_only_later_is_refused_then()
     {
         var own = new LaterSource(WithAuthorities());
-        var (app, _, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test), ownIssuer: false, ownSource: own);
+        var (app, _, _) = Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test), ownIssuer: false, ownSource: own);
         await using var _ = app;
         var trust = app.Services.GetRequiredService<CombinedTrust>();
         own.Ready = true;

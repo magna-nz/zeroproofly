@@ -112,7 +112,7 @@ internal static class ZeroKnowledgeChecker
         }
     }
 
-    /// <summary>Revoked is refused. Unknown, such as a list that cannot be fetched, is accepted with a warning, as the EU says, unless the site says otherwise.</summary>
+    /// <summary>Revoked is refused. Unknown, such as a list that cannot be fetched, is accepted with a warning, as the EU says, unless the verifier says otherwise.</summary>
     /// <exception cref="FailedException"></exception>
     internal static async Task RequireNotRevokedAsync(AuthorityChecks checks, AuthorityIssuer issuer, AuthorityCertificate signer, AuthorityCertificate anchor, CancellationToken ct)
     {
@@ -143,7 +143,7 @@ internal static class ZeroKnowledgeChecker
     }
 
     /// <summary>
-    /// An issuer with an authority could give each person a certificate of their own, which every site would then see. So the new ones that each issuer
+    /// An issuer with an authority could give each person a certificate of their own, which every verifier would then see. So the new ones that each issuer
     /// uses are counted in the store, by hashes of the issuer and the certificate. Nothing about the visitor is kept, and each time is rounded up to a day.
     /// Each new certificate takes a slot for the window, also above the limit, up to <see cref="ExtraSlots"/> more, so that the count stays right as
     /// slots end at different times.

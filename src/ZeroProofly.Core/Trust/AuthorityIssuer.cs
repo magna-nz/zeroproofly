@@ -6,7 +6,7 @@ namespace ZeroProofly.Core.Trust;
 /// An issuer whose document signing certificates come from an authority, such as one on the EU's age verification list (SPEC.md section 4).
 /// It may state only <c>age_over_NN</c> in <c>eu.europa.ec.av.1</c>.
 /// </summary>
-/// <param name="IssuerId">What a site's code sees as the fact's issuer. Never the document signing certificate.</param>
+/// <param name="IssuerId">What a verifier's code sees as the fact's issuer. Never the document signing certificate.</param>
 /// <param name="Anchors">
 /// DER certificates. An authority (basicConstraints CA=true) may sign document signing certificates, with no certificate between. Any other certificate is
 /// trusted only as exactly itself, and its own issuer is not trusted.
@@ -23,7 +23,7 @@ public interface IRevocationCheck
     Task<RevocationStatus> CheckAsync(byte[] certificate, byte[]? issuer, CancellationToken ct = default);
 }
 
-/// <summary>How a site checks proofs from <see cref="AuthorityIssuer"/>s. The defaults follow the EU's.</summary>
+/// <summary>How a verifier checks proofs from <see cref="AuthorityIssuer"/>s. The defaults follow the EU's.</summary>
 public sealed record AuthorityChecks
 {
     /// <summary>Where new document signing certificates are counted. Several servers need a shared one.</summary>

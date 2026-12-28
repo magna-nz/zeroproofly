@@ -6,8 +6,8 @@ using ZeroProofly.Core.Trust;
 
 namespace ZeroProofly.Verifier.OpenId;
 
-/// <summary>Where a site remembers the credentials that were shown without a proof, which the EU calls single-use.</summary>
-/// <param name="Scope">Keeps one site's marks apart from another's in a shared store.</param>
+/// <summary>Where a verifier remembers the credentials that were shown without a proof, which the EU calls single-use.</summary>
+/// <param name="Scope">Keeps one verifier's marks apart from another's in a shared store.</param>
 internal sealed record UsedCredentials(ITransactionStore Store, string Scope);
 
 /// <summary>A credential to mark used once its answer has passed.</summary>
@@ -15,7 +15,7 @@ internal sealed record UsedCredentials(ITransactionStore Store, string Scope);
 internal sealed record UsedMark(string Credential, DateTimeOffset Until);
 
 /// <summary>
-/// A credential shown without a proof, from an issuer with an authority only (SPEC.md section 13). The site then sees the credential, so everything that a proof
+/// A credential shown without a proof, from an issuer with an authority only (SPEC.md section 13). The verifier then sees the credential, so everything that a proof
 /// would show is checked here instead, and the credential is never kept.
 /// </summary>
 internal static class PlainChecker
@@ -27,7 +27,7 @@ internal static class PlainChecker
     public static MdocClaim Claim(PlainDocument document)
     {
         var credential = document.IssuerSigned;
-        if (credential.NamespaceCount != 1 || credential.Items.Count != 1) throw new FailedException(ProofFailure.ProfileViolation); // Anything more tells the site more.
+        if (credential.NamespaceCount != 1 || credential.Items.Count != 1) throw new FailedException(ProofFailure.ProfileViolation); // Anything more tells the verifier more.
         return new MdocClaim(document.DocType, credential.Items[0].Namespace, credential.Items[0].Element);
     }
 
@@ -105,7 +105,7 @@ internal static class PlainChecker
         }
     }
 
-    /// <summary>What the EU's profile allows, and nothing else that could tell the site more.</summary>
+    /// <summary>What the EU's profile allows, and nothing else that could tell the verifier more.</summary>
     private static void RequireProfile(PlainDocument document, MdocClaim asked)
     {
         var credential = document.IssuerSigned;

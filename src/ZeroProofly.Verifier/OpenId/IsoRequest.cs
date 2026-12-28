@@ -41,7 +41,7 @@ internal static class IsoRequest
         writer.WriteTextString(claim.Namespace);
         writer.WriteStartMap(1);
         writer.WriteTextString(claim.Element);
-        writer.WriteBoolean(false); // The site does not keep it.
+        writer.WriteBoolean(false); // The verifier does not keep it.
         writer.WriteEndMap();
         writer.WriteEndMap();
         writer.WriteTextString("requestInfo");

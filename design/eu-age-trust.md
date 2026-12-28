@@ -4,7 +4,7 @@ Status: **built**, in the package `ZeroProofly.EuAge` and in `SPEC.md` sections 
 
 ## The goal
 
-A ZeroProofly site can accept a zero-knowledge proof of `age_over_18` from the EU's age verification app, or another app built from the EU's blueprint, for credentials that an issuer on the EU's age verification trusted list has signed.
+A ZeroProofly verifier can accept a zero-knowledge proof of `age_over_18` from the EU's age verification app, or another app built from the EU's blueprint, for credentials that an issuer on the EU's age verification trusted list has signed.
 
 This began as only **checking** such proofs. On 28 December 2026 the goal grew: see [the decision](#the-decision-of-28-december-2026). ZeroProofly's own issuers stay as they are. The EU's app collects only from issuers that are built into it, and that is not ours to change.
 
@@ -12,12 +12,12 @@ This began as only **checking** such proofs. On 28 December 2026 the goal grew: 
 
 ### A correction: the proof does show that a credential has not expired
 
-Earlier we said that a proof hides a credential's dates, so a site cannot tell whether a credential has expired. The second half was wrong. Longfellow's circuit checks `validFrom <= now <= validUntil`, with `now` the time that the wallet states (`lib/circuits/mdoc/mdoc_hash.h`, lines 38–39 and 202–216). The site checks that time against its own clock, give or take 5 minutes. The dates stay hidden, but an expired credential cannot make a proof that holds.
+Earlier we said that a proof hides a credential's dates, so a verifier cannot tell whether a credential has expired. The second half was wrong. Longfellow's circuit checks `validFrom <= now <= validUntil`, with `now` the time that the wallet states (`lib/circuits/mdoc/mdoc_hash.h`, lines 38–39 and 202–216). The verifier checks that time against its own clock, give or take 5 minutes. The dates stay hidden, but an expired credential cannot make a proof that holds.
 
 So the weekly certificates in `SPEC.md` section 4 are not there because of expiry. They do two other jobs:
 
 1. **A stolen issuer key** stops working within weeks. Whoever has the key can write any dates into a new credential.
-2. **An issuer cannot mark people.** A proof hides everything about the credential except the issuer's key, and the site sees the issuer's certificate. With exactly one current certificate per issuer, everyone with a credential from that issuer looks the same.
+2. **An issuer cannot mark people.** A proof hides everything about the credential except the issuer's key, and the verifier sees the issuer's certificate. With exactly one current certificate per issuer, everyone with a credential from that issuer looks the same.
 
 `SPEC.md` sections 4 and 13 gave expiry as the reason. The pull request that adds this document corrects them.
 
@@ -25,11 +25,11 @@ So the weekly certificates in `SPEC.md` section 4 are not there because of expir
 
 From the EU's technical specification (`av-doc-technical-specification`, commit `8b97287`, sections 3.4 and 4) and its Annex A:
 
-- A site **must** check that the issuer is on the trusted list that the Commission publishes. "A Relying Party can trust all Attestation Providers on the list."
+- A verifier **must** check that the issuer is on the trusted list that the Commission publishes. "A Relying Party can trust all Attestation Providers on the list."
 - The list follows ETSI TS 119 612: an XML file, signed by the Commission. Each issuer has one or more certificates, called trust anchors.
-- An issuer either has its own certificate authority or gets a document signing certificate from a qualified provider. Credentials are signed with that document signing certificate, which travels in the credential (`msoX5chain`), so the site sees it.
+- An issuer either has its own certificate authority or gets a document signing certificate from a qualified provider. Credentials are signed with that document signing certificate, which travels in the credential (`msoX5chain`), so the verifier sees it.
 - Credentials should last at most 3 months. There is no revocation. Issuers make batches of about 30, with times rounded so that they are all the same.
-- The circuits that sites may accept are published by the scheme owner separately. The specification's example uses `longfellow-libzk-v1_6_1_4096_2945_137e…`, which ZeroProofly already accepts.
+- The circuits that verifiers may accept are published by the scheme owner separately. The specification's example uses `longfellow-libzk-v1_6_1_4096_2945_137e…`, which ZeroProofly already accepts.
 
 ### The lists as they are today
 
@@ -53,17 +53,17 @@ Several have expired: Ireland's, Spain's and a Danish test certificate. One of t
 
 The EU's threat model (`AV-threat-model.md`) accepts two risks:
 
-- **T-14:** an issuer and a site that work together can identify a user. It calls this "a legal and governance problem more than a technical one".
+- **T-14:** an issuer and a verifier that work together can identify a user. It calls this "a legal and governance problem more than a technical one".
 - **T-13:** the issuer that signed a proof is visible, which usually reveals the user's country.
 
 ## What changes, and what could go wrong
 
-Today a site trusts exact certificates that change weekly. With the EU's list, a site would trust certificates that last years, and authorities that can make any number of document signing certificates.
+Today a verifier trusts exact certificates that change weekly. With the EU's list, a verifier would trust certificates that last years, and authorities that can make any number of document signing certificates.
 
 | Risk | Why it matters | What the design does |
 |---|---|---|
-| **Marking people.** An issuer with an authority can give each person, or each small group, their own document signing certificate | Every site that person visits sees the same certificate, so sites can match visits. The proof cannot stop this, because the issuer's key is public in it | A cap: a site records each new document signing certificate that it accepts per issuer, and refuses more than a few new ones in a rolling window. It also logs a warning. This does not stop an issuer and a site that work together, which the EU also accepts. But an honest site notices an issuer that tries it, and stops accepting its marked certificates |
-| **A stolen document signing key** works until its certificate ends, which can be years | Someone could make credentials that say "over 18" for anyone | Check the certificate revocation list when the certificate names one. The site fetches it on a schedule, never while a visitor waits. Follow the EU list: an issuer that is withdrawn or deprecated stops working at the next read |
+| **Marking people.** An issuer with an authority can give each person, or each small group, their own document signing certificate | Every verifier that person visits sees the same certificate, so verifiers can match visits. The proof cannot stop this, because the issuer's key is public in it | A cap: a verifier records each new document signing certificate that it accepts per issuer, and refuses more than a few new ones in a rolling window. It also logs a warning. This does not stop an issuer and a verifier that work together, which the EU also accepts. But an honest verifier notices an issuer that tries it, and stops accepting its marked certificates |
+| **A stolen document signing key** works until its certificate ends, which can be years | Someone could make credentials that say "over 18" for anyone | Check the certificate revocation list when the certificate names one. The verifier fetches it on a schedule, never while a visitor waits. Follow the EU list: an issuer that is withdrawn or deprecated stops working at the next read |
 | **A key that signs other documents.** An authority like France's may also sign identity cards or driving licences. The proof does not cover the document type | A credential of another kind could be shown as an age credential | Only accept `age_over_NN` from EU issuers. Those mean the same in ISO driving licences, EU identity documents and EU age credentials. The documents say that an `age_over_18` from the same authority's other credentials also counts |
 | **Treating the issuer of a listed certificate as trusted.** Denmark's certificate is signed by Buypass, which signs certificates for many others | Anyone with a Buypass certificate could sign "over 18" | A listed certificate that is not an authority is trusted only as itself, byte for byte. Only a listed authority may sign others, and only one level down |
 | **The XML list itself.** Signed XML is a known source of attacks, such as hiding a second document behind a valid signature | Someone could add an issuer of their own | Refuse any document type declaration and limit the size. Require exactly one signature, covering the whole document. Read the list only from the part that was checked. Pin the Commission's signing certificates. Never let the sequence go down, with the existing `TrustListSource.History` |
@@ -78,14 +78,14 @@ This is the draft as written. What was built differs in places, to follow the EU
 The core stays free of XML. The new package depends on Microsoft's `System.Security.Cryptography.Xml`.
 
 ```csharp
-site.TrustEuAgeList(EuAgeList.Live);          // or EuAgeList.Test, for the acceptance list
-site.TrustEuAgeList(EuAgeList.Live, only: ["DK", "FR"]);   // only some countries
+verifier.TrustEuAgeList(EuAgeList.Live);          // or EuAgeList.Test, for the acceptance list
+verifier.TrustEuAgeList(EuAgeList.Live, only: ["DK", "FR"]);   // only some countries
 ```
 
 - It reads and checks the list in the background, never while a visitor waits. It keeps the last good list, and refuses everything once that list has expired.
-- The Commission's signing certificates ship with the package. A site can give its own. A new signing certificate counts only if a list signed by a trusted one names it.
+- The Commission's signing certificates ship with the package. A verifier can give its own. A new signing certificate counts only if a list signed by a trusted one names it.
 - Only issuers whose status is "recognised" now, and only `age_over_NN` facts.
-- The issuer that a site's code sees is `eu-av:<country>:<hash of the listed certificate>`. It never sees the document signing certificate.
+- The issuer that a verifier's code sees is `eu-av:<country>:<hash of the listed certificate>`. It never sees the document signing certificate.
 
 ### Checking a proof from an EU issuer
 
@@ -102,18 +102,18 @@ Our own issuers keep the weekly schedule, with no change.
 ## What this does not do
 
 - **It does not put anyone on the EU's list.** That is for issuers, which a member state notifies.
-- **It cannot stop an issuer and a site that work together.** See the first risk.
+- **It cannot stop an issuer and a verifier that work together.** See the first risk.
 - **It does not make ZeroProofly's own issuers usable in the EU app.**
 
 ## The decision of 28 December 2026
 
-The draft said: **proofs only.** A credential sent without a proof would stay refused, because it shows the credential, and it is single-use only by agreement. So a ZeroProofly site would not fully meet the EU's rules, and phones that cannot make a proof would fail.
+The draft said: **proofs only.** A credential sent without a proof would stay refused, because it shows the credential, and it is single-use only by agreement. So a ZeroProofly verifier would not fully meet the EU's rules, and phones that cannot make a proof would fail.
 
-Later on the same day, that changed to: **meet all the EU's rules for sites, except the issuer list**, which is for issuers. For the EU's issuers only, a site also accepts a credential sent without a proof when a phone cannot make one, and can ask the EU's OpenID4VP way (`av://`). ZeroProofly's own issuers keep proofs only and signed requests.
+Later on the same day, that changed to: **meet all the EU's rules for verifiers, except the issuer list**, which is for issuers. For the EU's issuers only, a verifier also accepts a credential sent without a proof when a phone cannot make one, and can ask the EU's OpenID4VP way (`av://`). ZeroProofly's own issuers keep proofs only and signed requests.
 
 What that costs, and the EU accepts:
 
-- Without a proof, the site sees the credential: the `age_over_NN` element, the issuer's certificate, the dates, which the EU rounds, and a device key that is used once.
+- Without a proof, the verifier sees the credential: the `age_over_NN` element, the issuer's certificate, the dates, which the EU rounds, and a device key that is used once.
 - The `av://` link is not signed, so it can be swapped, and its answer is not encrypted.
 
 `SPEC.md` section 7 has the rules for both.
@@ -125,23 +125,23 @@ What that costs, and the EU accepts:
 3. **The real app, end to end:**
    1. Run the EU's reference app on the Android emulator. Its demo build is 188 MB, from its GitHub release `2026.11-1`, under EUPL-1.2.
    2. Collect a test credential from the EU's online test issuer.
-   3. Prove over 18 through Chrome's Digital Credentials API to a local ZeroProofly site that trusts the test list.
+   3. Prove over 18 through Chrome's Digital Credentials API to a local ZeroProofly verifier that trusts the test list.
 
    This needs Chrome and Google Play services on the emulator. We have not checked that the Digital Credentials API works there.
 4. **Not possible here:** AltID in production, which needs a Danish citizen.
 
 ## First test with the EU's app, 28 December 2026
 
-We used the EU's demo app, release `2026.11-1`, on an Android 17 emulator with Google Play: Chrome 149 and Play services 26.32. The site was ZeroProofly's sample site, run from a copy that was never committed. That copy accepted `http://localhost` and kept what the app sent.
+We used the EU's demo app, release `2026.11-1`, on an Android 17 emulator with Google Play: Chrome 149 and Play services 26.32. The verifier was ZeroProofly's sample website, run from a copy that was never committed. That copy accepted `http://localhost` and kept what the app sent.
 
 | Step | Result |
 |---|---|
 | Collect from the EU's test issuer, with the mock "national eID" | **Worked.** The app holds "Proof of Age, Age Over 18: yes", issued on 27 December 2026 and estimated to expire on 27 March 2027 |
-| The site asks through Chrome's Digital Credentials API (`org-iso-mdoc`) | **Worked.** Chrome asked "Do you trust this site with your data?" |
+| The verifier asks through Chrome's Digital Credentials API (`org-iso-mdoc`) | **Worked.** Chrome asked "Do you trust this site with your data?" |
 | Android picks a credential for our request | **Worked.** Android's picker offered the app's "Proof of Age" with "Age Over 18" |
 | The app answers | **Blocked.** "Device Not Supported. This device does not meet the security requirements needed to protect your wallet." The app's release builds refuse any device whose keys are not in secure hardware (`SplashInteractor.kt`, lines 63–66). An emulator has none. Debug builds skip this check |
 
-So the site received no answer, and we do not yet know whether the app makes a zero-knowledge proof for our request, or whether Longfellow accepts it. To find out, we need either the app built for debugging from its source, or a real Android phone.
+So the verifier received no answer, and we do not yet know whether the app makes a zero-knowledge proof for our request, or whether Longfellow accepts it. To find out, we need either the app built for debugging from its source, or a real Android phone.
 
 **Then on a real phone**, an Android 17 phone with Chrome 159 and Play services 26.49, with the same app:
 
@@ -149,7 +149,7 @@ So the site received no answer, and we do not yet know whether the app makes a z
 |---|---|
 | Set up the app, with the owner's fingerprint or face | **Worked.** On this phone it cannot be skipped |
 | Collect from the EU's test issuer | **Worked**, twice. The app holds 30 single-use proofs from one credential |
-| Chrome asks the wallet for our site | **Worked** |
+| Chrome asks the wallet for our verifier | **Worked** |
 | Android offers a credential on the phone | **Failed.** Android showed only a QR code for another device. Google Play services logged "Couldn't read registry" with `BAD_DECRYPT`: it could not decrypt its store of the credentials that wallet apps register. That still happened after a restart, and after the app registered again |
 
 The phone has other wallet apps that use the same store. We changed nothing in them or in Play services. This is a fault in Play services on that phone, not in ZeroProofly or in the EU's app.
@@ -160,14 +160,14 @@ The phone has other wallet apps that use the same store. We changed nothing in t
 |---|---|
 | Collect from the EU's test issuer | **Worked** |
 | Chrome asks, and Android offers the app's "Proof of Age" | **Worked** |
-| The app asks for its PIN and fingerprint, and shows "Online service requests: Proof of Age, Age Over 18" | **Worked.** It names no site, because the request is not signed |
-| The app answers our site | **Worked.** It sent a zero-knowledge proof of `age_over_18` for `eu.europa.ec.av.1`, 360 KB, with the circuit `longfellow-libzk-v1_7_1_4151_4096_8d07…`. Our site read the answer up to the trust check, then refused it with `UntrustedIssuer`, as it should, because it trusts no EU issuer yet |
+| The app asks for its PIN and fingerprint, and shows "Online service requests: Proof of Age, Age Over 18" | **Worked.** It names no verifier, because the request is not signed |
+| The app answers our verifier | **Worked.** It sent a zero-knowledge proof of `age_over_18` for `eu.europa.ec.av.1`, 360 KB, with the circuit `longfellow-libzk-v1_7_1_4151_4096_8d07…`. Our verifier read the answer up to the trust check, then refused it with `UntrustedIssuer`, as it should, because it trusts no EU issuer yet |
 | Longfellow checks the proof, through `ZeroProofly.Longfellow` in its Linux container | **The proof holds.** The same proof with one byte of the session transcript changed does not |
 | The credential's signer | "Age Verification DS - 003", issued by "Age Verification Issuer CA 01", the EU reference issuer's authority on the EU's test list. `openssl verify` against that list's certificate: OK. We did not check the list's own XML signature |
 
-CI keeps this answer as tests: `ZeroProofly.Longfellow.Tests` checks the proof, and `ZeroProofly.Verifier.Tests` (`EuAgeAppTests`) checks that a site reads the whole answer. Running the EU's app itself in CI would depend on the EU's online test issuer and on Google's screens, so it is not done.
+CI keeps this answer as tests: `ZeroProofly.Longfellow.Tests` checks the proof, and `ZeroProofly.Verifier.Tests` (`EuAgeAppTests`) checks that a verifier reads the whole answer. Running the EU's app itself in CI would depend on the EU's online test issuer and on Google's screens, so it is not done.
 
-So everything up to trust works with the EU's app: the request, the encryption, the answer, the proof and the mathematics. **The only missing part was the trust design in this document.** It is now built: a site that trusts saved copies of the EU's test list with `ZeroProofly.EuAge` accepts the same answer (`EuAppTests`). Not tested: the released app on a phone with working Play services, a production issuer such as Denmark's, and any browser but Chrome on Android.
+So everything up to trust works with the EU's app: the request, the encryption, the answer, the proof and the mathematics. **The only missing part was the trust design in this document.** It is now built: a verifier that trusts saved copies of the EU's test list with `ZeroProofly.EuAge` accepts the same answer (`EuAppTests`). Not tested: the released app on a phone with working Play services, a production issuer such as Denmark's, and any browser but Chrome on Android.
 
 ## Open questions
 

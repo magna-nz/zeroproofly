@@ -3,13 +3,13 @@ using Microsoft.Extensions.Logging;
 
 namespace ZeroProofly.Longfellow;
 
-/// <param name="working">Null if the site checks proofs with something else.</param>
+/// <param name="working">Null if the verifier checks proofs with something else.</param>
 internal sealed class LongfellowHealth(WorkingCheck? working, bool isDevelopment, ILogger logger) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken ct = default)
     {
         if (working is null)
-            return isDevelopment ? HealthCheckResult.Healthy() : new HealthCheckResult(context.Registration.FailureStatus, "The site does not use LongfellowProofs.");
+            return isDevelopment ? HealthCheckResult.Healthy() : new HealthCheckResult(context.Registration.FailureStatus, "The verifier does not use LongfellowProofs.");
         try
         {
             if (await working.IsReadyAsync(ct).ConfigureAwait(false)) return HealthCheckResult.Healthy();

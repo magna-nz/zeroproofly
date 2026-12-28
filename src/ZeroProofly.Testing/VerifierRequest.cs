@@ -9,14 +9,14 @@ namespace ZeroProofly.Testing;
 
 internal sealed record AskedFact(string Id, MdocClaim Claim);
 
-internal sealed record SiteReply(string Uri, string State);
+internal sealed record VerifierReply(string Uri, string State);
 
-/// <summary>A site's request, after every check that needs no user.</summary>
+/// <summary>A verifier's request, after every check that needs no user.</summary>
 /// <param name="Groups">Any one of these is enough.</param>
 /// <param name="Reply">Where to send the answer, from a link. Null for a request through the browser.</param>
 /// <param name="Origin">The page that asked, for a request through the browser.</param>
-/// <param name="EncryptionKey">Null if the site asked for an answer that is not encrypted.</param>
-internal sealed record SiteRequest(string ClientId, string Host, SiteReply? Reply, string? Origin, string Nonce, IReadOnlyList<AskedFact[]> Groups, JsonElement? EncryptionKey, DateTimeOffset ExpiresAt)
+/// <param name="EncryptionKey">Null if the verifier asked for an answer that is not encrypted.</param>
+internal sealed record VerifierRequest(string ClientId, string Host, VerifierReply? Reply, string? Origin, string Nonce, IReadOnlyList<AskedFact[]> Groups, JsonElement? EncryptionKey, DateTimeOffset ExpiresAt)
 {
     private const string ClientIdPrefix = "x509_san_dns:";
     private const string Audience = "https://self-issued.me/v2";
@@ -32,7 +32,7 @@ internal sealed record SiteRequest(string ClientId, string Host, SiteReply? Repl
         return Reply is null ? Core.Mdoc.SessionTranscript.ForBrowserApi(Origin!, Nonce, thumbprint) : Core.Mdoc.SessionTranscript.ForRedirect(ClientId, Nonce, thumbprint, Reply.Uri);
     }
 
-    public static async Task<SiteRequest> FetchAsync(WalletHttp http, string link, TimeProvider clock, CancellationToken ct)
+    public static async Task<VerifierRequest> FetchAsync(WalletHttp http, string link, TimeProvider clock, CancellationToken ct)
     {
         var query = ReadLink(link, "openid4vp");
         var clientId = query["client_id"] ?? throw Json.Refuse("The link has no client_id.");
@@ -43,9 +43,9 @@ internal sealed record SiteRequest(string ClientId, string Host, SiteReply? Repl
 
     /// <summary>For <c>openid4vp-v1-signed</c> in the browser's API.</summary>
     /// <param name="origin">What the browser says. The request must agree.</param>
-    public static SiteRequest ReadFromBrowser(string text, string origin, TimeProvider clock) => Read(text, null, origin, clock.GetUtcNow());
+    public static VerifierRequest ReadFromBrowser(string text, string origin, TimeProvider clock) => Read(text, null, origin, clock.GetUtcNow());
 
-    private static SiteRequest Read(string text, string? linkClientId, string? origin, DateTimeOffset now)
+    private static VerifierRequest Read(string text, string? linkClientId, string? origin, DateTimeOffset now)
     {
         try
         {
@@ -66,14 +66,14 @@ internal sealed record SiteRequest(string ClientId, string Host, SiteReply? Repl
         return query;
     }
 
-    private static SiteRequest ReadCore(string text, string? linkClientId, string? origin, DateTimeOffset now)
+    private static VerifierRequest ReadCore(string text, string? linkClientId, string? origin, DateTimeOffset now)
     {
         var jwt = SignedJwt.Parse(text, Type, 256 * 1024);
         var chain = jwt.Header.Required("x5c", JsonValueKind.Array, Where).Texts("x5c");
         Json.Require(chain.Length == 1, "x5c must hold one certificate.");
         var certificate = Certificates.Read(Convert.FromBase64String(chain[0]));
         Json.Require(jwt.Verify(certificate.PublicKey), $"{Where} has a wrong signature.");
-        Json.Require(certificate.NotBefore <= now && now <= certificate.NotAfter, "The site's certificate is not valid now.");
+        Json.Require(certificate.NotBefore <= now && now <= certificate.NotAfter, "The verifier's certificate is not valid now.");
 
         var claims = jwt.Claims;
         Json.Require(!claims.Has("transaction_data"), "transaction_data is not supported, and must not be ignored.");
@@ -100,7 +100,7 @@ internal sealed record SiteRequest(string ClientId, string Host, SiteReply? Repl
             ReadEncryptionKey(StrictJson.Text(claims, "response_mode"), origin is null ? "direct_post" : "dc_api", metadata), expiresAt);
     }
 
-    private static SiteReply ReadReply(JsonElement claims, string host)
+    private static VerifierReply ReadReply(JsonElement claims, string host)
     {
         var responseUri = claims.RequiredText("response_uri", Where);
         Json.Require(WalletHttp.IsHttps(responseUri, out var uri) && uri.Host == host, "response_uri must be HTTPS, on the certificate's host.");
@@ -152,7 +152,7 @@ internal sealed record SiteRequest(string ClientId, string Host, SiteReply? Repl
         var meta = entry.Required("meta", JsonValueKind.Object, "An entry");
         var type = meta.RequiredText("doctype_value", "An entry");
         Json.Require(meta.Required("zk_system_type", JsonValueKind.Array, "An entry").EnumerateArray().Any(system => StrictJson.Text(system, "id") == PretendProofs.SystemId),
-            "The site does not accept pretend proofs. In tests, set its Proofs to PretendProofs.");
+            "The verifier does not accept pretend proofs. In tests, set its Proofs to PretendProofs.");
         var claims = entry.Required("claims", JsonValueKind.Array, "An entry");
         Json.Require(claims.GetArrayLength() == 1, "Every entry must ask for exactly one claim.");
         Json.Require(!claims[0].Has("values"), "Asking for certain values is not supported.");

@@ -16,7 +16,7 @@ namespace ZeroProofly.Verifier.Tests;
 /// <summary>What an answer can prove. Each check is made to fail alone, with everything else valid.</summary>
 public class AnswerTests
 {
-    private readonly Site _site = new();
+    private readonly TestVerifier _site = new();
 
     [Theory]
     [InlineData(true)]
@@ -28,7 +28,7 @@ public class AnswerTests
         var result = await _site.CompleteAsync(Asked.Code(await asked.SendAsync(await asked.ProveAsync())));
         Assert.True(result.IsValid);
         Assert.True(result.RelayProtected);
-        Assert.Equal([new ProvedFact(MdocClaim.AgeOver18, Site.IssuerId)], result.Facts);
+        Assert.Equal([new ProvedFact(MdocClaim.AgeOver18, TestVerifier.IssuerId)], result.Facts);
         Assert.Equal(["Failure", "Facts", "RelayProtected", "IsValid"], typeof(ProofResult).GetProperties().Select(p => p.Name));
         Assert.Equal(["Claim", "IssuerId"], typeof(ProvedFact).GetProperties().Select(p => p.Name));
     }
@@ -57,7 +57,7 @@ public class AnswerTests
     {
         // The same key, name and type, in another certificate.
         var lookalike = await Certificates.CreateIssuerAsync(TestKeys.Issuer, "Test issuer", MdocClaim.AgeOver18.DocType, TestKeys.NotBefore, TestKeys.NotAfter.AddDays(1));
-        foreach (var trust in new[] { Site.Trusting(lookalike, MdocClaim.AgeOver18), Site.Trusting(TestKeys.IssuerCertificate, MdocClaim.AgeOver18 with { Element = "age_over_21" }), new TrustSnapshot([], []) })
+        foreach (var trust in new[] { TestVerifier.Trusting(lookalike, MdocClaim.AgeOver18), TestVerifier.Trusting(TestKeys.IssuerCertificate, MdocClaim.AgeOver18 with { Element = "age_over_21" }), new TrustSnapshot([], []) })
         {
             _site.Trust = trust;
             var asked = await _site.AskAsync();
@@ -69,7 +69,7 @@ public class AnswerTests
     public async Task A_credential_signed_before_a_replacement_started_is_still_accepted()
     {
         var other = await Certificates.CreateIssuerAsync(TestKeys.Site, "Newer", MdocClaim.AgeOver18.DocType, TestKeys.NotBefore.AddDays(7), TestKeys.NotAfter);
-        _site.Trust = new([new Core.TrustedIssuer(new IssuerDescription(Site.IssuerId, 2, [other, TestKeys.IssuerCertificate]), new HashSet<MdocClaim> { MdocClaim.AgeOver18 })], []);
+        _site.Trust = new([new Core.TrustedIssuer(new IssuerDescription(TestVerifier.IssuerId, 2, [other, TestKeys.IssuerCertificate]), new HashSet<MdocClaim> { MdocClaim.AgeOver18 })], []);
         _site.Clock.Now += TimeSpan.FromDays(8);
         _site.Keys = new([new CertifiedKey(TestKeys.Site, _site.Keys.Keys[0].CertificateDer)], []);
         var asked = await _site.AskAsync();
@@ -116,7 +116,7 @@ public class AnswerTests
         foreach (var encrypt in new[] { true, false })
         {
             _site.Options = _site.Options with { EncryptAnswers = encrypt };
-            var site = new Site { Options = _site.Options };
+            var site = new TestVerifier { Options = _site.Options };
             var asked = await site.AskAsync();
             var text = token.Replace("RESPONSE", Base64Url.Encode(await asked.ProveAsync()));
             var form = encrypt
@@ -159,9 +159,9 @@ public class AnswerTests
 
 public class SeveralFactsTests
 {
-    private static readonly ProofPolicy Both = ProofPolicy.AllOf(MdocClaim.AgeOver18, Site.Member);
-    private static readonly ProofPolicy Either = ProofPolicy.AnyOf(Both, ProofPolicy.Require(Site.Resident));
-    private readonly Site _site = new();
+    private static readonly ProofPolicy Both = ProofPolicy.AllOf(MdocClaim.AgeOver18, TestVerifier.Member);
+    private static readonly ProofPolicy Either = ProofPolicy.AnyOf(Both, ProofPolicy.Require(TestVerifier.Resident));
+    private readonly TestVerifier _site = new();
 
     private async Task<ProofResult> SendAsync(ProofPolicy policy, Func<Asked, Task<(string, byte[])[]>> make)
     {
@@ -172,18 +172,18 @@ public class SeveralFactsTests
     [Fact]
     public async Task Every_fact_of_a_group_is_proved()
     {
-        var result = await SendAsync(Both, async a => [("f0", await a.ProveAsync()), ("f1", await a.ProveAsync(Site.Member))]);
+        var result = await SendAsync(Both, async a => [("f0", await a.ProveAsync()), ("f1", await a.ProveAsync(TestVerifier.Member))]);
         Assert.True(result.IsValid);
-        Assert.Equal([MdocClaim.AgeOver18, Site.Member], result.Facts.Select(f => f.Claim));
+        Assert.Equal([MdocClaim.AgeOver18, TestVerifier.Member], result.Facts.Select(f => f.Claim));
     }
 
     [Fact]
     public async Task Either_group_is_enough_and_the_result_says_which()
     {
-        var first = await SendAsync(Either, async a => [("f1", await a.ProveAsync(Site.Member)), ("f0", await a.ProveAsync())]);
-        Assert.Equal([MdocClaim.AgeOver18, Site.Member], first.Facts.Select(f => f.Claim));
-        var second = await SendAsync(Either, async a => [("f2", await a.ProveAsync(Site.Resident))]);
-        Assert.Equal([Site.Resident], second.Facts.Select(f => f.Claim));
+        var first = await SendAsync(Either, async a => [("f1", await a.ProveAsync(TestVerifier.Member)), ("f0", await a.ProveAsync())]);
+        Assert.Equal([MdocClaim.AgeOver18, TestVerifier.Member], first.Facts.Select(f => f.Claim));
+        var second = await SendAsync(Either, async a => [("f2", await a.ProveAsync(TestVerifier.Resident))]);
+        Assert.Equal([TestVerifier.Resident], second.Facts.Select(f => f.Claim));
     }
 
     [Fact]
@@ -192,14 +192,14 @@ public class SeveralFactsTests
         foreach (var ids in new[] { "f0", "f1", "f0 f2", "f0 f1 f2", "proof", "" })
         {
             var result = await SendAsync(Either, async a => await Task.WhenAll(ids.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                .Select(async id => (id, await a.ProveAsync(id switch { "f1" => Site.Member, "f2" => Site.Resident, _ => MdocClaim.AgeOver18 })))));
+                .Select(async id => (id, await a.ProveAsync(id switch { "f1" => TestVerifier.Member, "f2" => TestVerifier.Resident, _ => MdocClaim.AgeOver18 })))));
             Assert.Equal(ProofFailure.WrongClaim, result.Failure);
         }
     }
 
     [Fact]
     public async Task Facts_in_each_others_place_are_refused() => Assert.Equal(ProofFailure.WrongClaim,
-        (await SendAsync(Both, async a => [("f1", await a.ProveAsync()), ("f0", await a.ProveAsync(Site.Member))])).Failure);
+        (await SendAsync(Both, async a => [("f1", await a.ProveAsync()), ("f0", await a.ProveAsync(TestVerifier.Member))])).Failure);
 
     [Fact]
     public async Task One_bad_fact_spoils_the_rest()
@@ -209,30 +209,30 @@ public class SeveralFactsTests
             var result = await SendAsync(Both, async a =>
             [
                 ("f0", await a.ProveAsync(transcript: bad == 0 ? ResponseBuilder.Transcript : null)),
-                ("f1", await a.ProveAsync(Site.Member, transcript: bad == 1 ? ResponseBuilder.Transcript : null)),
+                ("f1", await a.ProveAsync(TestVerifier.Member, transcript: bad == 1 ? ResponseBuilder.Transcript : null)),
             ]);
             Assert.Equal(ProofFailure.InvalidProof, result.Failure);
             Assert.Empty(result.Facts);
         }
-        _site.Trust = Site.Trusting(TestKeys.IssuerCertificate, MdocClaim.AgeOver18);
-        Assert.Equal(ProofFailure.UntrustedIssuer, (await SendAsync(Both, async a => [("f0", await a.ProveAsync()), ("f1", await a.ProveAsync(Site.Member))])).Failure);
+        _site.Trust = TestVerifier.Trusting(TestKeys.IssuerCertificate, MdocClaim.AgeOver18);
+        Assert.Equal(ProofFailure.UntrustedIssuer, (await SendAsync(Both, async a => [("f0", await a.ProveAsync()), ("f1", await a.ProveAsync(TestVerifier.Member))])).Failure);
     }
 
     [Fact]
     public async Task Each_fact_names_its_own_issuer()
     {
-        var result = await SendAsync(Both, async a => [("f0", await a.ProveAsync()), ("f1", await a.ProveAsync(Site.Member))]);
-        Assert.Equal([new(MdocClaim.AgeOver18, Site.IssuerId), new(Site.Member, Site.ClubId)], result.Facts);
+        var result = await SendAsync(Both, async a => [("f0", await a.ProveAsync()), ("f1", await a.ProveAsync(TestVerifier.Member))]);
+        Assert.Equal([new(MdocClaim.AgeOver18, TestVerifier.IssuerId), new(TestVerifier.Member, TestVerifier.ClubId)], result.Facts);
     }
 
     /// <summary>A proof cannot say which type it came from. So only the key of the issuer that is trusted for a fact can prove it, even with the same words in it.</summary>
     [Fact]
     public async Task An_issuer_cannot_prove_a_fact_of_another_type()
     {
-        var clubsAge = MdocClaim.AgeOver18 with { DocType = Site.Member.DocType, Namespace = Site.Member.Namespace };
+        var clubsAge = MdocClaim.AgeOver18 with { DocType = TestVerifier.Member.DocType, Namespace = TestVerifier.Member.Namespace };
         var device = new SoftwareSigningKey(TestKeys.Seed(80));
-        var credential = await IssuerSigned.CreateAsync(Site.Club, clubsAge, device.PublicKey, ValidityPeriod.For(TestKeys.Now, 2));
-        foreach (var (certificate, expected) in new[] { (Site.Club.CertificateDer, ProofFailure.UntrustedIssuer), (TestKeys.IssuerCertificate, ProofFailure.InvalidProof) })
+        var credential = await IssuerSigned.CreateAsync(TestVerifier.Club, clubsAge, device.PublicKey, ValidityPeriod.For(TestKeys.Now, 2));
+        foreach (var (certificate, expected) in new[] { (TestVerifier.Club.CertificateDer, ProofFailure.UntrustedIssuer), (TestKeys.IssuerCertificate, ProofFailure.InvalidProof) })
         {
             var asked = await _site.AskAsync();
             var answer = await PretendProofs.CreateAsync(credential, device, MdocClaim.AgeOver18, certificate, asked.Transcript, TestKeys.Now);

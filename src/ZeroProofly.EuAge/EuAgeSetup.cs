@@ -16,17 +16,17 @@ public static class EuAgeSetup
     public const string HttpClientName = "ZeroProofly.EuAge";
 
     /// <summary>
-    /// Trusts the issuers on the EU's age verification list for proofs of age, beside those of <see cref="SiteSetup.Trust"/>. The list and the issuers'
+    /// Trusts the issuers on the EU's age verification list for proofs of age, beside those of <see cref="VerifierSetup.Trust"/>. The list and the issuers'
     /// revocation lists are fetched in the background, never while a visitor waits. Warnings go to the app's log.
     /// </summary>
     /// <remarks>
     /// It follows the EU's defaults: a certificate whose revocation is unknown is accepted, and a provider that uses many new certificates, which could mark
-    /// people, is only reported. If the site's <see cref="Core.ITransactionStore"/> is also an <see cref="ITrustListHistory"/>, such as
+    /// people, is only reported. If the verifier's <see cref="Core.ITransactionStore"/> is also an <see cref="ITrustListHistory"/>, such as
     /// <c>RedisTransactionStore</c>, it keeps the list's sequence through a restart.
     /// </remarks>
     /// <param name="list"><see cref="EuAgeList.Live"/>, or <see cref="EuAgeList.Test"/> for the EU's test issuers.</param>
     /// <param name="only">Only providers from these countries, such as <c>["DK"]</c>. All if not given.</param>
-    /// <param name="ages">The ages that the site accepts, such as <c>[18]</c>. Only 18 if not given. A proof of another age is refused.</param>
+    /// <param name="ages">The ages that the verifier accepts, such as <c>[18]</c>. Only 18 if not given. A proof of another age is refused.</param>
     /// <param name="refuseUnknownRevocation">
     /// Refuse a proof whose certificate's revocation is unknown, with <c>TrustUnavailable</c>. A certificate that names no revocation list is not refused:
     /// it counts as not revoked, as the EU does not require revocation.
@@ -38,18 +38,18 @@ public static class EuAgeSetup
     /// </param>
     /// <exception cref="ArgumentException">A country, an age or the maximum age is not allowed.</exception>
     /// <exception cref="InvalidOperationException">It was already called.</exception>
-    /// <remarks>If the site's own <see cref="ITrustSource"/> also has issuers with an authority, every proof is refused with <c>TrustUnavailable</c>, and an error is logged.</remarks>
-    public static void TrustEuAgeList(this SiteSetup site, EuAgeList list, IReadOnlyCollection<string>? only = null, IReadOnlyCollection<int>? ages = null,
+    /// <remarks>If the verifier's own <see cref="ITrustSource"/> also has issuers with an authority, every proof is refused with <c>TrustUnavailable</c>, and an error is logged.</remarks>
+    public static void TrustEuAgeList(this VerifierSetup verifier, EuAgeList list, IReadOnlyCollection<string>? only = null, IReadOnlyCollection<int>? ages = null,
         bool refuseUnknownRevocation = false, bool blockAboveLimit = false, TimeSpan? maxAge = null)
     {
-        ArgumentNullException.ThrowIfNull(site);
+        ArgumentNullException.ThrowIfNull(verifier);
         ArgumentNullException.ThrowIfNull(list);
-        if (site.Authorities is not null) throw new InvalidOperationException("TrustEuAgeList was already called. Call it once.");
+        if (verifier.Authorities is not null) throw new InvalidOperationException("TrustEuAgeList was already called. Call it once.");
         var options = new EuAgeTrustOptions { Countries = only };
         if (ages is not null) options = options with { Ages = ages };
         if (maxAge is { } age) options = options with { MaxAge = age };
 
-        site.Authorities = (provider, checks) =>
+        verifier.Authorities = (provider, checks) =>
         {
             var clock = provider.GetService<TimeProvider>() ?? TimeProvider.System;
             var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger<OpenIdVerifier>();

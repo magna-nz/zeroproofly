@@ -68,7 +68,7 @@ public class PolicyTests
 
 public class RequestTests
 {
-    private readonly Site _site = new();
+    private readonly TestVerifier _site = new();
 
     [Theory]
     [InlineData(true)]
@@ -110,7 +110,7 @@ public class RequestTests
         var asked = await _site.AskAsync();
         Assert.StartsWith("openid4vp://?client_id=x509_san_dns%3Ashop.example&request_uri=https%3A%2F%2Fshop.example%2Fzeroproofly%2Frequest%2F", asked.Link);
         Assert.Equal(2, HttpUtility.ParseQueryString(new Uri(asked.Link).Query).Count);
-        foreach (var secret in new[] { asked.AnswerId, asked.Text("state"), asked.Text("nonce"), Site.Session }) Assert.DoesNotContain(secret, asked.Link);
+        foreach (var secret in new[] { asked.AnswerId, asked.Text("state"), asked.Text("nonce"), TestVerifier.Session }) Assert.DoesNotContain(secret, asked.Link);
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public class RequestTests
     [Fact]
     public async Task Several_facts_in_one_group_need_no_sets()
     {
-        var query = (await _site.AskAsync(ProofPolicy.AllOf(MdocClaim.AgeOver18, Site.Member))).Jwt.Claims.GetProperty("dcql_query");
+        var query = (await _site.AskAsync(ProofPolicy.AllOf(MdocClaim.AgeOver18, TestVerifier.Member))).Jwt.Claims.GetProperty("dcql_query");
         Assert.Equal(["f0", "f1"], query.GetProperty("credentials").EnumerateArray().Select(c => c.GetProperty("id").GetString()));
         Assert.Equal("member_v1", query.GetProperty("credentials")[1].GetProperty("claims")[0].GetProperty("path")[1].GetString());
         Assert.False(query.TryGetProperty("credential_sets", out _));
@@ -138,7 +138,7 @@ public class RequestTests
     [Fact]
     public async Task Several_groups_are_one_set_of_options()
     {
-        var policy = ProofPolicy.AnyOf(ProofPolicy.AllOf(MdocClaim.AgeOver18, Site.Member), ProofPolicy.Require(Site.Resident));
+        var policy = ProofPolicy.AnyOf(ProofPolicy.AllOf(MdocClaim.AgeOver18, TestVerifier.Member), ProofPolicy.Require(TestVerifier.Resident));
         var query = (await _site.AskAsync(policy)).Jwt.Claims.GetProperty("dcql_query");
         Assert.Equal(3, query.GetProperty("credentials").GetArrayLength());
         Assert.Equal("""[{"options":[["f0","f1"],["f2"]]}]""", query.GetProperty("credential_sets").GetRawText());
@@ -182,7 +182,7 @@ public class RequestTests
             _ => null,
         };
         _site.Keys = new KeySet(certificate is null ? [] : [new CertifiedKey(TestKeys.Site, certificate)], []);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _site.Verifier.CreateRequestAsync(Site.Session, Site.Over18, ProofFlow.SameDevice));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _site.Verifier.CreateRequestAsync(TestVerifier.Session, TestVerifier.Over18, ProofFlow.SameDevice));
         Assert.Equal(0, _site.Store.Calls);
         _site.Keys = new KeySet([new CertifiedKey(TestKeys.Site, await Make("shop.example", from, TestKeys.Now.AddSeconds(120)))], []);
         await _site.AskAsync();
@@ -240,7 +240,7 @@ public class RequestTests
     public async Task A_request_is_never_signed_by_another_key_than_its_certificates()
     {
         _site.Keys = new KeySet([new CertifiedKey(new MovingKey(), _site.Keys.Keys[0].CertificateDer)], []);
-        await Assert.ThrowsAsync<SigningKeyException>(() => _site.Verifier.CreateRequestAsync(Site.Session, Site.Over18, ProofFlow.SameDevice));
+        await Assert.ThrowsAsync<SigningKeyException>(() => _site.Verifier.CreateRequestAsync(TestVerifier.Session, TestVerifier.Over18, ProofFlow.SameDevice));
     }
 
     /// <summary>Moves to its next key once the site has compared it with the certificate.</summary>
@@ -287,15 +287,15 @@ public class RequestTests
     public async Task Bad_arguments_are_refused()
     {
         var verifier = _site.Verifier;
-        await Assert.ThrowsAsync<ArgumentNullException>(() => verifier.CreateRequestAsync(null!, Site.Over18, ProofFlow.SameDevice));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => verifier.CreateRequestAsync(null!, TestVerifier.Over18, ProofFlow.SameDevice));
         await Assert.ThrowsAsync<ArgumentNullException>(() => verifier.CreateRequestAsync("s", null!, ProofFlow.SameDevice));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => verifier.CreateRequestAsync("s", Site.Over18, (ProofFlow)2));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => verifier.CreateRequestAsync("s", TestVerifier.Over18, (ProofFlow)2));
         foreach (var session in new[] { "", new string('s', 1025) })
         {
-            await Assert.ThrowsAsync<ArgumentException>(() => verifier.CreateRequestAsync(session, Site.Over18, ProofFlow.SameDevice));
-            await Assert.ThrowsAsync<ArgumentException>(() => verifier.CompleteAsync(session, Site.Over18, null));
+            await Assert.ThrowsAsync<ArgumentException>(() => verifier.CreateRequestAsync(session, TestVerifier.Over18, ProofFlow.SameDevice));
+            await Assert.ThrowsAsync<ArgumentException>(() => verifier.CompleteAsync(session, TestVerifier.Over18, null));
         }
-        await verifier.CreateRequestAsync(new string('s', 1024), Site.Over18, ProofFlow.SameDevice);
+        await verifier.CreateRequestAsync(new string('s', 1024), TestVerifier.Over18, ProofFlow.SameDevice);
     }
 
     public static TheoryData<string, string, bool> Addresses => new()

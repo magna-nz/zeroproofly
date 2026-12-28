@@ -27,7 +27,7 @@ public sealed class NewKey
     public static Task<NewKey> ForIssuerAsync(string name, string docType, bool isReplacement = false, TimeProvider? clock = null) =>
         CreateAsync((key, start) => Certificates.CreateIssuerAsync(key, name, docType, start, start.AddYears(1)), isReplacement, clock);
 
-    /// <param name="host">The site's host, such as <c>shop.example</c>.</param>
+    /// <param name="host">The verifier's host, such as <c>shop.example</c>.</param>
     /// <param name="isReplacement">As for <see cref="ForIssuerAsync"/>.</param>
     public static Task<NewKey> ForSiteAsync(string host, bool isReplacement = false, TimeProvider? clock = null) =>
         CreateAsync((key, start) => Certificates.CreateSiteAsync(key, host, start, start.AddYears(1)), isReplacement, clock);

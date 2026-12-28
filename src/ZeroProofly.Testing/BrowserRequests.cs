@@ -9,9 +9,9 @@ namespace ZeroProofly.Testing;
 
 /// <param name="Facts">In the order of the requests for them.</param>
 /// <param name="EncryptionInfo">Exactly as received, because the transcript covers it.</param>
-/// <param name="ZkRequired">False if the site takes a credential itself from a phone that cannot make a proof, as the EU's profile allows for its issuers.</param>
-/// <param name="AcceptsPretendProofs">The site lists <see cref="PretendProofs"/>.</param>
-internal sealed record IsoSiteRequest(AskedFact[] Facts, string EncryptionInfo, byte[] Transcript, bool ZkRequired, bool AcceptsPretendProofs);
+/// <param name="ZkRequired">False if the verifier takes a credential itself from a phone that cannot make a proof, as the EU's profile allows for its issuers.</param>
+/// <param name="AcceptsPretendProofs">The verifier lists <see cref="PretendProofs"/>.</param>
+internal sealed record IsoVerifierRequest(AskedFact[] Facts, string EncryptionInfo, byte[] Transcript, bool ZkRequired, bool AcceptsPretendProofs);
 
 /// <summary>What a page gives to the browser's Digital Credentials API, read as a strict wallet would.</summary>
 internal static class BrowserRequests
@@ -39,7 +39,7 @@ internal static class BrowserRequests
         throw Json.Refuse($"The page asks in no way that this wallet knows: {IsoEncryption.Protocol} or {Signed}.");
     }
 
-    public static IsoSiteRequest ReadIso(JsonElement data, string origin)
+    public static IsoVerifierRequest ReadIso(JsonElement data, string origin)
     {
         var info = data.RequiredText("encryptionInfo", Where);
         try
@@ -50,7 +50,7 @@ internal static class BrowserRequests
             Json.Require(facts.DistinctBy(f => f.Claim).Count() == facts.Length, "It asks for the same fact twice.");
             var zkRequired = asked.Any(a => a.ZkRequired);
             var acceptsPretend = asked.All(a => a.AcceptsPretend);
-            Json.Require(acceptsPretend || !zkRequired, "The site does not accept pretend proofs. In tests, set its Proofs to PretendProofs.");
+            Json.Require(acceptsPretend || !zkRequired, "The verifier does not accept pretend proofs. In tests, set its Proofs to PretendProofs.");
             return new(facts, info, SessionTranscript.ForIsoBrowserApi(origin, info), zkRequired, acceptsPretend);
         }
         catch (Exception e) when (e is MalformedJoseException or MalformedMdocException)

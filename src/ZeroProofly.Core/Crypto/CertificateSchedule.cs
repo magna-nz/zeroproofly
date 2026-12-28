@@ -2,7 +2,7 @@ using ZeroProofly.Core.Mdoc;
 
 namespace ZeroProofly.Core.Crypto;
 
-/// <summary>Which of several certificates is in use this week (section 4). The same rule for issuers, sites and wallets.</summary>
+/// <summary>Which of several certificates is in use this week (section 4). The same rule for issuers, verifiers and wallets.</summary>
 internal static class CertificateSchedule
 {
     /// <exception cref="FormatException">A certificate is not allowed, or two start together.</exception>
@@ -17,7 +17,7 @@ internal static class CertificateSchedule
     /// <exception cref="FormatException"></exception>
     public static void RequireIssuers(IEnumerable<CertificateInfo> infos)
     {
-        if (infos.Any(i => i.Host is not null)) throw new FormatException("A site's certificate cannot be used by an issuer.");
+        if (infos.Any(i => i.Host is not null)) throw new FormatException("A verifier's certificate cannot be used by an issuer.");
     }
 
     /// <summary>The latest to start by this Monday, even if its key is missing or it has ended. Null if none has started.</summary>

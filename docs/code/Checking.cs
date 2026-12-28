@@ -6,8 +6,8 @@ namespace Docs;
 /// <summary>Compiled, but not run: it needs Linux x64. The package has tests of its own.</summary>
 internal static class Checking
 {
-    public static void Limit(SiteSetup site)
+    public static void Limit(VerifierSetup verifier)
     {
-        site.UseLongfellow(maxAtOnce: 2);
+        verifier.UseLongfellow(maxAtOnce: 2);
     }
 }

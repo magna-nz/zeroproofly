@@ -163,7 +163,7 @@ public class EuAgeAppTests
         var snapshot = trusts switch
         {
             "no issuer" => new TrustSnapshot([], []),
-            "our own age issuer and others" => new Site().Trust,
+            "our own age issuer and others" => new TestVerifier().Trust,
             "another authority" => eu with { AuthorityIssuers = [new AuthorityIssuer(EuIssuerId, new HashSet<MdocClaim> { MdocClaim.AgeOver18 }, [TestAuthority.Authority().Der()])] },
             // An authority with the same name and another key.
             _ => eu with { AuthorityIssuers = [new AuthorityIssuer(EuIssuerId, new HashSet<MdocClaim> { MdocClaim.AgeOver18 }, [TestAuthority.Authority("Age Verification Issuer CA 01, O=Age Verification Reference Implementation, C=EU").Der()])] },

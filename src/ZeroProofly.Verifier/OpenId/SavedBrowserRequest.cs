@@ -8,11 +8,11 @@ namespace ZeroProofly.Verifier.OpenId;
 /// <summary>How to read and check an answer over one protocol.</summary>
 /// <param name="KeyId">Null for a protocol whose keys have none.</param>
 /// <param name="PrivateKey">Null if answers are not encrypted.</param>
-/// <param name="Transcript">Made with the request, from the origin in the site's settings.</param>
+/// <param name="Transcript">Made with the request, from the origin in the verifier's settings.</param>
 /// <param name="AllowsPlain">The request said that a credential without a proof would do, which only the EU's issuers may send.</param>
 internal sealed record SavedProtocol(string? KeyId, byte[]? PrivateKey, byte[] Transcript, bool AllowsPlain = false);
 
-/// <summary>What the site remembers about a request that it made through the browser. An answer is checked against this, and never against what the answer says.</summary>
+/// <summary>What the verifier remembers about a request that it made through the browser. An answer is checked against this, and never against what the answer says.</summary>
 /// <param name="Protocols">Those that were offered, by name.</param>
 internal sealed record SavedBrowserRequest(string Id, ProofPolicy Policy, IReadOnlyDictionary<string, SavedProtocol> Protocols)
 {

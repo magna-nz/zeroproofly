@@ -78,7 +78,7 @@ public sealed class OpenIdIssuer
         await _grants.CheckReadyAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>What sites and wallets need in order to trust this issuer.</summary>
+    /// <summary>What verifiers and wallets need in order to trust this issuer.</summary>
     public async Task<IssuerDescription> GetDescriptionAsync(CancellationToken ct = default)
     {
         var keys = await _keys.GetAsync(ct).ConfigureAwait(false);
@@ -349,7 +349,7 @@ public sealed class OpenIdIssuer
         var signer = keys.Current(validity.Signed);
         RequireDocType(keys);
         var certificate = Certificates.Read(signer.CertificateDer);
-        if (certificate.Host is not null) throw new InvalidOperationException("A site's certificate cannot be used by an issuer.");
+        if (certificate.Host is not null) throw new InvalidOperationException("A verifier's certificate cannot be used by an issuer.");
         if (certificate.NotBefore > validity.Signed || certificate.NotAfter < validity.ValidUntil)
             throw new InvalidOperationException("The current certificate ends before the credentials would.");
         return signer;
@@ -401,7 +401,7 @@ public sealed class OpenIdIssuer
         if (userId.Length is < 1 or > MaxUserIdLength || !RuleLimits.IsWellFormed(userId)) throw new ArgumentException("The user ID is 1 to 256 characters of valid text.", nameof(userId));
     }
 
-    /// <summary>What the circuits can prove, and what a site can tell apart.</summary>
+    /// <summary>What the circuits can prove, and what a verifier can tell apart.</summary>
     private static void RequireProvable(Fact[] facts)
     {
         if (facts.DistinctBy(f => f.Claim.DocType).Count() != 1)

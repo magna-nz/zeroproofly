@@ -6,10 +6,10 @@ using Org.BouncyCastle.Math;
 
 namespace ZeroProofly.Core.Crypto;
 
-/// <param name="Host">The site's host. Null for an issuer, which has a <see cref="DocType"/> instead.</param>
+/// <param name="Host">The verifier's host. Null for an issuer, which has a <see cref="DocType"/> instead.</param>
 public sealed record CertificateInfo(byte[] PublicKey, DateTimeOffset NotBefore, DateTimeOffset NotAfter, string? Host)
 {
-    /// <summary>The only document type that this issuer's key may sign. Null for a site.</summary>
+    /// <summary>The only document type that this issuer's key may sign. Null for a verifier.</summary>
     public string? DocType { get; init; }
 }
 
@@ -101,7 +101,7 @@ public static class Certificates
         return new CertificateInfo(publicKey, notBefore, notAfter, host) { DocType = docType };
     }
 
-    /// <summary>Checks the extensions and returns the site's host or the issuer's document type.</summary>
+    /// <summary>Checks the extensions and returns the verifier's host or the issuer's document type.</summary>
     private static (string? Host, string? DocType) ReadExtensions(X509Extensions? extensions)
     {
         Require(extensions is not null, "no extensions");

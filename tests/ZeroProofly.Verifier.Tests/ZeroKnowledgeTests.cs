@@ -19,11 +19,11 @@ public class ZeroKnowledgeTests
 {
     private const string System7 = "longfellow-libzk-v1_7_1_4151_4096_8d079211715200ff06c5109639245502bfe94aa869908d31176aae4016182121";
     private const string System6 = "longfellow-libzk-v1_6_1_4096_2945_137e5a75ce72735a37c8a72da1a8a0a5df8d13365c2ae3d2c2bd6a0e7197c7c6";
-    private const string ClubId = Site.ClubId;
+    private const string ClubId = TestVerifier.ClubId;
     private static readonly SoftwareSigningKey AgeKey = NewKey();
     private static readonly byte[] AgeIssuer = NewIssuer(AgeKey);
-    private static readonly byte[] ClubIssuer = NewIssuer(docType: Site.Member.DocType);
-    private static readonly ProofPolicy Both = ProofPolicy.AllOf(MdocClaim.AgeOver18, Site.Member);
+    private static readonly byte[] ClubIssuer = NewIssuer(docType: TestVerifier.Member.DocType);
+    private static readonly ProofPolicy Both = ProofPolicy.AllOf(MdocClaim.AgeOver18, TestVerifier.Member);
 
     private static SoftwareSigningKey NewKey() => new(RandomNumberGenerator.GetBytes(32));
     private static byte[] NewIssuer(ISigningKey? key = null, string docType = "eu.europa.ec.av.1", int startWeek = 0, DateTimeOffset? end = null) =>
@@ -48,17 +48,17 @@ public class ZeroKnowledgeTests
         }
     }
 
-    private static Core.TrustedIssuer Trusted(string id, byte[] certificate, params MdocClaim[] claims) => Site.Issuer(id, [certificate], claims);
-    private static Core.TrustedIssuer Trusted(string id, byte[][] certificates, params MdocClaim[] claims) => Site.Issuer(id, certificates, claims);
+    private static Core.TrustedIssuer Trusted(string id, byte[] certificate, params MdocClaim[] claims) => TestVerifier.Issuer(id, [certificate], claims);
+    private static Core.TrustedIssuer Trusted(string id, byte[][] certificates, params MdocClaim[] claims) => TestVerifier.Issuer(id, certificates, claims);
 
-    private static Site NewSite(IZeroKnowledgeProofs? proofs = null, bool encrypts = true)
+    private static TestVerifier NewSite(IZeroKnowledgeProofs? proofs = null, bool encrypts = true)
     {
-        var site = new Site { Trust = new([Trusted(Site.IssuerId, AgeIssuer, MdocClaim.AgeOver18), Trusted(ClubId, ClubIssuer, Site.Member)], []) };
+        var site = new TestVerifier { Trust = new([Trusted(TestVerifier.IssuerId, AgeIssuer, MdocClaim.AgeOver18), Trusted(ClubId, ClubIssuer, TestVerifier.Member)], []) };
         site.Options = site.Options with { Proofs = proofs ?? new StandIn(), EncryptAnswers = encrypts };
         return site;
     }
 
-    private static Task<Asked> AskAsync(Site site, ProofPolicy? policy = null) => site.AskAsync(policy);
+    private static Task<Asked> AskAsync(TestVerifier site, ProofPolicy? policy = null) => site.AskAsync(policy);
 
     /// <summary>What a wallet sends. Tests change one part.</summary>
     private sealed class Answer
@@ -96,7 +96,7 @@ public class ZeroKnowledgeTests
         }
     }
 
-    private static async Task<ProofResult> ResultAsync(Site site, Answer answer)
+    private static async Task<ProofResult> ResultAsync(TestVerifier site, Answer answer)
     {
         var asked = await AskAsync(site);
         return await site.CompleteAsync(Asked.Code(await asked.SendAsync(answer.For(asked))));
@@ -111,7 +111,7 @@ public class ZeroKnowledgeTests
         var asked = await AskAsync(site);
         var code = Asked.Code(await asked.SendAsync(new Answer().For(asked)));
         var result = await site.CompleteAsync(code);
-        Assert.Equal((ProofFailure.None, new ProvedFact(MdocClaim.AgeOver18, Site.IssuerId)), (result.Failure, result.Facts.Single()));
+        Assert.Equal((ProofFailure.None, new ProvedFact(MdocClaim.AgeOver18, TestVerifier.IssuerId)), (result.Failure, result.Facts.Single()));
         Assert.Equal(ProofFailure.NotAnswered, (await site.CompleteAsync(code)).Failure);
         Assert.Equal(400, (await asked.SendAsync(new Answer().For(asked))).Status);
     }
@@ -124,10 +124,10 @@ public class ZeroKnowledgeTests
         var ids = asked.Jwt.Claims.GetProperty("dcql_query").GetProperty("credentials").EnumerateArray().Select(c => c.GetProperty("id").GetString()!).ToArray();
         var reply = await asked.SendAsync(Asked.Token(
             (ids[0], new Answer().For(asked)),
-            (ids[1], new Answer { Claim = Site.Member, Certificate = ClubIssuer }.For(asked))));
+            (ids[1], new Answer { Claim = TestVerifier.Member, Certificate = ClubIssuer }.For(asked))));
         var result = await site.CompleteAsync(Asked.Code(reply), Both);
         Assert.Equal(ProofFailure.None, result.Failure);
-        Assert.Equal([Site.IssuerId, ClubId], result.Facts.Select(f => f.IssuerId));
+        Assert.Equal([TestVerifier.IssuerId, ClubId], result.Facts.Select(f => f.IssuerId));
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public class ZeroKnowledgeTests
             "false" => new Answer { Value = Cbor.False },
             "one" => new Answer { Value = Cbor.Int(1) },
             "another system" => new Answer { SystemId = System7.Replace("_7_", "_8_") },
-            "another claim" => new Answer { Claim = Site.Member, Certificate = ClubIssuer },
+            "another claim" => new Answer { Claim = TestVerifier.Member, Certificate = ClubIssuer },
             "relabelled claim" => new Answer { ProvedClaim = MdocClaim.AgeOver18 with { Element = "age_over_16" } },
             "unknown issuer" => new Answer { Certificate = NewIssuer() },
             "issuer of another fact" => new Answer { Certificate = ClubIssuer },
@@ -257,8 +257,8 @@ public class ZeroKnowledgeTests
     {
         var site = NewSite();
         var other = NewIssuer();
-        site.Trust = new([Trusted(Site.IssuerId, AgeIssuer, MdocClaim.AgeOver18), Trusted(ClubId, other, MdocClaim.AgeOver18)], []);
-        Assert.Equal(Site.IssuerId, (await ResultAsync(site, new Answer())).Facts.Single().IssuerId);
+        site.Trust = new([Trusted(TestVerifier.IssuerId, AgeIssuer, MdocClaim.AgeOver18), Trusted(ClubId, other, MdocClaim.AgeOver18)], []);
+        Assert.Equal(TestVerifier.IssuerId, (await ResultAsync(site, new Answer())).Facts.Single().IssuerId);
         Assert.Equal(ClubId, (await ResultAsync(site, new Answer { Certificate = other })).Facts.Single().IssuerId);
     }
 
@@ -270,24 +270,24 @@ public class ZeroKnowledgeTests
     /// fact off as another. Two certificates that start together would let an issuer mark people.
     /// </summary>
     public static TheoryData<string> BadTrust => ["two document types", "two namespaces", "a shared key", "an issuer twice", "a certificate for another type",
-        "a site's certificate", "two certificates that start together", "a lifetime of 0 weeks", "a lifetime of -1 weeks"];
+        "a verifier's certificate", "two certificates that start together", "a lifetime of 0 weeks", "a lifetime of -1 weeks"];
 
     [Theory]
     [MemberData(nameof(BadTrust))]
     public async Task Refuses_every_proof_when_its_trust_list_has(string problem)
     {
-        var good = Trusted(Site.IssuerId, AgeIssuer, MdocClaim.AgeOver18);
+        var good = Trusted(TestVerifier.IssuerId, AgeIssuer, MdocClaim.AgeOver18);
         var proofs = new StandIn();
         var site = NewSite(proofs);
         site.Trust = new([.. problem switch
         {
-            "two document types" => new[] { Trusted(Site.IssuerId, AgeIssuer, MdocClaim.AgeOver18, Site.Member) },
-            "two namespaces" => [Trusted(Site.IssuerId, AgeIssuer, MdocClaim.AgeOver18, Staff)],
-            "a shared key" => [good, Trusted(ClubId, NewIssuer(AgeKey, Site.Member.DocType), Site.Member)],
-            "an issuer twice" => [good, Trusted(Site.IssuerId, ClubIssuer, Site.Member)],
-            "a certificate for another type" => [Trusted(Site.IssuerId, [AgeIssuer, NewIssuer(docType: Site.Member.DocType, startWeek: 1)], MdocClaim.AgeOver18)],
-            "a site's certificate" => [Trusted(Site.IssuerId, SiteAsIssuer, MdocClaim.AgeOver18)],
-            "two certificates that start together" => [Trusted(Site.IssuerId, [AgeIssuer, NewIssuer(AgeKey)], MdocClaim.AgeOver18)],
+            "two document types" => new[] { Trusted(TestVerifier.IssuerId, AgeIssuer, MdocClaim.AgeOver18, TestVerifier.Member) },
+            "two namespaces" => [Trusted(TestVerifier.IssuerId, AgeIssuer, MdocClaim.AgeOver18, Staff)],
+            "a shared key" => [good, Trusted(ClubId, NewIssuer(AgeKey, TestVerifier.Member.DocType), TestVerifier.Member)],
+            "an issuer twice" => [good, Trusted(TestVerifier.IssuerId, ClubIssuer, TestVerifier.Member)],
+            "a certificate for another type" => [Trusted(TestVerifier.IssuerId, [AgeIssuer, NewIssuer(docType: TestVerifier.Member.DocType, startWeek: 1)], MdocClaim.AgeOver18)],
+            "a verifier's certificate" => [Trusted(TestVerifier.IssuerId, SiteAsIssuer, MdocClaim.AgeOver18)],
+            "two certificates that start together" => [Trusted(TestVerifier.IssuerId, [AgeIssuer, NewIssuer(AgeKey)], MdocClaim.AgeOver18)],
             "a lifetime of 0 weeks" => [good with { Issuer = good.Issuer with { LifetimeWeeks = 0 } }],
             "a lifetime of -1 weeks" => [good with { Issuer = good.Issuer with { LifetimeWeeks = -1 } }],
             _ => throw new ArgumentException(problem),
@@ -304,7 +304,7 @@ public class ZeroKnowledgeTests
     {
         var site = NewSite();
         // The second holds the bytes of the good issuer's key, but is not a certificate for it.
-        site.Trust = new([.. site.Trust.Issuers, Trusted("https://a.example", [1, 2, 3], Site.Resident), Trusted("https://b.example", [1, .. AgeKey.PublicKey, 3], Site.Resident)], []);
+        site.Trust = new([.. site.Trust.Issuers, Trusted("https://a.example", [1, 2, 3], TestVerifier.Resident), Trusted("https://b.example", [1, .. AgeKey.PublicKey, 3], TestVerifier.Resident)], []);
         Assert.Equal(ProofFailure.None, (await ResultAsync(site, new Answer())).Failure);
     }
 
@@ -312,7 +312,7 @@ public class ZeroKnowledgeTests
     [Fact]
     public async Task Says_when_the_trust_source_left_something_out()
     {
-        var good = Trusted(Site.IssuerId, AgeIssuer, MdocClaim.AgeOver18);
+        var good = Trusted(TestVerifier.IssuerId, AgeIssuer, MdocClaim.AgeOver18);
         foreach (var bad in new TrustSnapshot?[] { null, new(null!, []), new([null!], []), new([good with { Issuer = null! }], []), new([good with { AllowedClaims = null! }], []),
             new([good with { Issuer = good.Issuer with { Certificates = null! } }], []), new([good with { Issuer = good.Issuer with { IssuerId = null! } }], []) })
         {
@@ -326,8 +326,8 @@ public class ZeroKnowledgeTests
     [Fact]
     public async Task An_issuer_with_something_missing_does_not_stop_the_others()
     {
-        var good = Trusted(Site.IssuerId, AgeIssuer, MdocClaim.AgeOver18);
-        var other = Trusted(ClubId, ClubIssuer, Site.Member);
+        var good = Trusted(TestVerifier.IssuerId, AgeIssuer, MdocClaim.AgeOver18);
+        var other = Trusted(ClubId, ClubIssuer, TestVerifier.Member);
         foreach (var bad in new Core.TrustedIssuer?[]
         {
             null, other with { Issuer = null! }, other with { AllowedClaims = null! }, other with { Issuer = other.Issuer with { Certificates = null! } },
@@ -347,7 +347,7 @@ public class ZeroKnowledgeTests
     public async Task A_fact_that_is_missing_from_the_list_is_the_trust_sources_fault()
     {
         var site = NewSite();
-        site.Trust = new([Trusted(Site.IssuerId, AgeIssuer, MdocClaim.AgeOver18, null!)], []);
+        site.Trust = new([Trusted(TestVerifier.IssuerId, AgeIssuer, MdocClaim.AgeOver18, null!)], []);
         Assert.Equal(ProofFailure.TrustUnavailable, (await ResultAsync(site, new Answer())).Failure);
     }
 
@@ -362,7 +362,7 @@ public class ZeroKnowledgeTests
     {
         var next = NewIssuer(startWeek: 4);
         var site = NewSite();
-        site.Trust = new([Trusted(Site.IssuerId, [next, AgeIssuer], MdocClaim.AgeOver18)], []);
+        site.Trust = new([Trusted(TestVerifier.IssuerId, [next, AgeIssuer], MdocClaim.AgeOver18)], []);
         site.Clock.Now = TestKeys.Now.AddDays(7 * weeksLater);
         var time = site.Clock.Now.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
         Assert.Equal(isAccepted ? ProofFailure.None : ProofFailure.UntrustedIssuer, (await ResultAsync(site, new Answer { Time = time })).Failure);
@@ -466,7 +466,7 @@ public class ZeroKnowledgeTests
         var proofs = new Hanging("ignores");
         var site = NewSite(proofs);
         var asked = await AskAsync(site, Both);
-        var reply = asked.SendAsync(Asked.Token(("f0", new Answer().For(asked)), ("f1", new Answer { Claim = Site.Member, Certificate = ClubIssuer }.For(asked))));
+        var reply = asked.SendAsync(Asked.Token(("f0", new Answer().For(asked)), ("f1", new Answer { Claim = TestVerifier.Member, Certificate = ClubIssuer }.For(asked))));
         for (var i = 0; i < 2; i++) Assert.True(await proofs.Started.WaitAsync(TimeSpan.FromSeconds(20)), "The second check waited for the first.");
         await Task.Delay(100);
         site.Clock.Now += TimeSpan.FromSeconds(11);
@@ -483,7 +483,7 @@ public class ZeroKnowledgeTests
             var asked = await AskAsync(site, Both);
             var result = await site.CompleteAsync(Asked.Code(await asked.SendAsync(Asked.Token(
                 ("f0", new Answer { ProvedTime = bad == 0 ? "2026-12-01T10:30:00Z" : null }.For(asked)),
-                ("f1", new Answer { Claim = Site.Member, Certificate = ClubIssuer, ProvedTime = bad == 1 ? "2026-12-01T10:30:00Z" : null }.For(asked))))), Both);
+                ("f1", new Answer { Claim = TestVerifier.Member, Certificate = ClubIssuer, ProvedTime = bad == 1 ? "2026-12-01T10:30:00Z" : null }.For(asked))))), Both);
             Assert.Equal(ProofFailure.InvalidProof, result.Failure);
             Assert.Empty(result.Facts);
         }
@@ -579,7 +579,7 @@ public class ZeroKnowledgeTests
     {
         var site = NewSite();
         var ended = NewIssuer(end: TestKeys.Now);
-        site.Trust = new([Trusted(Site.IssuerId, ended, MdocClaim.AgeOver18)], []);
+        site.Trust = new([Trusted(TestVerifier.IssuerId, ended, MdocClaim.AgeOver18)], []);
         Assert.Equal(ProofFailure.UntrustedIssuer, (await ResultAsync(site, new Answer { Certificate = ended })).Failure);
     }
 
@@ -627,7 +627,7 @@ public class ZeroKnowledgeTests
     [Fact]
     public void Does_not_start_without_something_to_check_proofs()
     {
-        var site = new Site();
+        var site = new TestVerifier();
         site.Options = site.Options with { Proofs = null! };
         Assert.ThrowsAny<ArgumentException>(() => site.Verifier);
         Assert.Throws<ArgumentException>(() => NewSite(new StandIn { SystemIds = null! }).Verifier);

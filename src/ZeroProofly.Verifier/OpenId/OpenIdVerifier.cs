@@ -68,8 +68,8 @@ public sealed class OpenIdVerifier
 
     /// <summary>Starts a proof for one browser session. It replaces the session's earlier request.</summary>
     /// <param name="sessionId">A secret that only this browser has, such as its session cookie. 1 to 1024 characters. Stored only as a hash.</param>
-    /// <exception cref="InvalidOperationException">The site has no usable certificate.</exception>
-    /// <exception cref="SigningKeyException">The site's signing key cannot be used now. The message is for your logs, not for visitors.</exception>
+    /// <exception cref="InvalidOperationException">The verifier has no usable certificate.</exception>
+    /// <exception cref="SigningKeyException">The verifier's signing key cannot be used now. The message is for your logs, not for visitors.</exception>
     public async Task<ProofRequest> CreateRequestAsync(string sessionId, ProofPolicy policy, ProofFlow flow, CancellationToken ct = default)
     {
         RequireSessionId(sessionId);
@@ -100,8 +100,8 @@ public sealed class OpenIdVerifier
     /// Give the answer to <see cref="ReceiveBrowserAnswerAsync"/>. See section 13.
     /// </summary>
     /// <param name="sessionId">As for <see cref="CreateRequestAsync"/>.</param>
-    /// <exception cref="InvalidOperationException"><see cref="OpenIdVerifierOptions.Origin"/> is not set, or the site has no usable certificate.</exception>
-    /// <exception cref="SigningKeyException">The site's signing key cannot be used now. The message is for your logs, not for visitors.</exception>
+    /// <exception cref="InvalidOperationException"><see cref="OpenIdVerifierOptions.Origin"/> is not set, or the verifier has no usable certificate.</exception>
+    /// <exception cref="SigningKeyException">The verifier's signing key cannot be used now. The message is for your logs, not for visitors.</exception>
     public async Task<BrowserProofRequest> CreateBrowserRequestAsync(string sessionId, ProofPolicy policy, CancellationToken ct = default)
     {
         RequireSessionId(sessionId);
@@ -117,7 +117,7 @@ public sealed class OpenIdVerifier
         {
             var privateKey = P256.GeneratePrivateKey();
             var info = IsoEncryption.CreateInfo(RandomNumberGenerator.GetBytes(SecretSize), P256.GetPublicKey(privateKey));
-            // The EU's profile says that a site must also take the credential itself from a phone that cannot make a proof. Only its issuers may send one.
+            // The EU's profile says that a verifier must also take the credential itself from a phone that cannot make a proof. Only its issuers may send one.
             var allowsPlain = FromAuthorities(await TryGetTrustAsync(ct).ConfigureAwait(false), claims);
             Offer(IsoEncryption.Protocol, new JsonObject { ["deviceRequest"] = Base64Url.Encode(IsoRequest.Create(claims, _proofs.SystemIds, zkRequired: !allowsPlain)), ["encryptionInfo"] = info },
                 new SavedProtocol(null, privateKey, SessionTranscript.ForIsoBrowserApi(origin, info), allowsPlain));
@@ -146,7 +146,7 @@ public sealed class OpenIdVerifier
     /// <summary>
     /// Starts a proof with the EU's profile of OpenID4VP, for its age verification app and others like it: an <c>av://</c> link that holds the whole request,
     /// not signed, asking for the credential itself (<c>mso_mdoc</c>) and not for a proof, answered without encryption (SPEC.md section 7). It replaces the
-    /// session's earlier request of any kind, and is finished like <see cref="CreateRequestAsync"/>'s. The site then sees the credential: the fact, the
+    /// session's earlier request of any kind, and is finished like <see cref="CreateRequestAsync"/>'s. The verifier then sees the credential: the fact, the
     /// issuer's certificate, its dates and a device key. Each credential is accepted once.
     /// </summary>
     /// <param name="sessionId">As for <see cref="CreateRequestAsync"/>.</param>
@@ -541,8 +541,8 @@ public sealed class OpenIdVerifier
     {
         var signer = keys.Current(_clock.GetUtcNow());
         var certificate = Certificates.Read(signer.CertificateDer);
-        if (certificate.Host != _options.Host) throw new InvalidOperationException("The site's current certificate is for another host.");
-        if (certificate.NotAfter < until) throw new InvalidOperationException("The site's current certificate has ended, or ends before the request would.");
+        if (certificate.Host != _options.Host) throw new InvalidOperationException("The verifier's current certificate is for another host.");
+        if (certificate.NotAfter < until) throw new InvalidOperationException("The verifier's current certificate has ended, or ends before the request would.");
         return signer;
     }
 

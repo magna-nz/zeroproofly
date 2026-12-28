@@ -11,19 +11,19 @@ using ZeroProofly.Verifier.OpenId;
 namespace ZeroProofly.Verifier.AspNetCore;
 
 /// <summary>
-/// A site whose keys come from .NET configuration: <c>ZeroProofly:Site:Key</c> and <c>ZeroProofly:Site:Certificate</c>.
+/// A verifier whose keys come from .NET configuration: <c>ZeroProofly:Verifier:Key</c> and <c>ZeroProofly:Verifier:Certificate</c>.
 /// Each may hold several values, separated by spaces.
 /// </summary>
-public sealed class SiteSetup
+public sealed class VerifierSetup
 {
-    internal SiteSetup() { }
+    internal VerifierSetup() { }
 
     internal bool IsDevelopment { get; private set; }
     internal Dictionary<string, HashSet<MdocClaim>> Trusted { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Issuers with an authority, such as those on the EU's age verification list. Set by <c>TrustEuAgeList</c> from the package ZeroProofly.EuAge.
-    /// Given the checks with the site's store and log, it gives a source of them. They are trusted beside the issuers of <see cref="Trust"/>.
+    /// Given the checks with the verifier's store and log, it gives a source of them. They are trusted beside the issuers of <see cref="Trust"/>.
     /// </summary>
     internal Func<IServiceProvider, AuthorityChecks, ITrustSource>? Authorities { get; set; }
 
@@ -34,13 +34,13 @@ public sealed class SiteSetup
     public Func<IServiceProvider, IZeroKnowledgeProofs>? Proofs { get; set; }
 
     /// <summary>
-    /// To sign with a key service instead of <c>ZeroProofly:Site:Key</c>. Its keys and certificates are not checked when the app starts, in case the service is
+    /// To sign with a key service instead of <c>ZeroProofly:Verifier:Key</c>. Its keys and certificates are not checked when the app starts, in case the service is
     /// briefly unreachable, so add the health check.
     /// </summary>
     public Func<IServiceProvider, IKeyRing>? Keys { get; set; }
 
     /// <summary>
-    /// Trusts one issuer, for these facts only. Its public details come from the setting <c>ZeroProofly:Site:Issuers:{name}</c>: the text that the
+    /// Trusts one issuer, for these facts only. Its public details come from the setting <c>ZeroProofly:Verifier:Issuers:{name}</c>: the text that the
     /// issuer gives you (<see cref="IssuerDescription.ToText"/>). Get that text in a way you trust, and again when the issuer changes its key.
     /// For many issuers, register an <see cref="Core.Trust.ITrustSource"/> instead.
     /// </summary>

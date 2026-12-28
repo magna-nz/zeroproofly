@@ -4,7 +4,7 @@ namespace ZeroProofly.Verifier.OpenId;
 
 public sealed record OpenIdVerifierOptions
 {
-    /// <summary>The site's host. Must match the certificate and <see cref="ResponseUriBase"/>.</summary>
+    /// <summary>The verifier's host. Must match the certificate and <see cref="ResponseUriBase"/>.</summary>
     public required string Host { get; init; }
     /// <summary>The answer ID is added as the last path segment.</summary>
     public required string ResponseUriBase { get; init; }
@@ -13,7 +13,7 @@ public sealed record OpenIdVerifierOptions
     /// <summary>Where the browser returns after a same-device proof.</summary>
     public required string ReturnUri { get; init; }
     /// <summary>
-    /// Checks the proofs. The site sees the issuer's certificate, the fact and the time, and nothing else about the credential. An issuer that gives people
+    /// Checks the proofs. The verifier sees the issuer's certificate, the fact and the time, and nothing else about the credential. An issuer that gives people
     /// different certificates could still mark them, so only certificates that the issuer's published schedule has in use are accepted. A policy has at most
     /// 2 facts in each option. Answers can be 1.5 MB, so check your proxy's limit.
     /// </summary>
@@ -22,7 +22,7 @@ public sealed record OpenIdVerifierOptions
     public TimeSpan RequestLifetime { get; init; } = TimeSpan.FromMinutes(2);
     public bool EncryptAnswers { get; init; } = true;
     /// <summary>
-    /// The site's address as browsers write it, such as <c>https://shop.example</c>. Needed only for the browser's Digital Credentials API. It is what stops
+    /// The verifier's address as browsers write it, such as <c>https://shop.example</c>. Needed only for the browser's Digital Credentials API. It is what stops
     /// another site from using our visitors' proofs, so never take it from a request.
     /// </summary>
     public string? Origin { get; init; }
@@ -64,5 +64,5 @@ public sealed record ProofResult(ProofFailure Failure, IReadOnlyList<ProvedFact>
 /// <param name="Link">Show it as a button on the same device, or as a QR code for another one.</param>
 public sealed record ProofRequest(string Link);
 
-/// <param name="Json">Holds no secret of the site. A script on your page gives it to the browser: <c>navigator.credentials.get({ digital: JSON.parse(json) })</c>.</param>
+/// <param name="Json">Holds no secret of the verifier. A script on your page gives it to the browser: <c>navigator.credentials.get({ digital: JSON.parse(json) })</c>.</param>
 public sealed record BrowserProofRequest(string Json);

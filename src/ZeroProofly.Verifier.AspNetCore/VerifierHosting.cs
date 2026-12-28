@@ -17,11 +17,11 @@ namespace ZeroProofly.Verifier.AspNetCore;
 /// <summary>Runs an <see cref="OpenIdVerifier"/> in an ASP.NET Core app.</summary>
 public static class VerifierHosting
 {
-    private const string Section = "ZeroProofly:Site";
+    private const string Section = "ZeroProofly:Verifier";
 
     /// <summary>Adds <see cref="BrowserProofs"/>, for your pages to use. Also register an <see cref="ITrustSource"/> and an <see cref="ITransactionStore"/>.</summary>
-    /// <param name="keys">The site's request-signing keys. Not shared with an issuer in the same app, which has its own.</param>
-    /// <exception cref="InvalidOperationException">This app already has a site.</exception>
+    /// <param name="keys">The verifier's request-signing keys. Not shared with an issuer in the same app, which has its own.</param>
+    /// <exception cref="InvalidOperationException">This app already has a verifier.</exception>
     public static IServiceCollection AddZeroProoflyVerifier(this IServiceCollection services, OpenIdVerifierOptions options, Func<IServiceProvider, IKeyRing> keys)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -32,20 +32,20 @@ public static class VerifierHosting
     }
 
     /// <summary>
-    /// The short way: keys come from the settings <c>ZeroProofly:Site:Key</c> and <c>ZeroProofly:Site:Certificate</c>, and wallets use addresses under
+    /// The short way: keys come from the settings <c>ZeroProofly:Verifier:Key</c> and <c>ZeroProofly:Verifier:Certificate</c>, and wallets use addresses under
     /// <c>/zeroproofly</c>. Also register an <see cref="ITransactionStore"/>. Then use <see cref="MapZeroProoflyCheck(IEndpointRouteBuilder, string, MdocClaim, Func{HttpContext, ProofResult, IResult}, bool)"/>.
     /// </summary>
-    /// <param name="address">The site's HTTPS address with no path, such as <c>https://shop.example</c>.</param>
+    /// <param name="address">The verifier's HTTPS address with no path, such as <c>https://shop.example</c>.</param>
     /// <exception cref="ArgumentException">The address is not allowed.</exception>
-    /// <exception cref="InvalidOperationException">This app already has a site.</exception>
-    public static IServiceCollection AddZeroProoflyVerifier(this IServiceCollection services, string address, Action<SiteSetup> configure)
+    /// <exception cref="InvalidOperationException">This app already has a verifier.</exception>
+    public static IServiceCollection AddZeroProoflyVerifier(this IServiceCollection services, string address, Action<VerifierSetup> configure)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(address);
         ArgumentNullException.ThrowIfNull(configure);
         if (!TrustList.IsIssuerId(address)) throw new ArgumentException("The address must be like https://shop.example, in lower case, with no path, final slash or final dot.", nameof(address));
         RequireFirst(services);
-        var setup = new SiteSetup();
+        var setup = new VerifierSetup();
         configure(setup);
         if (setup.IsDevelopment) services.TryAddSingleton(provider => Read(provider).DevelopmentStore());
         if (setup.Trusted.Count > 0) services.AddSingleton<ITrustSource>(provider =>
@@ -59,7 +59,7 @@ public static class VerifierHosting
             Read(provider).RequireAllowedEnvironment();
             var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger<OpenIdVerifier>();
             var checks = new AuthorityChecks { Store = Read(provider).Store(), Warn = message => logger.LogWarning("{Warning}", message) };
-            // The site's own source is checked at each use, not here, so that the app starts without waiting on it.
+            // The verifier's own source is checked at each use, not here, so that the app starts without waiting on it.
             return new CombinedTrust(provider.GetService<ITrustSource>(), authorities(provider, checks) ?? throw new InvalidOperationException("The issuers with an authority are null."), logger);
         });
         services.AddSingleton<ProofCheck.Marker>();
@@ -90,7 +90,7 @@ public static class VerifierHosting
     /// <summary>A second one would replace part of the first.</summary>
     private static void RequireFirst(IServiceCollection services)
     {
-        if (services.Any(s => s.ServiceType == typeof(OpenIdVerifier))) throw new InvalidOperationException("A site is already added. Each app can have one.");
+        if (services.Any(s => s.ServiceType == typeof(OpenIdVerifier))) throw new InvalidOperationException("A verifier is already added. Each app can have one.");
     }
 
     private static IServiceCollection Add(this IServiceCollection services, Func<IServiceProvider, OpenIdVerifierOptions> options, Func<IServiceProvider, IKeyRing> keys,
@@ -152,7 +152,7 @@ public static class VerifierHosting
     /// <c>&lt;script src="/zeroproofly/check.js" defer&gt;&lt;/script&gt;</c> to the page. A browser that cannot do it uses the link. <c>{path}/browser</c> and
     /// <c>{path}/browser/answer</c> are used too. A Content-Security-Policy must allow <c>script-src 'self'; connect-src 'self'</c>.
     /// </param>
-    /// <exception cref="InvalidOperationException">The site was not added with <see cref="AddZeroProoflyVerifier(IServiceCollection, string, Action{SiteSetup})"/>.</exception>
+    /// <exception cref="InvalidOperationException">The verifier was not added with <see cref="AddZeroProoflyVerifier(IServiceCollection, string, Action{VerifierSetup})"/>.</exception>
     public static IEndpointConventionBuilder MapZeroProoflyCheck(this IEndpointRouteBuilder endpoints, string path, MdocClaim fact, Func<HttpContext, ProofResult, IResult> finish, bool browserApi = false) =>
         endpoints.MapZeroProoflyCheck(path, ProofPolicy.Require(fact), finish, browserApi);
 
@@ -184,13 +184,13 @@ public static class VerifierHosting
 }
 
 /// <summary>
-/// The site's own issuers, from <see cref="SiteSetup.Trust"/> or a registered <see cref="ITrustSource"/>, and the issuers with an authority beside them.
-/// If only the second has no valid list, the site's own issuers still work, and the others are not trusted.
-/// The site's own source must have no issuers with an authority: two sets of their checks cannot be merged.
+/// The verifier's own issuers, from <see cref="VerifierSetup.Trust"/> or a registered <see cref="ITrustSource"/>, and the issuers with an authority beside them.
+/// If only the second has no valid list, the verifier's own issuers still work, and the others are not trusted.
+/// The verifier's own source must have no issuers with an authority: two sets of their checks cannot be merged.
 /// </summary>
 internal sealed class CombinedTrust(ITrustSource? own, ITrustSource authorities, ILogger logger) : ITrustSource, IDisposable
 {
-    private const string Both = "The site's own ITrustSource has issuers with an authority or AuthorityChecks, and TrustEuAgeList is used too. Use one or the other.";
+    private const string Both = "The verifier's own ITrustSource has issuers with an authority or AuthorityChecks, and TrustEuAgeList is used too. Use one or the other.";
     private int _logged;
 
     private static bool HasAuthorities(TrustSnapshot snapshot) => snapshot.AuthorityIssuers is { Count: > 0 } || snapshot.AuthorityChecks is not null;

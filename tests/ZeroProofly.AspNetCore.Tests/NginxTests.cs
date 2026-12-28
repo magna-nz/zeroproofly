@@ -102,7 +102,7 @@ public class NginxTests
     private static async Task<(string Path, Func<HttpContent> Body, long Bytes)> AnswerAsync(Shared shared, NginxClient http, string facts)
     {
         var link = await LiveApp.PostAsync(http, $"/{facts}/ask");
-        var request = await SiteRequest.FetchAsync(new WalletHttp(http.Handler), link, TimeProvider.System, default);
+        var request = await VerifierRequest.FetchAsync(new WalletHttp(http.Handler), link, TimeProvider.System, default);
         var token = new JsonObject();
         foreach (var fact in request.Groups.Single())
             token[fact.Id] = new JsonArray(System.Buffers.Text.Base64Url.EncodeToString(PretendProofs.Write(BigProofs.Prove(fact.Claim, request.SessionTranscript()), fact.Claim, shared.Issuer.CertificateDer, DateTimeOffset.UtcNow)));

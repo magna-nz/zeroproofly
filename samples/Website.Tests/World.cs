@@ -30,7 +30,7 @@ internal sealed class World : IAsyncDisposable
         // The shop needs the bank's text, just as it would in real life.
         using var http = new HttpClient(Handler(apps));
         var text = await http.GetStringAsync("https://id.example/for-verifiers");
-        apps["shop.example"] = await StartAsync(WineShop.Build, "https://shop.example", ["--ZeroProofly:Site:Issuers:ExampleBank", text, .. more]);
+        apps["shop.example"] = await StartAsync(WineShop.Build, "https://shop.example", ["--ZeroProofly:Verifier:Issuers:ExampleBank", text, .. more]);
 
         var trust = new StaticTrustSource(new TrustSnapshot([new TrustedIssuer(IssuerDescription.Parse(text), new HashSet<MdocClaim> { MdocClaim.AgeOver18, MdocClaim.AgeOver18 with { Element = "age_over_65" } })], []));
         var world = new World { Wallet = new TestWallet(Handler(apps), trust) };

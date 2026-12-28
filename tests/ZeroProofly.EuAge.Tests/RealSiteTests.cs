@@ -64,7 +64,7 @@ public class RealSiteTests
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseKestrelHttpsConfiguration().ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0, l => l.UseHttps(Tls)));
         builder.Logging.ClearProviders();
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["ZeroProofly:Site:Key"] = shop.Key, ["ZeroProofly:Site:Certificate"] = shop.Certificate });
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["ZeroProofly:Verifier:Key"] = shop.Key, ["ZeroProofly:Verifier:Certificate"] = shop.Certificate });
         builder.Services.AddSingleton<ITransactionStore>(new InMemoryTransactionStore());
         var web = new FakeWeb();
         web.Serve(eu.Address.AbsoluteUri, list(listed));

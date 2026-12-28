@@ -30,7 +30,7 @@ public sealed class BrowserProofs(OpenIdVerifier verifier, ILogger<BrowserProofs
 
     /// <summary>
     /// The same with the EU's profile of OpenID4VP: an <c>av://</c> link, for the EU's age verification app and others like it when the browser's API cannot be
-    /// used. Only for one <c>age_over_NN</c> fact that an issuer with an authority, such as one of the EU's, is trusted for. The site then sees the credential
+    /// used. Only for one <c>age_over_NN</c> fact that an issuer with an authority, such as one of the EU's, is trusted for. The verifier then sees the credential
     /// itself, as SPEC.md section 7 says. A Content-Security-Policy with form-action must allow <c>av:</c>.
     /// </summary>
     /// <exception cref="InvalidOperationException">The policy is not such a fact.</exception>

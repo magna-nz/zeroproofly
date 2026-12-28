@@ -51,12 +51,12 @@
 <div class="prose">
 <div class="eyebrow">Trust</div>
 <h1>Trust lists <a class="anchor" href="#two-ways" aria-label="Link to this section">#</a></h1>
-<p class="lede">A site must know which issuers it trusts, and for which facts. There are two ways to tell it.</p>
+<p class="lede">A verifier must know which issuers it trusts, and for which facts. There are two ways to tell it.</p>
 <div class="table-wrap"><table><thead><tr><th></th><th>One text for each issuer</th><th>A signed list</th></tr></thead><tbody>
-<tr><td><strong>Good for</strong></td><td>A few issuers</td><td>Many issuers, or many sites</td></tr>
+<tr><td><strong>Good for</strong></td><td>A few issuers</td><td>Many issuers, or many verifiers</td></tr>
 <tr><td><strong>Where it lives</strong></td><td>Your settings</td><td>An HTTPS address, run by someone you trust</td></tr>
-<tr><td><strong>When an issuer changes its key</strong></td><td>You update the setting</td><td>The list changes, and sites follow within an hour</td></tr>
-<tr><td><strong>Set up with</strong></td><td><code>site.Trust(...)</code></td><td><code>TrustListSource</code></td></tr>
+<tr><td><strong>When an issuer changes its key</strong></td><td>You update the setting</td><td>The list changes, and verifiers follow within an hour</td></tr>
+<tr><td><strong>Set up with</strong></td><td><code>verifier.Trust(...)</code></td><td><code>TrustListSource</code></td></tr>
 </tbody></table></div>
 <p>Start with the texts. <a href="site.html#set-up">Asking for a proof</a> shows how. Read on only if you need a list.</p>
 <p><strong>The list format is our own</strong>, not a standard. No public list exists that we know of.</p>
@@ -66,14 +66,14 @@
 <section class="section" id="follow">
 <div class="row">
 <div class="prose">
-<div class="eyebrow">For a site</div>
+<div class="eyebrow">For a verifier</div>
 <h2>Follow a list <a class="anchor" href="#follow" aria-label="Link to this section">#</a></h2>
 <p>You need three things from the publisher: the address of the list, the publisher's name in it, and its public key. Get the key in a way that you trust. Everything else follows from it.</p>
-<p>Register the list as your <code>ITrustSource</code>, and do not call <code>site.Trust</code>.</p>
+<p>Register the list as your <code>ITrustSource</code>, and do not call <code>verifier.Trust</code>.</p>
 <ul>
 <li><strong>Set <code>History</code>.</strong> It remembers the newest list, so that nobody can give a restarted server an older one.</li>
 <li>The <code>HttpClient</code> must not follow redirects.</li>
-<li>The list is fetched again after an hour, by default. If that fails, the old one works until it expires. After that the site trusts nobody.</li>
+<li>The list is fetched again after an hour, by default. If that fails, the old one works until it expires. After that the verifier trusts nobody.</li>
 <li>One bad entry refuses the whole list, so that a mistake is noticed.</li>
 </ul>
 </div>
@@ -98,10 +98,10 @@ services.AddSingleton&lt;ITrustSource&gt;(new TrustListSource(
 <h2>Publish a list <a class="anchor" href="#publish" aria-label="Link to this section">#</a></h2>
 <p>Collect each issuer's text, and decide which facts you vouch for. Then sign the list and put it on a web server as a file.</p>
 <ul>
-<li><strong>The number must go up each time.</strong> Sites refuse a lower one, and a different list with the same number.</li>
+<li><strong>The number must go up each time.</strong> Verifiers refuse a lower one, and a different list with the same number.</li>
 <li><strong>Publish a new list before the old one ends</strong>, even if nothing has changed.</li>
-<li>To stop trusting an issuer, leave it out. Sites follow at their next refresh.</li>
-<li>Guard the private key well. Whoever has it decides whom every site trusts. Keep it apart from the web server.</li>
+<li>To stop trusting an issuer, leave it out. Verifiers follow at their next refresh.</li>
+<li>Guard the private key well. Whoever has it decides whom every verifier trusts. Keep it apart from the web server.</li>
 </ul>
 <p>The list can also name wallet makers, but issuers do not check them yet.</p>
 </div>

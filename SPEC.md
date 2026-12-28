@@ -4,7 +4,7 @@ ZeroProofly uses ISO mdoc credentials, OpenID4VCI, OpenID4VP and Longfellow proo
 
 **Sources:** [OpenID4VCI 1.0](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html), [OpenID4VP 1.0](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html), RFC 9449 (DPoP), RFC 7518 and RFC 9053 (ES256), and Multipaz 0.103.0. ISO 18013-5 is not free, so its structures here come from the OpenID text and the Multipaz source.
 
-**Must** marks a security rule. Each needs a test that fails without it. "Wallet" means any wallet. A real one may break the wallet rules, so no site or issuer relies on them.
+**Must** marks a security rule. Each needs a test that fails without it. A **verifier** is the website or app that asks for a fact. "Wallet" means any wallet. A real one may break the wallet rules, so no verifier or issuer relies on them.
 
 ## 1. Fixed choices
 
@@ -51,26 +51,26 @@ MSO = { "version": "1.0", "digestAlgorithm": "SHA-256", "docType": tstr,
 
 Dates look like `2026-12-21T00:00:00Z`. Sizes, nesting, duplicate keys and number forms are checked while reading, and signatures and digests are checked over the received bytes.
 
-A wallet should refuse a credential with any other field, encoding or fixed value, or a `random` that repeats in a batch. Each could mark the user. Sites never see these, because a proof hides them.
+A wallet should refuse a credential with any other field, encoding or fixed value, or a `random` that repeats in a batch. Each could mark the user. Verifiers never see these, because a proof hides them.
 
 ## 4. Certificates and trust
 
 - Each key has one self-signed P-256 certificate, sent alone, with Key Usage `digitalSignature` and no CA.
-  - A **site's** certificate has one Subject Alternative Name: `dNSName` with its host.
+  - A **verifier's** certificate has one Subject Alternative Name: `dNSName` with its host.
   - An **issuer's** has one: `uniformResourceIdentifier` with `zeroproofly-doctype:<document type>`. **This is our own rule**, not a standard.
 - Trust is by **exact certificate bytes**, from a list that the app supplies.
 - **One document type and namespace for each issuer key.** A proof holds whatever namespace is written on it, and the document type is only what the holder says it is. With two, a holder could pass one fact off as the other.
   - An issuer **must** have facts of one document type, and certificates that name it.
   - It remembers in its store which type each key has signed, until at least a year after the last time, and **must** refuse to sign another. That cannot help if the store is lost, so **never** use a key again for another type.
-  - A site **must** refuse an issuer that it trusts for two document types or namespaces, whose certificate names another type, or that shares a key with another issuer.
+  - A verifier **must** refuse an issuer that it trusts for two document types or namespaces, whose certificate names another type, or that shares a key with another issuer.
 - The **current** certificate is the listed one with the latest start that is not after this week's Monday. Two **must not** start together. If the current one has ended, no older one is used.
 - A planned replacement **must** start on a future Monday, and be published before that.
-- A proof hides the credential's dates, but shows that the credential is valid at the time in the answer: the circuit checks `validFrom <= time <= validUntil`. Whoever has an issuer's key can write any dates, though. So a site **must** accept a certificate only while a credential made on schedule could still be valid: it was current on the Monday of this week or of one of the last `lifetimeWeeks` weeks, and it covers that week's credentials. A stolen key then works for weeks, not for the life of its certificate. This also stops an issuer from marking people with certificates of their own.
-- An app can have its own `ITrustSource`. An issuer that it lists twice, or whose entry is broken, is refused with `TrustUnavailable`, and the others still work. A signed trust list, or a site's settings, with a broken entry is refused **as a whole**, so that the mistake is noticed.
+- A proof hides the credential's dates, but shows that the credential is valid at the time in the answer: the circuit checks `validFrom <= time <= validUntil`. Whoever has an issuer's key can write any dates, though. So a verifier **must** accept a certificate only while a credential made on schedule could still be valid: it was current on the Monday of this week or of one of the last `lifetimeWeeks` weeks, and it covers that week's credentials. A stolen key then works for weeks, not for the life of its certificate. This also stops an issuer from marking people with certificates of their own.
+- An app can have its own `ITrustSource`. An issuer that it lists twice, or whose entry is broken, is refused with `TrustUnavailable`, and the others still work. A signed trust list, or a verifier's settings, with a broken entry is refused **as a whole**, so that the mistake is noticed.
 
 ### Issuers with an authority
 
-An `AuthorityIssuer`, such as one on the EU's age verification list, has trust anchors in place of weekly certificates. Its credentials are signed with a document signing certificate that the wallet sends. A site tries these issuers only for a certificate that none of its own issuers lists, and **must** accept one only if:
+An `AuthorityIssuer`, such as one on the EU's age verification list, has trust anchors in place of weekly certificates. Its credentials are signed with a document signing certificate that the wallet sends. A verifier tries these issuers only for a certificate that none of its own issuers lists, and **must** accept one only if:
 
 - It is a listed anchor exactly, and that anchor is not an authority. **Never** trust the issuer of such an anchor. If an issuer lists both a certificate and the authority that signed it, the authority is the one that vouches.
 - Or a listed authority (basicConstraints CA) signed it with ES256, checked over the received bytes, with **no** certificate between. The authority **must** be valid now, have a P-256 key that is a point on the curve, and allow `keyCertSign` if it limits its key. The certificate's issuer **must** be the authority's subject.
@@ -86,10 +86,10 @@ An `AuthorityIssuer`, such as one on the EU's age verification list, has trust a
 
 The EU's list, read by `ZeroProofly.EuAge`, **must** also meet these:
 
-- Providers that share a key, or a first certificate, are all left out, with a warning. This is judged over the whole list, before the site's countries (`only`) and ages are applied.
-- The list held is used until its next update, and for at most `MaxAge` (7 days if not set, 1 hour to 30 days) after it was last fetched and accepted. The same list fetched again counts. After that, its issuers are refused with `TrustUnavailable`, with a warning, until a fetch works. The site's own issuers keep working.
+- Providers that share a key, or a first certificate, are all left out, with a warning. This is judged over the whole list, before the verifier's countries (`only`) and ages are applied.
+- The list held is used until its next update, and for at most `MaxAge` (7 days if not set, 1 hour to 30 days) after it was last fetched and accepted. The same list fetched again counts. After that, its issuers are refused with `TrustUnavailable`, with a warning, until a fetch works. The verifier's own issuers keep working.
 
-These certificates last years, and an authority can make any number, so an issuer could mark people with certificates of their own. After the mathematics holds, a site records each new certificate for each issuer in its store, by hashes of the issuer and the certificate's signed part only (not the whole certificate, whose ECDSA signature anyone can write again as (r, n − s)), with times rounded up to a day. Each new one is counted for the window, also above the limit, up to 16 more, and one that is already counted, by another server or before a failure, is not counted again. A certificate stays known until a day after the day that it ends. More than 3 new ones in 30 days logs a warning through `AuthorityChecks.Warn`, which is required. With `BlockAboveLimit`, proofs with a certificate above the limit are refused with `UntrustedIssuer`, and not counted, until the window moves on. If the store fails while counting, the proof is accepted with a warning, or refused with `TrustUnavailable` with `BlockAboveLimit`. This does not stop an issuer and a site that work together.
+These certificates last years, and an authority can make any number, so an issuer could mark people with certificates of their own. After the mathematics holds, a verifier records each new certificate for each issuer in its store, by hashes of the issuer and the certificate's signed part only (not the whole certificate, whose ECDSA signature anyone can write again as (r, n − s)), with times rounded up to a day. Each new one is counted for the window, also above the limit, up to 16 more, and one that is already counted, by another server or before a failure, is not counted again. A certificate stays known until a day after the day that it ends. More than 3 new ones in 30 days logs a warning through `AuthorityChecks.Warn`, which is required. With `BlockAboveLimit`, proofs with a certificate above the limit are refused with `UntrustedIssuer`, and not counted, until the window moves on. If the store fails while counting, the proof is accepted with a warning, or refused with `TrustUnavailable` with `BlockAboveLimit`. This does not stop an issuer and a verifier that work together.
 
 ## 5. JSON and JWT rules
 
@@ -141,11 +141,11 @@ There is no final standard for `mso_mdoc_zk` and `zk_system_type`. These are the
 
 At most 512 KiB for each response, 768 KiB of body for each fact, and two facts.
 
-### The site must check, in this order
+### The verifier must check, in this order
 
 1. The answer's address is one that it made. This is checked before the body is read.
 2. `state` matches a request that is not answered yet. The request is used up here, whatever follows.
-3. Parse the answer. Any field not shown above is refused, because it could tell the site who this is. An empty `deviceSigned` map is allowed, because older Multipaz versions always write one.
+3. Parse the answer. Any field not shown above is refused, because it could tell the verifier who this is. An empty `deviceSigned` map is allowed, because older Multipaz versions always write one.
 4. The fact is the one that was asked for.
 5. The issuer is trusted for this fact, and its certificate is in use (section 4).
 6. The time in the answer is within 5 minutes of now.
@@ -158,7 +158,7 @@ A check starts on its own thread, and is given up after 10 seconds with `CheckUn
 `ZeroProofly.Longfellow` gives step 7 to Google's Longfellow 0.9, through `Tessio.Verifier.Core.Mdoc.Zk` 0.49.0. We have reviewed neither. It accepts the circuits `longfellow-libzk-v1_7_1_4151_4096_8d07...` and `longfellow-libzk-v1_6_1_4096_2945_137e...`, and asks for the first.
 
 - Every value in step 7 **must** reach the library, and the whole system ID **must** be one of these two. The library itself looks only at the hash in it.
-- A site accepts only the system IDs that its `IZeroKnowledgeProofs` lists, from any issuer. The EU publishes the circuits that it accepts separately from its profile (section A.8), and says that a site **must** refuse others. Of ours, version 6 is the one in the EU's example request, and version 7 the one that the EU's app used (section 13). If the EU's list changes, a site follows it with the circuits it gives `ZeroProofly.Longfellow`.
+- A verifier accepts only the system IDs that its `IZeroKnowledgeProofs` lists, from any issuer. The EU publishes the circuits that it accepts separately from its profile (section A.8), and says that a verifier **must** refuse others. Of ours, version 6 is the one in the EU's example request, and version 7 the one that the EU's app used (section 13). If the EU's list changes, a verifier follows it with the circuits it gives `ZeroProofly.Longfellow`.
 - The library passes the time and the document type to C code without their length. So a time in any other form than `2026-12-21T00:00:00Z`, and a document type with a zero byte in it, **must** be refused first.
 - A proof over 512 KiB is refused without a check.
 - For each proof that may be checked at once, 100 may wait. Any more are not checked, and end as `CheckUnavailable`.
@@ -183,7 +183,7 @@ av://?response_type=vp_token&response_mode=direct_post&client_id=redirect_uri%3A
 
 ### Credentials without a proof, from the EU's issuers
 
-The EU's profile says that a site **must** also accept a credential shown without a proof, a plain ISO mdoc, when a phone cannot make a proof (sections A.6, A.8 and A.9). ZeroProofly accepts one **only** from an `AuthorityIssuer`, and only where the request allowed it: the EU's link above, and `org-iso-mdoc` with `zkRequired` false (section 13). Our own issuers' credentials **must never** be accepted this way, because their certificates and dates could mark people. A proof is always asked for first where it can be.
+The EU's profile says that a verifier **must** also accept a credential shown without a proof, a plain ISO mdoc, when a phone cannot make a proof (sections A.6, A.8 and A.9). ZeroProofly accepts one **only** from an `AuthorityIssuer`, and only where the request allowed it: the EU's link above, and `org-iso-mdoc` with `zkRequired` false (section 13). Our own issuers' credentials **must never** be accepted this way, because their certificates and dates could mark people. A proof is always asked for first where it can be.
 
 ```
 DeviceResponse = { "version": "1.0", "documents": [ Document ], "status": 0 }        ; zkDocuments may come too, for other facts
@@ -192,7 +192,7 @@ Document = { "docType": tstr, "issuerSigned": IssuerSigned, "deviceSigned": {
 DeviceAuthentication = 24([ "DeviceAuthentication", SessionTranscript, docType, 24({}) ])
 ```
 
-`IssuerSigned` is as in section 3, except that its dates, its `random` and its other digests are the issuer's own. The site **must** check, and refuses at the first that fails:
+`IssuerSigned` is as in section 3, except that its dates, its `random` and its other digests are the issuer's own. The verifier **must** check, and refuses at the first that fails:
 
 1. Every field is one shown here, or in section 3's MSO: version `1.0`, digest algorithm `SHA-256`, ES256 for both the issuer and the device, a P-256 device key, and a device signature whose payload is left out (null). Anything else is `ProfileViolation`, as is a `deviceMac`, which needs a key that neither of the EU's ways of asking gives, and any element that the device signs itself.
 2. Exactly one element is shown, in exactly one namespace, and it is the fact that was asked for, with the document type, as `true`. Its `random` has at least 16 bytes. The MSO may hold digests of other elements, such as other ages, which stay hidden.
@@ -201,7 +201,7 @@ DeviceAuthentication = 24([ "DeviceAuthentication", SessionTranscript, docType, 
 5. The issuer's signature over the MSO, and the digest of the shown element, over the received bytes.
 6. The device's signature, by the MSO's device key, over `DeviceAuthentication` with the transcript of **our saved** request.
 7. The new certificate is counted, as for a proof (section 4). A certificate is counted once, however often it is seen.
-8. Last, once **every** fact of the answer has passed, its proofs included: none of its credentials has been shown to this site before, and each is then marked used. The EU calls these credentials single-use. The site remembers each one by the SHA-256 of the MSO bytes that its issuer signed, whichever certificate came with them, in its store, until the MSO's `validUntil` plus 5 minutes plus one day. That is well after the last moment that it could be accepted, even by a server whose clock is behind or a mark that comes late. Every credential of the answer is looked for before any is marked, so an answer with one used credential uses up none of its others. One credential shown for two of its elements in one answer is one use. A second use is `AlreadyUsed`, and fails the whole answer. If the store fails, it is `CheckUnavailable`, and fails the whole answer too.
+8. Last, once **every** fact of the answer has passed, its proofs included: none of its credentials has been shown to this verifier before, and each is then marked used. The EU calls these credentials single-use. The verifier remembers each one by the SHA-256 of the MSO bytes that its issuer signed, whichever certificate came with them, in its store, until the MSO's `validUntil` plus 5 minutes plus one day. That is well after the last moment that it could be accepted, even by a server whose clock is behind or a mark that comes late. Every credential of the answer is looked for before any is marked, so an answer with one used credential uses up none of its others. One credential shown for two of its elements in one answer is one use. A second use is `AlreadyUsed`, and fails the whole answer. If the store fails, it is `CheckUnavailable`, and fails the whole answer too.
 
    The store is atomic for one key only. Two answers checked at the same moment that share some credentials can therefore each use one up and both be refused: credentials are never accepted twice, but such a race can use up more than it needed.
 
@@ -248,15 +248,15 @@ An issuer writes rules over what it knows about a user. Only a yes is put in a c
 - Every signature is checked before it is used, so a key service that is set up wrongly cannot hand out bad credentials or requests. Credentials and requests are checked against the certificate that goes with them.
 - Keys rotate without a restart. The old certificate stays published until its credentials have expired.
 - Storage (`ITransactionStore`) **must** be atomic across servers. `ZeroProofly.Redis` works with Redis 6.2 or later and with Valkey. It **must** have the `noeviction` policy, which the store checks.
-- Servers and the store **must** have the right time. A server says when each entry ends, and the store ends it by its own clock. If a site's server is more than 2 minutes behind the store, its results have ended before anyone can read them, and even a good proof gives `NotAnswered`.
+- Servers and the store **must** have the right time. A server says when each entry ends, and the store ends it by its own clock. If a verifier's server is more than 2 minutes behind the store, its results have ended before anyone can read them, and even a good proof gives `NotAnswered`.
 - **An issuer's storage must survive a restart.** It remembers which document type each key has signed. If it is lost, or an old backup is restored, make new keys before you change the issuer's facts to another type.
-- An issuer and a site should have separate stores.
+- An issuer and a verifier should have separate stores.
 - Codes, tokens and sessions are stored only as hashes. Codes, tokens, attributes, device keys and credentials are never logged.
 - The app **must** limit how often each visitor may call the wallet addresses and start a proof. It should count an IPv6 /64 as one visitor, and limit each /48 too. The [samples](samples/Website/Program.cs) do.
 
 ## 11. Signed trust lists
 
-Whoever runs a scheme can publish which issuers may state which facts. It is a JWT with `typ` `zeroproofly-trust-list+jwt`, signed by a key that sites know. **This format is ours**, not a standard.
+Whoever runs a scheme can publish which issuers may state which facts. It is a JWT with `typ` `zeroproofly-trust-list+jwt`, signed by a key that verifiers know. **This format is ours**, not a standard.
 
 ```json
 {"iss":"https://trust.example","sequence":42,"iat":1766300000,"exp":1766904800,
@@ -268,7 +268,7 @@ Whoever runs a scheme can publish which issuers may state which facts. It is a J
 - A reader **must** check the signature, `iss`, the dates, and that `sequence` never goes down. Set `TrustListSource.History` so that it remembers this after a restart.
 - One bad entry refuses the whole list. That includes two issuers that share a key, and an issuer with facts of two document types or namespaces.
 - Removing an issuer takes effect at the next refresh, one hour by default. If no new list can be fetched, the old one works until its `exp`. After that, nothing is trusted.
-- An issuer's own text, for a site's settings, is the base64 of one entry without `facts`.
+- An issuer's own text, for a verifier's settings, is the base64 of one entry without `facts`.
 
 ## 12. Known limits
 
@@ -278,22 +278,22 @@ Whoever runs a scheme can publish which issuers may state which facts. It is a J
 | **Other people's code checks the proofs, and we have not reviewed it.** A mistake there could let a false proof pass, or stop the app | An exact version, tests with real proofs, and Longfellow's own published reviews |
 | **P-256 is not safe against quantum computers.** Someone with a large one could forge credentials | Nothing here. The circuits accept only P-256 |
 | **A person can lend a credential to many others.** Nobody can tell, because its proofs cannot be matched | Wallets that keep keys in the phone's secure hardware and ask for a fingerprint or face. For a high risk, check the person in another way too |
-| **An issuer and a site that work together can mark people** by using a different certificate for each group. Honest sites refuse certificates that are not on the published schedule | Get the issuer's text from a public place, so that everyone has the same |
-| **A site cannot check that another company's issuer uses each key for one document type** | Trust only issuers that say so, or that use this library |
+| **An issuer and a verifier that work together can mark people** by using a different certificate for each group. Honest verifiers refuse certificates that are not on the published schedule | Get the issuer's text from a public place, so that everyone has the same |
+| **A verifier cannot check that another company's issuer uses each key for one document type** | Trust only issuers that say so, or that use this library |
 | **A stolen issuer key** can sign with an earlier date, which works for one lifetime after its replacement starts | Take its certificate off every trust list |
 | **An issued credential cannot be recalled** before it expires | Refills stop at once. Use a short lifetime |
 | **A proof from another device can be passed on.** A scammer can show their QR code to someone else | Use the same device for anything important. `RelayProtected` says which it was |
-| **Anyone who sees a QR code can cancel that proof.** The site then gets `Declined` | Let the visitor start again |
-| **A wallet may show the credential itself** through the browser, although the request asks only for a proof. The site refuses it, but has received it | Use a wallet that does not. Do not log request bodies |
-| **With the EU's issuers, a phone that cannot make a proof shows the credential itself**, as the EU's profile requires a site to accept (section 7). The site then sees the fact, the issuer's certificate, the credential's dates, which the EU rounds, and a device key. So do the EU's link and any site that swaps it. The EU accepts this risk, and relies on credentials that are each used once | A proof is always asked for first. Each such credential is accepted once. It is never kept, and the site's code never sees it |
-| **The EU's link is not signed, and its answer is not encrypted.** Anyone can make or change such a link, and read what is sent to it. The EU accepts this, as it trusts TLS and has no list of sites | The device signs the address that the answer goes to, so a credential sent to another site cannot be passed on to ours. The browser's API is encrypted, and is used first |
-| **The wallet sees which sites ask** | The wallet must not tell anyone |
+| **Anyone who sees a QR code can cancel that proof.** The verifier then gets `Declined` | Let the visitor start again |
+| **A wallet may show the credential itself** through the browser, although the request asks only for a proof. The verifier refuses it, but has received it | Use a wallet that does not. Do not log request bodies |
+| **With the EU's issuers, a phone that cannot make a proof shows the credential itself**, as the EU's profile requires a verifier to accept (section 7). The verifier then sees the fact, the issuer's certificate, the credential's dates, which the EU rounds, and a device key. So do the EU's link and any verifier that swaps it. The EU accepts this risk, and relies on credentials that are each used once | A proof is always asked for first. Each such credential is accepted once. It is never kept, and the verifier's code never sees it |
+| **The EU's link is not signed, and its answer is not encrypted.** Anyone can make or change such a link, and read what is sent to it. The EU accepts this, as it trusts TLS and has no list of verifiers | The device signs the address that the answer goes to, so a credential sent to another verifier cannot be passed on to ours. The browser's API is encrypted, and is used first |
+| **The wallet sees which verifiers ask** | The wallet must not tell anyone |
 | **Any wallet can collect credentials**, also one that breaks the wallet rules | Not solved. Trust lists can name wallet makers, but the issuer does not check them |
 | **IP addresses, cookies and accounts** still identify people | Outside these libraries |
 
 ## 13. The browser's Digital Credentials API
 
-A page can ask the browser for a proof with `navigator.credentials.get({ digital: ... })`. The browser finds a wallet, on this device or on a phone nearby, and gives its answer to the page. Some wallets offer zero-knowledge proofs only this way. A site turns it on for each check. The link and the QR code still work, and are used when the browser cannot do this.
+A page can ask the browser for a proof with `navigator.credentials.get({ digital: ... })`. The browser finds a wallet, on this device or on a phone nearby, and gives its answer to the page. Some wallets offer zero-knowledge proofs only this way. A verifier turns it on for each check. The link and the QR code still work, and are used when the browser cannot do this.
 
 **Sources:** [W3C Digital Credentials](https://www.w3.org/TR/digital-credentials/), OpenID4VP 1.0 appendix A, RFC 9180 (HPKE), the [EU age verification profile](https://github.com/eu-digital-identity-wallet/av-doc-technical-specification), and the source of Multipaz 0.103.0 and of the EU's Android app 2026.11-1. ISO 18013-7 Annex C is not free, so its structures here come from the last three.
 
@@ -305,7 +305,7 @@ One request offers up to two protocols, in this order. Each has its own nonce an
 |---|---|---|
 | Standard | ISO 18013-7 Annex C | OpenID4VP 1.0 appendix A |
 | Policies | Only those with one option | All |
-| Signed by the site | No | Yes, with `expected_origins` |
+| Signed by the verifier | No | Yes, with `expected_origins` |
 | Answer | Always encrypted, with HPKE: P-256, HKDF-SHA256, AES-128-GCM | As in section 7, with `dc_api.jwt`, or `dc_api` if `EncryptAnswers` is off |
 | Transcript | `[null, null, ["dcapi", SHA-256([encryptionInfo as base64url, origin])]]` | `[null, null, ["OpenID4VPDCAPIHandover", SHA-256([origin, nonce, key thumbprint])]]` |
 
@@ -325,11 +325,11 @@ Answer: { "response": base64url of [ "dcapi", { "enc": 65 bytes, "cipherText": b
 
 The decrypted answer is one `DeviceResponse` as in section 7, with one `zkDocuments` entry for each fact. An entry may also have `docRequestIds`, which **must** hold only the number of the request for that same fact.
 
-`zkRequired` is `true`, unless an `AuthorityIssuer` is trusted for every fact of the request, which must then all be `age_over_NN`. Then it is `false`, because the EU's profile says that a site **must** also take the credential itself from a phone that cannot make a proof. A wallet that can make a proof still sends one. A credential without a proof then comes in `documents`, and is checked as section 7 says. Whether it was allowed is saved with the request, so trust that changes later does not change it. If the trust source fails while asking, a proof is required. On a site that also trusts one of our own issuers for the same fact, a wallet that holds only our credential and cannot make a proof may send it without a proof. It is refused, but the site has then received it. This is the price of meeting the EU's rule, and our wallets always make proofs.
+`zkRequired` is `true`, unless an `AuthorityIssuer` is trusted for every fact of the request, which must then all be `age_over_NN`. Then it is `false`, because the EU's profile says that a verifier **must** also take the credential itself from a phone that cannot make a proof. A wallet that can make a proof still sends one. A credential without a proof then comes in `documents`, and is checked as section 7 says. Whether it was allowed is saved with the request, so trust that changes later does not change it. If the trust source fails while asking, a proof is required. With a verifier that also trusts one of our own issuers for the same fact, a wallet that holds only our credential and cannot make a proof may send it without a proof. It is refused, but the verifier has then received it. This is the price of meeting the EU's rule, and our wallets always make proofs.
 
-### What ties an answer to the site
+### What ties an answer to the verifier
 
-- The **origin** is in both transcripts, so a proof made on another site's page does not hold on ours. It **must** come from the site's settings, never from the request, its headers or the page.
+- The **origin** is in both transcripts, so a proof made on another site's page does not hold on ours. It **must** come from the verifier's settings, never from the request, its headers or the page.
 - The request is stored under the browser's session, and the page gets no ID for it. An answer is checked only against that session's own request. This is looked up before the body is read.
 - The answer names its protocol. It **must** be one that was offered, and is checked only with that protocol's own key and transcript. A link's answer cannot be used here, or the other way round.
 - A readable answer uses the request up, whatever it proves. One that cannot be decrypted does not.
@@ -342,28 +342,28 @@ The decrypted answer is one `DeviceResponse` as in section 7, with one `zkDocume
 
 ### The page
 
-`MapZeroProoflyCheck` has the option `browserApi`. The site then serves one script, `/zeroproofly/check.js`, which works with `script-src 'self'; connect-src 'self'; form-action 'self' openid4vp:`, and also `av:` where the EU's link is used (section 7). It takes over forms that have `data-zeroproofly`. If the browser has no such API, the form is sent as usual, which gives the link. The same happens if the check does not start in about 4 seconds, because browsers open a wallet only shortly after a press. If the wallet gives nothing, the next press does that. A page asks for one proof at a time. A press while it waits for a wallet stops the waiting and uses the link, unless it comes within 2 seconds. For 10 seconds after a check is done, presses do nothing, and for 10 seconds after a check did not start, they use the link. Both end when the visitor comes back to the page.
+`MapZeroProoflyCheck` has the option `browserApi`. The verifier then serves one script, `/zeroproofly/check.js`, which works with `script-src 'self'; connect-src 'self'; form-action 'self' openid4vp:`, and also `av:` where the EU's link is used (section 7). It takes over forms that have `data-zeroproofly`. If the browser has no such API, the form is sent as usual, which gives the link. The same happens if the check does not start in about 4 seconds, because browsers open a wallet only shortly after a press. If the wallet gives nothing, the next press does that. A page asks for one proof at a time. A press while it waits for a wallet stops the waiting and uses the link, unless it comes within 2 seconds. For 10 seconds after a check is done, presses do nothing, and for 10 seconds after a check did not start, they use the link. Both end when the visitor comes back to the page.
 
 ### The EU's age verification app
 
-What it asks of a site, from its profile and source:
+The EU's texts call a verifier a relying party. What the EU's app asks of a verifier, from its profile and source:
 
 | | |
 |---|---|
 | Zero-knowledge proofs | Only through this API, and only with `org-iso-mdoc` |
-| Without a proof | A site **must** accept the credential itself from a phone that cannot make one, through this API, and through its own OpenID4VP way (section 7), which never has proofs |
+| Without a proof | A verifier **must** accept the credential itself from a phone that cannot make one, through this API, and through its own OpenID4VP way (section 7), which never has proofs |
 | Fact | `age_over_18` and others, with our document type and namespace, and the same Longfellow circuits |
-| Request | Not signed. The app trusts no list of sites. This API's answer is always encrypted, and the OpenID4VP way's never is |
+| Request | Not signed. The app trusts no list of verifiers. This API's answer is always encrypted, and the OpenID4VP way's never is |
 
-The request above, and the EU's link of section 7, are made to fit that, for `AuthorityIssuer`s (section 4) only. A site that trusts the EU's issuers that way, such as with `TrustEuAgeList` from `ZeroProofly.EuAge`, meets each of these rules. So it meets the EU's age verification rules for sites, except the issuer list, which is for issuers. What it cannot change:
+The request above, and the EU's link of section 7, are made to fit that, for `AuthorityIssuer`s (section 4) only. A verifier that trusts the EU's issuers that way, such as with `TrustEuAgeList` from `ZeroProofly.EuAge`, meets each of these rules. So it meets the EU's age verification rules for verifiers, except the issuer list, which is for issuers. What it cannot change:
 
 1. **The app collects only from issuers that are built into it.** So it cannot hold a credential from one of our issuers, unless someone builds it that way. Our own issuers are not on the EU's list.
-2. **The app shows the whole credential if it cannot make a proof**, even when the request forbids that. For a fact that only our own issuers can state, the request requires a proof, and the site refuses such an answer, but by then it has received it.
+2. **The app shows the whole credential if it cannot make a proof**, even when the request forbids that. For a fact that only our own issuers can state, the request requires a proof, and the verifier refuses such an answer, but by then it has received it.
 
 The EU has not approved or reviewed this project. The EU's examples of credentials without a proof, in Annex A.11, are tests: both are accepted with the EU's reference authority, once each.
 
-**Tested:** both protocols with Multipaz 0.103.0 and real proofs, on desktop Java, where our test took the browser's place. The EU's way end to end, through a real site over TLS: `ZeroProofly.EuAge` reads a signed list of our own as it reads the EU's, and a `TestWallet` that cannot make proofs uses the `av://` link (`RealSiteTests`). The script was also tried by hand in Chromium 156, under a strict Content-Security-Policy, with a stand-in for the wallet.
+**Tested:** both protocols with Multipaz 0.103.0 and real proofs, on desktop Java, where our test took the browser's place. The EU's way end to end, through a real verifier over TLS: `ZeroProofly.EuAge` reads a signed list of our own as it reads the EU's, and a `TestWallet` that cannot make proofs uses the `av://` link (`RealSiteTests`). The script was also tried by hand in Chromium 156, under a strict Content-Security-Policy, with a stand-in for the wallet.
 
-**The EU's app itself**, on 28 December 2026: a debug build of its release `2026.11-1`, on an Android emulator, answered a ZeroProofly site through Chrome with a zero-knowledge proof of `age_over_18`. `ZeroProofly.Longfellow` accepts that proof, and refuses it with a changed session transcript. That site refused it as `UntrustedIssuer`, because it did not trust the EU's issuers. With the EU's reference authority as an `AuthorityIssuer`, the same answer is accepted (`EuAgeAppTests`), and so it is by a site that trusts saved copies of the EU's test list with `ZeroProofly.EuAge` (`EuAppTests`). The released app refuses to run on an emulator, and on a real phone Google Play services failed before the app was asked. [The details.](design/eu-age-trust.md#first-test-with-the-eus-app-28-december-2026)
+**The EU's app itself**, on 28 December 2026: a debug build of its release `2026.11-1`, on an Android emulator, answered a ZeroProofly verifier through Chrome with a zero-knowledge proof of `age_over_18`. `ZeroProofly.Longfellow` accepts that proof, and refuses it with a changed session transcript. That verifier refused it as `UntrustedIssuer`, because it did not trust the EU's issuers. With the EU's reference authority as an `AuthorityIssuer`, the same answer is accepted (`EuAgeAppTests`), and so it is by a verifier that trusts saved copies of the EU's test list with `ZeroProofly.EuAge` (`EuAppTests`). The released app refuses to run on an emulator, and on a real phone Google Play services failed before the app was asked. [The details.](design/eu-age-trust.md#first-test-with-the-eus-app-28-december-2026)
 
 **Not tested:** this API with a real wallet in a real browser on a phone or a computer, the released EU app on a real phone, an EU issuer in production, such as Denmark's AltID, and a credential without a proof, or the `av://` link, from the EU's app itself. Those are tested only with the EU's examples and `TestWallet`.

@@ -146,7 +146,7 @@ start() {
 start Issuer
 [ "$(curl -sS --fail --max-time 30 "$address/health")" = Healthy ] || { echo "::error::Issuer is not healthy"; exit 1; }
 description=$(curl -sS --fail --max-time 30 "$address/for-verifiers")
-start Website --ZeroProofly:Site:Issuers:ExampleBank "$description"
+start Website --ZeroProofly:Verifier:Issuers:ExampleBank "$description"
 [ "$(curl -sS --fail --max-time 30 "$address/health")" = Healthy ] || { echo "::error::Website is not healthy"; exit 1; }
 wallet=$(curl -sS --fail --max-time 30 -X POST -o /dev/null -w '%{redirect_url}' "$address/age-check")
 [[ $wallet == *request_uri=* ]] || { echo "::error::Website sent the visitor to \"$wallet\", not to a wallet"; exit 1; }

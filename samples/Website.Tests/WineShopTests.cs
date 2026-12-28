@@ -236,6 +236,6 @@ public class WineShopTests
         Assert.Contains("ZeroProofly:Issuer:Key", Assert.ThrowsAny<InvalidOperationException>(() => Bank.Build(args)).Message);
         // Real proofs can be checked on Linux x64 only. There, the next thing that is missing is the key.
         var canCheckProofs = OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64;
-        Assert.Contains(canCheckProofs ? "ZeroProofly:Site:Key" : "Linux x64 only", Assert.ThrowsAny<Exception>(() => WineShop.Build(args)).Message);
+        Assert.Contains(canCheckProofs ? "ZeroProofly:Verifier:Key" : "Linux x64 only", Assert.ThrowsAny<Exception>(() => WineShop.Build(args)).Message);
     }
 }

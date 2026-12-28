@@ -148,7 +148,7 @@ internal sealed class IssuerSession(WalletHttp http, Core.TrustedIssuer trusted,
             Json.Require(credential.Validity.IsExpectedAt(now, trusted.Issuer.LifetimeWeeks), "A credential has unexpected dates, which could be used to recognise the user.");
             // For the same week as the dates. The 5 minutes allowed there must not let the certificate of one week go with the dates of another.
             Json.Require(trusted.Issuer.CouldHaveIssued(credential.CertificateDer, credential.Validity), "A credential is not signed under the issuer's current certificate, or outlasts it.");
-            Json.Require(credential.Items.All(item => randoms.Add(Convert.ToHexString(item.Random))), "Two credentials have the same random value, so sites could link them.");
+            Json.Require(credential.Items.All(item => randoms.Add(Convert.ToHexString(item.Random))), "Two credentials have the same random value, so verifiers could link them.");
             checkedOnes.Add(new WalletCredential(bytes, key, claim, IssuerId, credential.CertificateDer, credential.Validity));
         }
         return checkedOnes;

@@ -6,7 +6,7 @@ public static class Keys
 {
     public static async Task PrintAsync()
     {
-        // For a site: its host.
+        // For a verifier: its host.
         Console.WriteLine(await NewKey.ForSiteAsync("shop.example"));
 
         // For an issuer: its name, and the document type of its facts.

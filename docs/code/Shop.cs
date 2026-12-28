@@ -6,7 +6,7 @@ using ZeroProofly.Verifier.OpenId;
 
 namespace Docs;
 
-/// <summary>A site that trusts the bank for one fact and the club for another.</summary>
+/// <summary>A verifier that trusts the bank for one fact and the club for another.</summary>
 public static class Shop
 {
     private static readonly MdocClaim Member = new(
@@ -29,18 +29,18 @@ public static class Shop
         var builder = WebApplication.CreateBuilder(args);
         Limits.Add(builder.Services);
 
-        builder.Services.AddZeroProoflyVerifier("https://shop.example", site =>
+        builder.Services.AddZeroProoflyVerifier("https://shop.example", verifier =>
         {
-            site.Trust("ExampleBank", MdocClaim.AgeOver18);
-            site.Trust("ExampleClub", Member);
+            verifier.Trust("ExampleBank", MdocClaim.AgeOver18);
+            verifier.Trust("ExampleClub", Member);
             if (builder.Environment.IsDevelopment())
             {
-                site.Proofs = _ => new PretendProofs(); // Works only with the test wallet.
-                site.UseDevelopmentDefaults();
+                verifier.Proofs = _ => new PretendProofs(); // Works only with the test wallet.
+                verifier.UseDevelopmentDefaults();
             }
             else
             {
-                site.UseLongfellow(); // Real proofs. On Linux x64 only.
+                verifier.UseLongfellow(); // Real proofs. On Linux x64 only.
             }
         });
 

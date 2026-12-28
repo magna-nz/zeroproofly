@@ -13,10 +13,10 @@ using ZeroProofly.Verifier.OpenId;
 
 namespace ZeroProofly.Longfellow.Tests;
 
-/// <summary>A site that uses the package, in a real web server.</summary>
+/// <summary>A verifier that uses the package, in a real web server.</summary>
 public class SetupTests
 {
-    private static async Task<WebApplication> StartAsync(string environment, Action<SiteSetup> site)
+    private static async Task<WebApplication> StartAsync(string environment, Action<VerifierSetup> verifier)
     {
         var bank = await NewKey.ForIssuerAsync("Bank", MdocClaim.AgeOver18.DocType);
         var shop = await NewKey.ForSiteAsync("shop.example");
@@ -25,14 +25,14 @@ public class SetupTests
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["ZeroProofly:Site:Key"] = shop.Key, ["ZeroProofly:Site:Certificate"] = shop.Certificate,
-            ["ZeroProofly:Site:Issuers:Bank"] = new IssuerDescription("https://id.example", 2, [Convert.FromBase64String(bank.Certificate)]).ToText(),
+            ["ZeroProofly:Verifier:Key"] = shop.Key, ["ZeroProofly:Verifier:Certificate"] = shop.Certificate,
+            ["ZeroProofly:Verifier:Issuers:Bank"] = new IssuerDescription("https://id.example", 2, [Convert.FromBase64String(bank.Certificate)]).ToText(),
         });
         builder.Services.AddSingleton<ITransactionStore>(new InMemoryTransactionStore());
         builder.Services.AddZeroProoflyVerifier("https://shop.example", setup =>
         {
             setup.Trust("Bank", MdocClaim.AgeOver18);
-            site(setup);
+            verifier(setup);
         });
         builder.Services.AddHealthChecks().AddZeroProoflyVerifier().AddZeroProoflyLongfellow();
         var app = builder.Build();
@@ -58,12 +58,12 @@ public class SetupTests
     {
         if (!Real.IsPossible)
         {
-            var error = await Assert.ThrowsAsync<PlatformNotSupportedException>(() => StartAsync("Production", site => site.UseLongfellow()));
+            var error = await Assert.ThrowsAsync<PlatformNotSupportedException>(() => StartAsync("Production", verifier => verifier.UseLongfellow()));
             Assert.Contains("PretendProofs", error.Message);
             return;
         }
         var limit = Environment.ProcessorCount + 1; // Never the usual one.
-        await using var app = await StartAsync("Production", site => site.UseLongfellow(limit));
+        await using var app = await StartAsync("Production", verifier => verifier.UseLongfellow(limit));
         var proofs = Assert.IsType<LongfellowProofs>(app.Services.GetRequiredService<OpenIdVerifierOptions>().Proofs);
         Assert.Equal(limit, proofs.MaxAtOnce);
         Assert.Equal((HttpStatusCode.OK, "Healthy"), await HealthAsync(app));
@@ -73,7 +73,7 @@ public class SetupTests
     [Fact]
     public async Task With_pretend_proofs_a_site_starts_on_any_system()
     {
-        await using var app = await StartAsync("Development", site => site.Proofs = _ => new PretendProofs());
+        await using var app = await StartAsync("Development", verifier => verifier.Proofs = _ => new PretendProofs());
         Assert.Equal((HttpStatusCode.OK, "Healthy"), await HealthAsync(app));
     }
 
@@ -81,16 +81,16 @@ public class SetupTests
     [Fact]
     public async Task Pretend_proofs_are_not_healthy_outside_development()
     {
-        await using var app = await StartAsync("Production", site => site.Proofs = _ => new PretendProofs());
+        await using var app = await StartAsync("Production", verifier => verifier.Proofs = _ => new PretendProofs());
         Assert.Equal((HttpStatusCode.ServiceUnavailable, "Unhealthy"), await HealthAsync(app));
-        Assert.Equal("The site does not use LongfellowProofs.", (await EntryAsync(app)).Description);
+        Assert.Equal("The verifier does not use LongfellowProofs.", (await EntryAsync(app)).Description);
     }
 
     [Fact]
     public void A_bad_limit_is_refused_when_the_site_is_set_up()
     {
         var services = new ServiceCollection();
-        Assert.Throws<ArgumentOutOfRangeException>("maxAtOnce", () => services.AddZeroProoflyVerifier("https://shop.example", site => site.UseLongfellow(0)));
+        Assert.Throws<ArgumentOutOfRangeException>("maxAtOnce", () => services.AddZeroProoflyVerifier("https://shop.example", verifier => verifier.UseLongfellow(0)));
     }
 
     [Theory]

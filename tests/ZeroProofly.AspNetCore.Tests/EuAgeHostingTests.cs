@@ -53,7 +53,7 @@ public class EuAgeHostingTests
     private static async Task<LiveApp> StartAsync(TestAgeAuthority eu, bool ownToo = false, Trust? trust = null)
     {
         var (builder, logs) = LiveApp.CreateBuilder("Production");
-        builder.Configuration.AddInMemoryCollection(SetupTests.Good().Where(s => !s.Key.StartsWith("ZeroProofly:Site:Issuers:", StringComparison.Ordinal)));
+        builder.Configuration.AddInMemoryCollection(SetupTests.Good().Where(s => !s.Key.StartsWith("ZeroProofly:Verifier:Issuers:", StringComparison.Ordinal)));
         builder.Services.AddSingleton<ITransactionStore>(new InMemoryTransactionStore());
         trust ??= new Trust(eu, ownToo);
         builder.Services.AddSingleton<ITrustSource>(trust);

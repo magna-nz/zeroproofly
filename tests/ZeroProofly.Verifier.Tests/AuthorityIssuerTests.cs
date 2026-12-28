@@ -329,9 +329,9 @@ public class AuthorityIssuerTests
     {
         var setup = new Setup();
         // Our own issuer lists it for another fact. The same certificate could pass as an anchor that is not an authority.
-        var own = Site.Issuer(Site.ClubId, [Site.Club.CertificateDer], Site.Member);
-        var snapshot = new TrustSnapshot([own], []) { AuthorityIssuers = [Issuer(EuId, Site.Club.CertificateDer)], AuthorityChecks = setup.Checks };
-        Refused(await setup.CheckAsync(new OwnSource(snapshot), Site.Club.CertificateDer), setup);
+        var own = TestVerifier.Issuer(TestVerifier.ClubId, [TestVerifier.Club.CertificateDer], TestVerifier.Member);
+        var snapshot = new TrustSnapshot([own], []) { AuthorityIssuers = [Issuer(EuId, TestVerifier.Club.CertificateDer)], AuthorityChecks = setup.Checks };
+        Refused(await setup.CheckAsync(new OwnSource(snapshot), TestVerifier.Club.CertificateDer), setup);
         Assert.Throws<ArgumentException>(() => new StaticTrustSource(snapshot));
     }
 
@@ -478,7 +478,7 @@ public class AuthorityIssuerTests
         var setup = new Setup();
         using var ours = ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, D = TestKeys.IssuerSeed, Q = new ECPoint { X = TestKeys.Issuer.PublicKey[..32], Y = TestKeys.Issuer.PublicKey[32..] } });
         var sameKey = TestAuthority.Signer(Ca, "Same key", key: ours);
-        var snapshot = new TrustSnapshot([Site.Issuer(Site.IssuerId, [TestKeys.IssuerCertificate], MdocClaim.AgeOver18)], []) { AuthorityIssuers = [Eu(Ca)], AuthorityChecks = setup.Checks };
+        var snapshot = new TrustSnapshot([TestVerifier.Issuer(TestVerifier.IssuerId, [TestKeys.IssuerCertificate], MdocClaim.AgeOver18)], []) { AuthorityIssuers = [Eu(Ca)], AuthorityChecks = setup.Checks };
         Refused(await setup.CheckAsync(new StaticTrustSource(snapshot), sameKey.Der()), setup, ProofFailure.TrustUnavailable);
     }
 
@@ -490,7 +490,7 @@ public class AuthorityIssuerTests
         Refused(await setup.CheckAsync(new OwnSource(setup.Trust(loose)), Ds.Der(), Over21), setup);
         Accepted(await setup.CheckAsync(new OwnSource(setup.Trust(loose)), Ds.Der()), setup, Ds); // The control.
 
-        var ours = new TrustedIssuer(new IssuerDescription(Site.IssuerId, 2, [TestKeys.IssuerCertificate]), new HashSet<MdocClaim>(new LooseComparer()) { MdocClaim.AgeOver18 });
+        var ours = new TrustedIssuer(new IssuerDescription(TestVerifier.IssuerId, 2, [TestKeys.IssuerCertificate]), new HashSet<MdocClaim>(new LooseComparer()) { MdocClaim.AgeOver18 });
         var weekly = new Setup();
         Refused(await weekly.CheckAsync(new OwnSource(new TrustSnapshot([ours], [])), TestKeys.IssuerCertificate, Over21), weekly);
     }
@@ -499,8 +499,8 @@ public class AuthorityIssuerTests
     public async Task Refuses_an_issuer_id_in_both_lists_both_ways()
     {
         var setup = new Setup();
-        var ours = Site.Issuer(Site.IssuerId, [TestKeys.IssuerCertificate], MdocClaim.AgeOver18);
-        var snapshot = new TrustSnapshot([ours], []) { AuthorityIssuers = [Issuer(Site.IssuerId, Ca.Der())], AuthorityChecks = setup.Checks };
+        var ours = TestVerifier.Issuer(TestVerifier.IssuerId, [TestKeys.IssuerCertificate], MdocClaim.AgeOver18);
+        var snapshot = new TrustSnapshot([ours], []) { AuthorityIssuers = [Issuer(TestVerifier.IssuerId, Ca.Der())], AuthorityChecks = setup.Checks };
         Refused(await setup.CheckAsync(new OwnSource(snapshot), TestKeys.IssuerCertificate), setup, ProofFailure.TrustUnavailable);
         Refused(await setup.CheckAsync(new OwnSource(snapshot), Ds.Der()), setup, ProofFailure.TrustUnavailable);
         // (control) Under other names, both work.
@@ -726,14 +726,14 @@ public class AuthorityIssuerTests
     public async Task Our_own_issuers_work_beside_authorities()
     {
         var setup = new Setup();
-        var snapshot = new TrustSnapshot([Site.Issuer(Site.IssuerId, [TestKeys.IssuerCertificate], MdocClaim.AgeOver18)], [])
+        var snapshot = new TrustSnapshot([TestVerifier.Issuer(TestVerifier.IssuerId, [TestKeys.IssuerCertificate], MdocClaim.AgeOver18)], [])
         {
             AuthorityIssuers = [Eu(Ca)],
             AuthorityChecks = setup.Checks,
         };
         Accepted(await setup.CheckAsync(new StaticTrustSource(snapshot), Ds.Der()), setup, Ds);
         var ours = await setup.CheckAsync(new StaticTrustSource(snapshot), TestKeys.IssuerCertificate);
-        Assert.Equal((ProofFailure.None, Site.IssuerId), (ours.Failure, Assert.Single(ours.Facts).IssuerId));
+        Assert.Equal((ProofFailure.None, TestVerifier.IssuerId), (ours.Failure, Assert.Single(ours.Facts).IssuerId));
         Assert.Equal(Certificates.Read(TestKeys.IssuerCertificate).PublicKey, setup.Proofs.Keys[^1]);
         Assert.Single(setup.Store.Added, a => a.OwnerLimit == 1); // Only the authority's certificate was counted.
     }

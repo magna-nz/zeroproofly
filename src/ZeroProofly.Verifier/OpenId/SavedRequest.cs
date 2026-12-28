@@ -9,8 +9,8 @@ namespace ZeroProofly.Verifier.OpenId;
 /// <summary>The private half of an answer key, and what identifies it.</summary>
 internal sealed record SavedKey(string Id, byte[] PrivateKey, byte[] Thumbprint);
 
-/// <summary>What the site remembers about a request it made. An answer is checked against this, and never against what the answer says.</summary>
-/// <param name="Id">Ties the result to the browser session. Never leaves the site.</param>
+/// <summary>What the verifier remembers about a request it made. An answer is checked against this, and never against what the answer says.</summary>
+/// <param name="Id">Ties the result to the browser session. Never leaves the verifier.</param>
 /// <param name="StateHash">Hex.</param>
 /// <param name="RequestKey">The store key of the signed request, to delete once it is answered. Hex.</param>
 /// <param name="Key">Null if answers are not encrypted.</param>

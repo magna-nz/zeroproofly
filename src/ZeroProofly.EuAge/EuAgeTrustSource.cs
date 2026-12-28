@@ -7,7 +7,7 @@ using ZeroProofly.Core.Trust;
 
 namespace ZeroProofly.EuAge;
 
-/// <summary>What a site takes from the EU's list.</summary>
+/// <summary>What a verifier takes from the EU's list.</summary>
 public sealed record EuAgeTrustOptions
 {
     /// <summary>Only providers from these countries, as two capital letters such as <c>DK</c>. Null for all of them.</summary>
@@ -22,7 +22,7 @@ public sealed record EuAgeTrustOptions
         }
     }
 
-    /// <summary>The ages that a site accepts proofs of, such as 18 for <c>age_over_18</c>. 1 to 99. Only 18 if not set.</summary>
+    /// <summary>The ages that a verifier accepts proofs of, such as 18 for <c>age_over_18</c>. 1 to 99. Only 18 if not set.</summary>
     public IReadOnlyCollection<int> Ages
     {
         get;
@@ -144,7 +144,7 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
 
         (_http, _list, _checks, _options, _clock, _owned) = (http, list, checks, options ?? new EuAgeTrustOptions(), clock ?? TimeProvider.System, owned);
         _claims = _options.Ages.Select(age => MdocClaim.AgeOver18 with { Element = $"age_over_{age:00}" }).ToFrozenSet();
-        // By the list alone, so that new signers, given by the site or a new version of this package, cannot let an older list back in.
+        // By the list alone, so that new signers, given by the verifier or a new version of this package, cannot let an older list back in.
         _listId = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"zeroproofly-eu-age-list\n{list.Address.AbsoluteUri}\n{list.ListType}")));
         if (background)
         {

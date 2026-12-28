@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Testing without a phone · ZeroProofly</title>
-<meta name="description" content="Test your issuer or site from start to finish with a pretend wallet and pretend proofs.">
+<meta name="description" content="Test your issuer or verifier from start to finish with a pretend wallet and pretend proofs.">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site.css">
 <script>document.documentElement.classList.add('js')</script>
@@ -52,8 +52,8 @@
 <div class="eyebrow">Getting started</div>
 <h1>Testing without a phone <a class="anchor" href="#pretend" aria-label="Link to this section">#</a></h1>
 <p class="lede"><code>ZeroProofly.Testing</code> has a pretend wallet and pretend proofs, so that your tests can go through every step.</p>
-<p><code>TestWallet</code> does what a phone would do. It collects credentials from an issuer, checks a site's request, asks for consent, and answers. It speaks the same protocols over HTTPS as a real wallet. For a check <a href="site.html#browser">through the browser</a>, use <code>AnswerBrowserAsync</code>: it takes what your page would give to the browser, and returns what the page would post back.</p>
-<p><code>PretendProofs</code> takes the place of the proof checker in your site. Its proofs are not zero-knowledge ones, and hide nothing. They work only with <code>TestWallet</code>.</p>
+<p><code>TestWallet</code> does what a phone would do. It collects credentials from an issuer, checks a verifier's request, asks for consent, and answers. It speaks the same protocols over HTTPS as a real wallet. For a check <a href="site.html#browser">through the browser</a>, use <code>AnswerBrowserAsync</code>: it takes what your page would give to the browser, and returns what the page would post back.</p>
+<p><code>PretendProofs</code> takes the place of the proof checker in your verifier. Its proofs are not zero-knowledge ones, and hide nothing. They work only with <code>TestWallet</code>.</p>
 <div class="note"><p><strong>Never use <code>PretendProofs</code> outside development and tests.</strong> The sample sets it only when the environment is Development.</p></div>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">An adult gets in</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="samples/Website.Tests/WineShopTests.cs">public async Task An_adult_gets_in()
@@ -117,8 +117,8 @@
 <div class="prose">
 <div class="eyebrow">Beyond pretend</div>
 <h2>With real proofs <a class="anchor" href="#real" aria-label="Link to this section">#</a></h2>
-<p>Pretend proofs test your app. They say nothing about whether your <a href="checking.html">proof checker</a> works, or whether a real wallet understands your site.</p>
-<p>Our <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">interop test</a> does that for these libraries. The published Multipaz wallet library, on desktop Java, collects from our issuers and proves to our sites, with real Longfellow proofs. You can copy how it does this. It needs Docker, Gradle and Java 21.</p>
+<p>Pretend proofs test your app. They say nothing about whether your <a href="checking.html">proof checker</a> works, or whether a real wallet understands your verifier.</p>
+<p>Our <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">interop test</a> does that for these libraries. The published Multipaz wallet library, on desktop Java, collects from our issuers and proves to our verifiers, with real Longfellow proofs. You can copy how it does this. It needs Docker, Gradle and Java 21.</p>
 <p>A <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/android/README.md">second test</a> does the same with a small wallet app on Android. It has run on an Android emulator, but not yet on a real phone.</p>
 </div>
 </div>

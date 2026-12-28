@@ -55,13 +55,13 @@
 <div class="note"><p><strong>No outside security expert has reviewed ZeroProofly.</strong> Treat it as something to try, not something to depend on.</p></div>
 <h3>For the person</h3>
 <ul>
-<li>With a proof, a site does not see the credential, its key, its dates or its signature. From the EU's age issuers, a phone that cannot make a proof sends the credential itself, and the site then sees those, as the EU's rules allow.</li>
-<li>A credential sent without a proof may be used only once. So if the same one is shown again, the site learns that it saw it before.</li>
+<li>With a proof, a verifier does not see the credential, its key, its dates or its signature. From the EU's age issuers, a phone that cannot make a proof sends the credential itself, and the verifier then sees those, as the EU's rules allow.</li>
+<li>A credential sent without a proof may be used only once. So if the same one is shown again, the verifier learns that it saw it before.</li>
 <li>Two proofs from one credential share nothing that shows it. We look for this in our tests, with a real wallet library.</li>
 <li>The issuer is not told where a proof is used.</li>
-<li>An answer is encrypted to the site that asked.</li>
+<li>An answer is encrypted to the verifier that asked.</li>
 </ul>
-<h3>For the site</h3>
+<h3>For the verifier</h3>
 <ul>
 <li>A proof works for one request, once. A copy is useless elsewhere, or later.</li>
 <li>Only issuers that you name are trusted, and each only for the facts that you name.</li>
@@ -92,12 +92,12 @@
 <tr><td><strong>A QR code can be passed on.</strong> A scammer can show theirs to someone else</td><td>The button, on the same device. <code>RelayProtected</code> says which it was</td></tr>
 <tr><td><strong>Anyone who sees a QR code can cancel that proof</strong></td><td>Let the visitor start again</td></tr>
 <tr><td><strong>A credential cannot be recalled</strong> before it expires</td><td>Refills stop at once. Use a short lifetime</td></tr>
-<tr><td><strong>A stolen issuer key</strong> works until sites stop trusting its certificate, and some time after a replacement</td><td>Take its certificate off every list and setting at once</td></tr>
-<tr><td><strong>A dishonest issuer could mark people</strong> with a different certificate for each group, if it works with a site</td><td>Get the issuer's text from a public place, so that everyone has the same one</td></tr>
+<tr><td><strong>A stolen issuer key</strong> works until verifiers stop trusting its certificate, and some time after a replacement</td><td>Take its certificate off every list and setting at once</td></tr>
+<tr><td><strong>A dishonest issuer could mark people</strong> with a different certificate for each group, if it works with a verifier</td><td>Get the issuer's text from a public place, so that everyone has the same one</td></tr>
 <tr><td><strong>You cannot check how another issuer uses its keys.</strong> One key for two document types would let people pass one fact off as another</td><td>Trust only issuers that use each key for one type, or that use this library</td></tr>
-<tr><td><strong>With the EU's issuers, a phone that cannot make a proof shows the credential itself</strong>, as the EU's rules ask sites to accept. The site sees the issuer's certificate, rounded dates and a device key. The EU's <code>av://</code> link is not signed, and its answer is not encrypted. The EU accepts this</td><td>A proof is always asked for first. Each such credential is accepted once, and never kept. Only for sites that <a href="site.html#eu">trust the EU's issuers</a></td></tr>
+<tr><td><strong>With the EU's issuers, a phone that cannot make a proof shows the credential itself</strong>, as the EU's rules ask verifiers to accept. The verifier sees the issuer's certificate, rounded dates and a device key. The EU's <code>av://</code> link is not signed, and its answer is not encrypted. The EU accepts this</td><td>A proof is always asked for first. Each such credential is accepted once, and never kept. Only for verifiers that <a href="site.html#eu">trust the EU's issuers</a></td></tr>
 <tr><td><strong>Any wallet can collect credentials</strong>, even a badly made one</td><td>Not solved</td></tr>
-<tr><td><strong>The wallet sees which sites ask</strong></td><td>People must choose a wallet that they trust</td></tr>
+<tr><td><strong>The wallet sees which verifiers ask</strong></td><td>People must choose a wallet that they trust</td></tr>
 <tr><td><strong>Cookies, accounts and IP addresses</strong> still identify people</td><td>Outside these libraries</td></tr>
 </tbody></table></div>
 <p>The <a href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md#12-known-limits">specification</a> has the same list in more exact words.</p>
@@ -110,7 +110,7 @@
 <div class="eyebrow">Evidence</div>
 <h2>What is tested <a class="anchor" href="#tested" aria-label="Link to this section">#</a></h2>
 <ul>
-<li>Unit tests and tests in real web servers, for the issuer and the site.</li>
+<li>Unit tests and tests in real web servers, for the issuer and the verifier.</li>
 <li>Storage, with a real Redis.</li>
 <li>Real proofs from the Multipaz wallet library, checked with Longfellow. This includes proofs that must be refused: changed, late, repeated, or from the wrong issuer.</li>
 <li>A small test app that uses the same library, on an <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/android/README.md">Android emulator</a>.</li>

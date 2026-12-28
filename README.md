@@ -18,7 +18,7 @@
 ZeroProofly is a .NET library for the two server sides:
 
 - **Issuers** give people credentials, with OpenID4VCI.
-- **Sites**, also called verifiers, ask for zero-knowledge proofs and check them, with OpenID4VP or the browser's Digital Credentials API. `ZeroProofly.Longfellow` checks the mathematics.
+- **Verifiers** ask for zero-knowledge proofs and check them, with OpenID4VP or the browser's Digital Credentials API. A verifier is the website or app that asks for a fact. `ZeroProofly.Longfellow` checks the mathematics.
 
 **It is not a wallet, and nothing in it runs on a phone.** It uses the standards that the EU chose for age verification: ISO mdoc, OpenID4VCI, OpenID4VP and Longfellow. It is not only for age: an issuer can also give [facts of its own](https://magna-nz.github.io/zeroproofly/facts.html), such as "club member".
 
@@ -27,10 +27,10 @@ ZeroProofly is a .NET library for the two server sides:
 It uses **zero-knowledge proofs**.
 
 1. An **issuer** that already knows the person, such as a bank, puts a signed credential that says "over 18" in their **wallet** app.
-2. A **site** asks "over 18?". The wallet asks its owner, then makes a new proof for this one request.
-3. The site checks the proof. It learns that the answer is yes, which issuer vouches for it, and when. Nothing else: no name, no date of birth, not the credential.
+2. A **verifier** asks "over 18?". The wallet asks its owner, then makes a new proof for this one request.
+3. The verifier checks the proof. It learns that the answer is yes, which issuer vouches for it, and when. Nothing else: no name, no date of birth, not the credential.
 
-Two proofs from one credential cannot be matched, so two sites cannot find out that they met the same person. [The science](https://magna-nz.github.io/zeroproofly/science.html) explains how, and [How it works](https://magna-nz.github.io/zeroproofly/how-it-works.html) goes step by step.
+Two proofs from one credential cannot be matched, so two verifiers cannot find out that they met the same person. [The science](https://magna-nz.github.io/zeroproofly/science.html) explains how, and [How it works](https://magna-nz.github.io/zeroproofly/how-it-works.html) goes step by step.
 
 ## Packages
 
@@ -49,8 +49,8 @@ Nothing is on NuGet yet.
 
 | Wallet | What works | Not tried yet |
 |---|---|---|
-| **The EU's age verification app** | A test build's proof holds, and a site that trusts the EU's test list with `ZeroProofly.EuAge` accepts it. Sites meet the EU's rules for sites, except the issuer list. [Details](https://magna-nz.github.io/zeroproofly/standards.html#wallets) | The released app on a real phone, a credential sent without a proof, and a production issuer. Our issuers cannot give it credentials |
-| **[Multipaz](https://github.com/openwallet-foundation/multipaz)** | Its library collects from our issuers and proves to our sites in the [interop test](interop/README.md), also in our [Android test app](interop/android/README.md) | Multipaz's own wallet app, and a real phone |
+| **The EU's age verification app** | A test build's proof holds, and a verifier that trusts the EU's test list with `ZeroProofly.EuAge` accepts it. Verifiers meet the EU's rules for verifiers, except the issuer list. [Details](https://magna-nz.github.io/zeroproofly/standards.html#wallets) | The released app on a real phone, a credential sent without a proof, and a production issuer. Our issuers cannot give it credentials |
+| **[Multipaz](https://github.com/openwallet-foundation/multipaz)** | Its library collects from our issuers and proves to our verifiers in the [interop test](interop/README.md), also in our [Android test app](interop/android/README.md) | Multipaz's own wallet app, and a real phone |
 
 ## Limits
 
@@ -70,23 +70,23 @@ It runs an issuer, a shop and a pretend wallet on your computer. The proofs in i
 
 Nothing is on NuGet yet, so [refer to the projects in your copy](https://magna-nz.github.io/zeroproofly/install.html#your-app) for now.
 
-## Site
+## Verifier
 
 Name the issuer that you trust, and what checks the proofs:
 
 ```csharp
-builder.Services.AddZeroProoflyVerifier("https://shop.example", site =>
+builder.Services.AddZeroProoflyVerifier("https://shop.example", verifier =>
 {
-    site.Trust("ExampleBank", MdocClaim.AgeOver18);
+    verifier.Trust("ExampleBank", MdocClaim.AgeOver18);
     // ...
     if (builder.Environment.IsDevelopment())
     {
-        site.Proofs = _ => new PretendProofs(); // Works only with the test wallet.
-        site.UseDevelopmentDefaults();
+        verifier.Proofs = _ => new PretendProofs(); // Works only with the test wallet.
+        verifier.UseDevelopmentDefaults();
     }
     else
     {
-        site.UseLongfellow(); // Real proofs. On Linux x64 only.
+        verifier.UseLongfellow(); // Real proofs. On Linux x64 only.
     }
 });
 ```
@@ -160,6 +160,6 @@ ZeroProofly does not invent a protocol or any cryptography.
 | Signatures | ES256 (P-256) |
 | Zero-knowledge proofs | [Longfellow](https://github.com/google/longfellow-zk), made by Google |
 
-How a site asks for these proofs has no final standard yet. We use the names that Multipaz reads. [SPEC.md](SPEC.md) lists our choices and the few rules we added.
+How a verifier asks for these proofs has no final standard yet. We use the names that Multipaz reads. [SPEC.md](SPEC.md) lists our choices and the few rules we added.
 
 [Report a security problem](SECURITY.md) · [MIT licence](LICENSE)

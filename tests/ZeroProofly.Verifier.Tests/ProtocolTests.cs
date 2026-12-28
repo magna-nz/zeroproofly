@@ -12,7 +12,7 @@ namespace ZeroProofly.Verifier.Tests;
 /// <summary>Who may answer, who may read the result, and how often.</summary>
 public class ProtocolTests
 {
-    private readonly Site _site = new();
+    private readonly TestVerifier _site = new();
 
     private static void AssertRefused(ProtocolReply reply) =>
         Assert.Equal((400, "application/json", "{\"error\":\"invalid_request\"}"), (reply.Status, reply.ContentType, reply.Body));
@@ -135,7 +135,7 @@ public class ProtocolTests
     public async Task Answers_have_a_size_limit(bool encrypt, int facts, int kilobytes)
     {
         _site.Options = _site.Options with { EncryptAnswers = encrypt };
-        var policy = facts == 1 ? Site.Over18 : ProofPolicy.AllOf(MdocClaim.AgeOver18, Site.Member);
+        var policy = facts == 1 ? TestVerifier.Over18 : ProofPolicy.AllOf(MdocClaim.AgeOver18, TestVerifier.Member);
         var asked = await _site.AskAsync(policy);
         var form = new Dictionary<string, string> { ["error"] = "x", ["state"] = asked.Text("state"), ["pad"] = "" };
         form["pad"] = new string('a', kilobytes * 1024 - Asked.Encode(form).Length + 1);
@@ -197,7 +197,7 @@ public class ProtocolTests
             var form = asked.Form(Asked.Token(("proof", await asked.ProveAsync())));
             var replies = await Task.WhenAll(Enumerable.Range(0, 20).Select(i => Task.Run(() => asked.PostAsync(form, i % 2 == 0 ? _site.Verifier : other))));
             var code = Asked.Code(Assert.Single(replies, r => r.Status == 200));
-            var results = await Task.WhenAll(Enumerable.Range(0, 20).Select(i => Task.Run(() => (i % 2 == 0 ? _site.Verifier : other).CompleteAsync(Site.Session, Site.Over18, code))));
+            var results = await Task.WhenAll(Enumerable.Range(0, 20).Select(i => Task.Run(() => (i % 2 == 0 ? _site.Verifier : other).CompleteAsync(TestVerifier.Session, TestVerifier.Over18, code))));
             Assert.Single(results, r => r.IsValid);
             Assert.Equal(19, results.Count(r => r.Failure == ProofFailure.NotAnswered));
         }
@@ -214,7 +214,7 @@ public class ProtocolTests
         {
             await _site.CompleteAsync(code, session: "another-session"), await _site.CompleteAsync(code, session: "no-session"),
             await _site.CompleteAsync(null), await _site.CompleteAsync(""), await _site.CompleteAsync(code + "A"), await _site.CompleteAsync(asked.Text("state")),
-            await _site.CompleteAsync(code, ProofPolicy.Require(Site.Member)), await _site.CompleteAsync(code, ProofPolicy.AnyOf(Site.Over18, ProofPolicy.Require(Site.Member))),
+            await _site.CompleteAsync(code, ProofPolicy.Require(TestVerifier.Member)), await _site.CompleteAsync(code, ProofPolicy.AnyOf(TestVerifier.Over18, ProofPolicy.Require(TestVerifier.Member))),
         })
         {
             Assert.Equal((ProofFailure.NotAnswered, false, 0), (wrong.Failure, wrong.RelayProtected, wrong.Facts.Count));
@@ -288,7 +288,7 @@ public class ProtocolTests
         _site.Store.Reset();
         _site.Store.HonoursCancel = true;
         _site.Store.Before = call => call == 2 ? caller.CancelAsync() : Task.CompletedTask;
-        Assert.True((await _site.Verifier.CompleteAsync(Site.Session, Site.Over18, code, caller.Token)).IsValid);
+        Assert.True((await _site.Verifier.CompleteAsync(TestVerifier.Session, TestVerifier.Over18, code, caller.Token)).IsValid);
     }
 
     /// <summary>The new request comes before each store call of the old answer in turn.</summary>
@@ -306,7 +306,7 @@ public class ProtocolTests
                 {
                     if (call != at) return;
                     _site.Store.Before = null;
-                    await _site.Verifier.CreateRequestAsync(Site.Session, Site.Over18, flow);
+                    await _site.Verifier.CreateRequestAsync(TestVerifier.Session, TestVerifier.Over18, flow);
                 };
                 var reply = await old.PostAsync(form);
                 Assert.Null(_site.Store.Before);
@@ -330,9 +330,9 @@ public class ProtocolTests
                 {
                     if (call != at) return;
                     _site.Store.Before = null;
-                    inner = await _site.NewVerifier().CreateRequestAsync(Site.Session, Site.Over18, flow);
+                    inner = await _site.NewVerifier().CreateRequestAsync(TestVerifier.Session, TestVerifier.Over18, flow);
                 };
-                var outer = await _site.Verifier.CreateRequestAsync(Site.Session, Site.Over18, flow);
+                var outer = await _site.Verifier.CreateRequestAsync(TestVerifier.Session, TestVerifier.Over18, flow);
                 Assert.NotNull(inner);
                 Assert.Equal(1, await CountUsableAsync([outer, inner], flow));
             }
@@ -355,7 +355,7 @@ public class ProtocolTests
                 if (Interlocked.Increment(ref arrived) == count) everyone.SetResult();
                 return everyone.Task.WaitAsync(TimeSpan.FromSeconds(30)); // Fails if they come one after another.
             };
-            var requests = await Task.WhenAll(Enumerable.Range(0, count).Select(_ => Task.Run(() => _site.NewVerifier().CreateRequestAsync(Site.Session, Site.Over18, ProofFlow.SameDevice))));
+            var requests = await Task.WhenAll(Enumerable.Range(0, count).Select(_ => Task.Run(() => _site.NewVerifier().CreateRequestAsync(TestVerifier.Session, TestVerifier.Over18, ProofFlow.SameDevice))));
             _site.Store.Reset();
             Assert.Equal(count, requests.Select(r => r.Link).Distinct().Count());
             Assert.Equal(1, await CountUsableAsync(requests, ProofFlow.SameDevice));
@@ -416,7 +416,7 @@ public class ProtocolTests
         var other = new OpenIdVerifier(_site.Options with { Host = "other.example", ResponseUriBase = "https://other.example/r" }, _site, _site, _site.Store, _site.Clock);
         Assert.Equal(404, (await other.GetRequestObjectAsync(asked.RequestId)).Status);
         var code = Asked.Code(await asked.SendAsync(await asked.ProveAsync()));
-        Assert.Equal(ProofFailure.NotAnswered, (await other.CompleteAsync(Site.Session, Site.Over18, code)).Failure);
+        Assert.Equal(ProofFailure.NotAnswered, (await other.CompleteAsync(TestVerifier.Session, TestVerifier.Over18, code)).Failure);
         Assert.True((await _site.CompleteAsync(code)).IsValid);
     }
 
@@ -430,7 +430,7 @@ public class ProtocolTests
                 await Assert.ThrowsAsync(failure.GetType(), async () =>
                 {
                     Fail(at, failure);
-                    await _site.Verifier.CreateRequestAsync(Site.Session, Site.Over18, ProofFlow.OtherDevice);
+                    await _site.Verifier.CreateRequestAsync(TestVerifier.Session, TestVerifier.Over18, ProofFlow.OtherDevice);
                 });
                 _site.Store.Reset();
 
@@ -475,7 +475,7 @@ public class ProtocolTests
         // The signed request holds the state, because wallets must be able to fetch it. Nothing else may.
         var jwt = _site.Store.Written.Single(w => w.Length > 1500 && Encoding.ASCII.GetString(w).StartsWith("eyJ"));
         var rest = _site.Store.Written.Where(w => w != jwt).ToArray();
-        foreach (var secret in new[] { Site.Session, asked.RequestId, asked.Text("state"), code })
+        foreach (var secret in new[] { TestVerifier.Session, asked.RequestId, asked.Text("state"), code })
             Assert.DoesNotContain(rest, w => w.AsSpan().IndexOf(Encoding.ASCII.GetBytes(secret)) >= 0);
 
         var after = _site.Store.Written.Skip(before).ToArray();

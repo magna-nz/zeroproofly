@@ -297,7 +297,7 @@ public class ProvableTests
         Refused("two document types", Trusted([IssuerCertificate], MdocClaim.AgeOver18, MdocClaim.AgeOver18 with { Namespace = "eu.europa.ec.av.1.staff" }));
         Refused("another document type", Trusted([IssuerCertificate], Member));
         Refused("another document type", Trusted([IssuerCertificate, Certificate(Device, Member.DocType, 1)], MdocClaim.AgeOver18));
-        Refused("site's certificate", Trusted([SiteCertificate], MdocClaim.AgeOver18));
+        Refused("verifier's certificate", Trusted([SiteCertificate], MdocClaim.AgeOver18));
         Refused("same time", Trusted([IssuerCertificate, Certificate(Device, MdocClaim.AgeOver18.DocType)], MdocClaim.AgeOver18));
         Assert.Throws<FormatException>(() => new IssuerDescription("https://id.example", 2, [SiteCertificate]).ToText());
     }

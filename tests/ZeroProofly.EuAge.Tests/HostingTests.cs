@@ -157,15 +157,16 @@ public class HostingTests
     }
 
     /// <summary>A log that fails, as one that sends its lines elsewhere can.</summary>
-    private sealed class FailingLog : ILoggerProvider, ILogger
+    /// <param name="noLogger">Fails already when a logger is made for <see cref="EuAgeSetup"/>.</param>
+    private sealed class FailingLog(bool noLogger) : ILoggerProvider, ILogger
     {
-        public int Failed;
-        public ILogger CreateLogger(string categoryName) => this;
+        public List<string> Lines { get; } = [];
+        public ILogger CreateLogger(string categoryName) => noLogger && categoryName == typeof(EuAgeSetup).FullName ? throw new InvalidOperationException("No logger.") : this;
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            Interlocked.Increment(ref Failed);
+            lock (Lines) Lines.Add(formatter(state, exception));
             throw new InvalidOperationException("The log failed.");
         }
         public void Dispose() { }
@@ -173,14 +174,15 @@ public class HostingTests
 
     /// <summary>With every warning that is given at the start: no history, the test list, and a handler that may follow redirects.</summary>
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)] // With a history, so that nothing else asks for the environment.
-    [InlineData(true, false)]
-    public async Task Neither_a_failing_log_nor_a_missing_environment_stops_the_app(bool fails, bool history)
+    [InlineData("works", false)]
+    [InlineData("works", true)] // With a history, so that nothing else asks for the environment.
+    [InlineData("fails", false)]
+    [InlineData("no logger", false)]
+    public async Task Neither_a_failing_log_nor_a_missing_environment_stops_the_app(string log, bool history)
     {
-        var (failing, logs) = (new FailingLog(), new Logs());
+        var (failing, logs) = (new FailingLog(noLogger: log == "no logger"), new Logs());
         var services = new ServiceCollection();
-        services.AddLogging(l => l.AddProvider(fails ? failing : logs)).AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()).AddSingleton<TimeProvider>(new Clock(Lists.ReadAt));
+        services.AddLogging(l => l.AddProvider(log == "works" ? logs : failing)).AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()).AddSingleton<TimeProvider>(new Clock(Lists.ReadAt));
         var store = new InMemoryTransactionStore();
         services.AddSingleton<ITransactionStore>(history ? new StoreWithHistory(store, new MemoryHistory()) : store);
         services.AddHttpClient(EuAgeSetup.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => new FakeWeb());
@@ -188,8 +190,13 @@ public class HostingTests
         await using var app = services.BuildServiceProvider();
 
         Assert.NotNull(app.GetRequiredService<CombinedTrust>());
-        if (fails) Assert.InRange(failing.Failed, 3, int.MaxValue);
-        else lock (logs.Lines) Assert.Contains(logs.Lines, l => l.Contains("anyone can pass the age check", StringComparison.Ordinal));
+        var lines = log == "works" ? logs.Lines : failing.Lines;
+        lock (lines)
+        {
+            Assert.Equal(!history, lines.Any(l => l.Contains("has no history", StringComparison.Ordinal)));
+            Assert.Contains(lines, l => l.Contains("anyone can pass the age check", StringComparison.Ordinal));
+            Assert.Equal(log != "no logger", lines.Any(l => l.Contains("redirects cannot be turned off", StringComparison.Ordinal)));
+        }
     }
 
     [Fact]

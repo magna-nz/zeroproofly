@@ -74,14 +74,16 @@ public class RedirectTests
     }
 
     /// <summary>The services of an app that calls <c>TrustEuAgeList</c>, with its HTTP clients added before or after.</summary>
-    private static ServiceProvider App(string clients, bool after, HostingTests.Logs? logs = null)
+    private static ServiceProvider App(string clients, bool after, HostingTests.Logs? logs = null) => Services(clients, after, logs).BuildServiceProvider();
+
+    private static ServiceCollection Services(string clients, bool after, HostingTests.Logs? logs)
     {
         var services = new ServiceCollection();
         if (logs is not null) services.AddLogging(l => l.AddProvider(logs));
         if (!after) AddClients(services, clients);
         services.AddZeroProoflyVerifier("https://shop.example", verifier => verifier.TrustEuAgeList(EuAgeList.Test));
         if (after) AddClients(services, clients);
-        return services.BuildServiceProvider();
+        return services;
     }
 
     /// <summary>Every host, over HTTP and HTTPS. A list redirects, unless there is one to give.</summary>
@@ -233,19 +235,23 @@ public class RedirectTests
         else Assert.Contains(typeof(FakeWeb).FullName!, Assert.Single(warnings), StringComparison.Ordinal);
     }
 
-    /// <summary>The factory makes a client's handlers again every few minutes, if the app keeps asking for it. That must not fill the log.</summary>
+    /// <summary>By default, the factory makes a client's handlers again every few minutes, if the app keeps asking for it. That must not fill the log.</summary>
     [Fact]
-    public async Task The_warning_is_given_once_however_often_the_handler_is_made_again()
+    public async Task The_warning_is_given_once_for_each_app_however_often_the_handler_is_made_again()
     {
         var logs = new HostingTests.Logs();
-        await using var app = App("other", after: false, logs);
-        for (var i = 0; i < 3; i++)
+        var services = Services("other", after: false, logs);
+        for (var apps = 1; apps <= 2; apps++) // Two from the same services.
         {
-            var builder = app.GetRequiredService<HttpMessageHandlerBuilder>();
-            (builder.Name, builder.PrimaryHandler) = (EuAgeSetup.HttpClientName, new FakeWeb());
-            app.GetServices<IHttpMessageHandlerBuilderFilter>().First().Configure(_ => { })(builder);
+            await using var app = services.BuildServiceProvider();
+            Parallel.For(0, 50, _ =>
+            {
+                var builder = app.GetRequiredService<HttpMessageHandlerBuilder>();
+                (builder.Name, builder.PrimaryHandler) = (EuAgeSetup.HttpClientName, new FakeWeb());
+                app.GetServices<IHttpMessageHandlerBuilderFilter>().First().Configure(_ => { })(builder);
+            });
+            Assert.Equal(apps, logs.Lines.Count(l => l.StartsWith("Warning:", StringComparison.Ordinal)));
         }
-        Assert.Single(logs.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal));
     }
 
     [Theory]

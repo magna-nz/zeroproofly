@@ -61,7 +61,7 @@ public static class EuAgeSetup
         if (verifier.Authorities is not null) throw new InvalidOperationException("TrustEuAgeList was already called. Call it once.");
         var options = Options(only, ages, maxAge);
         // The first filter is the outermost, so it runs after the app's own settings for this client's handlers, and after its other filters.
-        verifier.Services.Insert(0, ServiceDescriptor.Singleton<IHttpMessageHandlerBuilderFilter>(new NoRedirects()));
+        verifier.Services.Insert(0, ServiceDescriptor.Singleton<IHttpMessageHandlerBuilderFilter, NoRedirects>());
 
         verifier.Authorities = (provider, checks) =>
         {
@@ -70,9 +70,9 @@ public static class EuAgeSetup
             var history = checks.Store as ITrustListHistory ?? provider.GetService<ITrustListHistory>();
             var isDevelopment = provider.GetService<IHostEnvironment>()?.IsDevelopment() == true;
             if (history is null && !isDevelopment)
-                Warn(logger, "The EU's age verification list has no history. After a restart, this server could accept an older list. Use a store that is also an ITrustListHistory, such as RedisTransactionStore.");
+                Warn(() => logger, "The EU's age verification list has no history. After a restart, this server could accept an older list. Use a store that is also an ITrustListHistory, such as RedisTransactionStore.");
             if (list.IsTest && !isDevelopment)
-                Warn(logger, "The EU's test list of age verification issuers is trusted. Its issuers give credentials to anyone, so anyone can pass the age check. Use EuAgeList.Live for real visitors.");
+                Warn(() => logger, "The EU's test list of age verification issuers is trusted. Its issuers give credentials to anyone, so anyone can pass the age check. Use EuAgeList.Live for real visitors.");
 
             var (listClient, revocationClient) = (NewClient(provider), NewClient(provider));
             var revocation = new CrlRevocationCheck(revocationClient, clock, warn: checks.Warn);
@@ -106,21 +106,22 @@ public static class EuAgeSetup
                     if (client.AllowAutoRedirect) client.AllowAutoRedirect = false;
                     break;
                 default:
-                    // Once, because the factory makes the handlers again every few minutes if the app keeps asking for this client.
+                    // Once for each app, because by default the factory makes the handlers again every few minutes if the app keeps asking for this client.
                     if (Interlocked.Exchange(ref _warned, 1) != 0) break;
                     // Found only now, because a logger may itself need an HTTP client.
-                    Warn(builder.Services?.GetService<ILoggerFactory>()?.CreateLogger(typeof(EuAgeSetup)),
+                    Warn(() => builder.Services?.GetService<ILoggerFactory>()?.CreateLogger(typeof(EuAgeSetup)),
                         $"The HTTP client {HttpClientName} uses a handler, {handler?.GetType().FullName}, whose redirects cannot be turned off here. It must not follow redirects itself, or someone on the network could make this server send a request to an address of their choice.");
                     break;
             }
         };
     }
 
-    private static void Warn(ILogger? logger, string message)
+    /// <param name="logger">Asked for here, because making one can fail too.</param>
+    private static void Warn(Func<ILogger?> logger, string message)
     {
         try
         {
-            logger?.LogWarning("{Warning}", message);
+            logger()?.LogWarning("{Warning}", message);
         }
         catch (Exception)
         {

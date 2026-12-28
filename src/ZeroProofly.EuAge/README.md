@@ -22,7 +22,7 @@ You can limit what the verifier takes from the list:
 verifier.TrustEuAgeList(EuAgeList.Live, only: ["DK"], ages: [18, 21]);
 ```
 
-It works beside `verifier.Trust(...)`. The verifier's own issuers keep working if the EU's list cannot be read.
+It works beside `verifier.Trust(...)`. The verifier's own issuers keep working if the EU's list cannot be read. But if you trust one of your own for the same age, the check's link is for other wallets, and the EU's app cannot open it. Then also ask through the browser, or start the EU's link yourself with `BrowserProofs.StartEuAgeAsync`.
 
 For these issuers only, as the EU's rules ask, the verifier also accepts a credential sent without a proof when a phone cannot make one, and can ask with the EU's `av://` link. The verifier then sees the credential, and that link is not signed and its answer not encrypted. The EU accepts this. If your page sends a Content-Security-Policy with `form-action`, allow `av:` too. [SPEC.md section 7](https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md#credentials-without-a-proof-from-the-eus-issuers) has the rules.
 

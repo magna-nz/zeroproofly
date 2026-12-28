@@ -59,7 +59,7 @@
 <div class="eyebrow">See it working</div>
 <h1>What people see <a class="anchor" href="#look" aria-label="Link to this section">#</a></h1>
 <p class="lede">This is what your users see once an issuer and a verifier are set up. Alice collects a proof of age, then uses it to buy wine.</p>
-<p>There is one recording for each wallet that we have tried, 40 seconds each. They show real wallet apps, a real issuer and a real verifier, all running ZeroProofly. Only the bank, the ID service, the shop and Alice are made up.</p>
+<p>There is one recording for each wallet that we have tried, 40 seconds each. They show real wallet apps, with an issuer and a verifier that run ZeroProofly. Only the bank, the ID service, the shop and Alice are made up.</p>
 <p>We cut out the waiting. We also added the captions, the rings that show each tap, and a drawing in place of the fingerprint prompt, which Android hides from recordings.</p>
 </div>
 </div>
@@ -81,8 +81,8 @@
 <div class="eyebrow">The EU</div>
 <h2>The EU's age verification app <a class="anchor" href="#eu" aria-label="Link to this section">#</a></h2>
 <figure><picture><source media="(prefers-reduced-motion: reduce)" srcset="wallet-eu.png"><img src="wallet-eu.gif" alt="Recording in eight steps. An ID service offers Alice a proof of age, with a link and a code. She opens the EU&#39;s age verification app, adds the proof of age, types the code and touches the fingerprint sensor. A wine shop asks if she is over 18. Her browser finds the app. Android and the app each show that only this will be shared, and she agrees. The shop thanks her. It learned that she is over 18 and that Example ID confirmed it." width="900" height="720"></picture></figure>
-<p>Here the shop asks <a href="site.html#browser">through the browser</a>, with the Digital Credentials API. The app then makes a zero-knowledge proof.</p>
-<p><strong>From a link, this app sends the credential itself, without a proof.</strong> The EU's rules allow that. The shop's server then sees a little more, such as the issuer's certificate and rounded dates, but still not her name or date of birth. <a href="start-eu-verifier.html">What that means for you</a></p>
+<p>Here the shop asks <a href="site.html#browser">through the browser</a>, with the Digital Credentials API. The app then makes a zero-knowledge proof. A plain button sends a link instead.</p>
+<p><strong>From a link, this app sends the credential itself, without a proof.</strong> The EU's rules allow that. The shop's server then sees that credential, with its rounded dates and a one-use device key, but still not her name or date of birth. Your code gets only the fact and the issuer, either way. <a href="start-eu-verifier.html">What that means for you</a></p>
 <p>Set it up: <a href="start-eu-issuer.html">issuing to the EU's app</a>, and <a href="start-eu-verifier.html">accepting it</a>.</p>
 </div>
 </div>
@@ -114,7 +114,7 @@
 <li><strong>"The website requesting this data is unknown"</strong> is Multipaz's warning about a verifier that it does not know. Expect your users to see it too.</li>
 <li><strong>With two wallets on one phone</strong>, Android first asks which one to open.</li>
 <li><strong>Multipaz Wallet Dev crashed when the shop's link had to start it.</strong> It did so both times that we tried with the app fully closed, before it had sent anything. With the app already running in the background, it worked. This is in the wallet, not in ZeroProofly.</li>
-<li><strong>The EU's app needs an issuer with a certificate from an authority.</strong> The recording uses a made-up authority, which only our own test shop trusts. <a href="start-eu-issuer.html">What a real issuer needs</a></li>
+<li><strong>Verifiers that follow the EU's list need a registered issuer</strong>, with a certificate from an authority. The recording uses a made-up authority, which only our own test shop trusts. <a href="start-eu-issuer.html">What a real issuer needs</a></li>
 </ul>
 </div>
 </div>

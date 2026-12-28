@@ -15,6 +15,7 @@ Last updated 28 December 2026. Every pull request that changes something here up
 | Checking real proofs, on Linux x64, with `ZeroProofly.Longfellow`. [Someone else's library](https://magna-nz.github.io/zeroproofly/checking.html#whose) does the mathematics, and we have not reviewed it | Tests with four real proofs, two of them from the EU's age verification app, and the interop test |
 | The same from a small test app on Android 15, in an emulator, built with Multipaz | [Android test](interop/android/README.md), 33 checks |
 | Multipaz's own wallet app, the development build `2026.W51.1-186`: it collects from our issuer, and proves to our verifiers from a link and through Chrome | [By hand, on an Android 17 emulator](design/eu-age-trust.md#both-wallets-on-an-emulator-28-december-2026), on 28 December 2026 |
+| [Recordings of both wallets](https://magna-nz.github.io/zeroproofly/what-people-see.html), from an issuer to a shop, 40 seconds each | Made by hand on the same emulator, with the same test builds, on 28 December 2026. Both proofs were accepted |
 | Both wallets' released apps on a real Android 17 phone: each collects from our issuer and answers our verifier's link. Multipaz's sends a proof, and the EU's a credential without one | [By hand, on one phone](design/eu-age-trust.md#both-wallets-on-a-real-phone-28-december-2026), on 28 December 2026. Not through the browser's Digital Credentials API, because Google Play services was broken on that phone |
 | A verifier reads a whole answer from a debug build of the EU's age verification app, release 2026.11-1, and accepts it when it trusts the EU's test list | Tests that keep the answer that the app sent on an Android emulator |
 | Trusting the issuers on the EU's age verification list, with `ZeroProofly.EuAge`: the signed list, read in the background, with the Commission's signers pinned and the EU's defaults. [Its README](src/ZeroProofly.EuAge/README.md) | Unit and attack tests, saved copies of the real lists, and an end-to-end test through a real verifier |
@@ -31,7 +32,7 @@ Last updated 28 December 2026. Every pull request that changes something here up
 - [ ] A test of the browser's Digital Credentials API on a real phone. On the one phone we tried, Google Play services could not read its own store of credentials
 - [ ] A run of our Android test app on a real phone. It is ready for it, but has only run in an emulator
 - [ ] A test with an EU issuer in production, such as Denmark's AltID
-- [ ] A test with other wallets: the EU's reference wallet, wwWallet or Google Wallet
+- [ ] A test with other wallets: the EU's reference wallet, wwWallet or Google Wallet, and with iPhones
 - [ ] A test of the browser's Digital Credentials API with any real browser but Chrome on Android
 - [ ] Checking real proofs on anything but Linux x64
 - [ ] An outside security review

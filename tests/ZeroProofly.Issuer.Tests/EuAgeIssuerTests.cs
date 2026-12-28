@@ -166,6 +166,21 @@ public class EuAgeIssuerTests
         // Not valid yet.
         var (key, later) = NewSigner(notBefore: World.Start.AddDays(1));
         Assert.Contains("not now", Assert.Throws<ArgumentException>(() => new DocumentSigner(key, later, Ca.RawData, new TestClock(World.Start))).Message);
+        // A weekly issuer's self-signed certificate, with no authority's to check it against: otherwise it would be used as an authority's.
+        Assert.Contains("must come from an authority",
+            Assert.Throws<ArgumentException>(() => new DocumentSigner(World.IssuerKey, World.Certificate, null, new TestClock(World.Start))).Message);
+    }
+
+    [Fact]
+    public async Task Changing_the_certificates_that_a_signer_hands_out_changes_nothing_it_signs()
+    {
+        var (world, signer) = EuWorld();
+        var (certificate, authority) = (signer.Certificate, signer.AuthorityCertificate!);
+        signer.Certificate[10] ^= 1;
+        signer.AuthorityCertificate![10] ^= 1;
+        Assert.Equal(certificate, signer.Certificate);
+        Assert.Equal(authority, signer.AuthorityCertificate);
+        Assert.All(CredentialTests.Read((await (await Wallet.ReadyAsync(world)).SendCredentialAsync()).AssertOk()), c => Assert.Equal(certificate, c.CertificateDer));
     }
 
     private static (SoftwareSigningKey Key, byte[] Certificate) EuWorldWithOtherCa()
@@ -175,6 +190,7 @@ public class EuAgeIssuerTests
         using var ecdsa = ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new ECPoint { X = key.PublicKey[..32], Y = key.PublicKey[32..] } });
         var request = new CertificateRequest("CN=Test DS", ecdsa, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.0.18013.5.1.2")], true));
         using var made = request.Create(Ca.SubjectName, X509SignatureGenerator.CreateForECDsa(otherKey), World.Start.AddDays(-30), World.Start.AddYears(2), RandomNumberGenerator.GetBytes(16));
         return (key, made.RawData);
     }
@@ -377,17 +393,18 @@ public class EuAgeIssuerTests
     }
 
     /// <summary>An authority whose own certificate ends at <paramref name="notAfter"/>, and a document signing certificate from it that lasts longer.</summary>
-    private static (DocumentSigner Signer, World World) ShortAuthority(DateTimeOffset notAfter, int months)
+    private static (DocumentSigner Signer, World World) ShortAuthority(DateTimeOffset notAfter, int months, DateTimeOffset? notBefore = null)
     {
         using var caKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var caRequest = new CertificateRequest("CN=Short CA", caKey, HashAlgorithmName.SHA256);
         caRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
         caRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
-        using var ca = caRequest.CreateSelfSigned(World.Start.AddYears(-1), notAfter);
+        using var ca = caRequest.CreateSelfSigned(notBefore ?? World.Start.AddYears(-1), notAfter);
         var key = Wallet.NewKey();
         using var ecdsa = ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new ECPoint { X = key.PublicKey[..32], Y = key.PublicKey[32..] } });
         var request = new CertificateRequest("CN=Test DS", ecdsa, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.0.18013.5.1.2")], true));
         using var ds = request.Create(ca.SubjectName, X509SignatureGenerator.CreateForECDsa(caKey), World.Start.AddDays(-30), World.Start.AddYears(2), RandomNumberGenerator.GetBytes(16));
         var world = new World();
         var signer = new DocumentSigner(key, ds.RawData, ca.RawData, world.Clock);
@@ -432,5 +449,113 @@ public class EuAgeIssuerTests
         world.OnAttributes = null;
         var next = await Wallet.ReadyAsync(world);
         Assert.All(CredentialTests.Read((await next.SendCredentialAsync()).AssertOk()), c => Assert.Equal(Midnight.AddDays(1), c.Validity.Signed));
+    }
+
+    [Fact]
+    public async Task A_request_that_runs_into_a_birthday_has_the_ages_of_the_time_it_began()
+    {
+        var (world, _) = EuWorld();
+        // 21 on 23 December, which counts once that day has begun everywhere: at 12:00 UTC.
+        var birthday = Midnight.AddDays(1);
+        world.Users[World.User] = new UserAttributes().Set("birth_date", DateOnly.FromDateTime(birthday.AddYears(-21).UtcDateTime));
+        world.Clock.Now = birthday.AddHours(12).AddSeconds(-30);
+        var wallet = await Wallet.ReadyAsync(world);
+        var body = await wallet.BodyAsync();
+        world.OnAttributes = () =>
+        {
+            world.Clock.Now = birthday.AddHours(12).AddSeconds(30);
+            return Task.CompletedTask;
+        };
+        // Every element as of one time: age_over_21 is false, as when the request began.
+        var credentials = CredentialTests.Read((await wallet.SendCredentialAsync(body)).AssertOk());
+        Assert.All(credentials, c => Assert.Equal([true, false], c.Items.Select(i => (bool)i.Value!)));
+
+        world.OnAttributes = null;
+        var next = await Wallet.ReadyAsync(world);
+        Assert.All(CredentialTests.Read((await next.SendCredentialAsync()).AssertOk()), c => Assert.Equal([true, true], c.Items.Select(i => (bool)i.Value!)));
+    }
+
+    [Fact]
+    public async Task An_authoritys_certificate_that_starts_after_midnight_signs_from_the_next_day()
+    {
+        // Valid now, at World.Start, but not at midnight, when today's credentials start.
+        var (signer, world) = ShortAuthority(Midnight.AddYears(1), 1, notBefore: Midnight.AddHours(2));
+        Assert.Equal(Midnight.AddHours(2), signer.AuthorityNotBefore);
+        Assert.Contains("The authority's certificate starts at", Assert.Throws<ArgumentException>(world.NewIssuer).Message);
+
+        world.Clock.Now = Midnight.AddDays(1).AddMinutes(1);
+        (await (await Wallet.ReadyAsync(world)).SendCredentialAsync()).AssertOk();
+    }
+
+    [Fact]
+    public async Task A_key_that_a_weekly_issuer_used_before_kinds_were_kept_is_refused_and_keeps_no_kind()
+    {
+        var store = new InMemoryTransactionStore(new TestClock(World.Start));
+        var key = Wallet.NewKey();
+        var weekly = new World(store) { Options = new() { IssuerId = World.IssuerId, Facts = [World.Over18] }, Keys = new([World.Certify(key, World.Over18.Claim.DocType)], []) };
+        (await (await Wallet.ReadyAsync(weekly)).SendCredentialAsync()).AssertOk();
+        Assert.NotNull(await store.TakeAsync(KindRecord(key))); // As before kinds were kept: only the document type's records.
+
+        var eu = new World(store);
+        var (signingKey, certificate) = NewSigner(key: key);
+        eu.EuAge = (Options, new DocumentSigner(signingKey, certificate, Ca.RawData, eu.Clock));
+        (await (await Wallet.ReadyAsync(eu)).SendCredentialAsync()).AssertError("temporarily_unavailable", 503);
+        Assert.Contains("one kind of certificate", eu.LastRefusal.Detail);
+        Assert.Null(await store.TakeAsync(KindRecord(key)));
+        (await (await Wallet.ReadyAsync(weekly)).SendCredentialAsync()).AssertOk(); // So the weekly issuer still can.
+    }
+
+    private static byte[] KindRecord(ISigningKey key) => Grants.KeyKind(key.PublicKey);
+
+    /// <summary>Holds the first two reads of one key until both have come, so that both issuers find nothing before either claims it.</summary>
+    private sealed class MeetingStore(ITransactionStore inner, byte[] meetAt) : ITransactionStore
+    {
+        private readonly TaskCompletionSource _both = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _reads;
+        private volatile bool _armed;
+
+        /// <summary>From now on, so that reads while the wallets get ready do not count.</summary>
+        public void Arm() => _armed = true;
+
+        public int Reads => _reads;
+
+        public async Task<byte[]?> GetAsync(byte[] key, CancellationToken ct = default)
+        {
+            var found = await inner.GetAsync(key, ct);
+            if (_armed && key.AsSpan().SequenceEqual(meetAt))
+            {
+                var read = Interlocked.Increment(ref _reads);
+                if (read == 2) _both.SetResult();
+                if (read <= 2) await _both.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            }
+            return found;
+        }
+
+        public Task<bool> TryAddAsync(byte[] owner, byte[] key, byte[] value, DateTimeOffset expiresAt, int ownerLimit = 5, CancellationToken ct = default) =>
+            inner.TryAddAsync(owner, key, value, expiresAt, ownerLimit, ct);
+        public Task RemoveOwnerAsync(byte[] owner, CancellationToken ct = default) => inner.RemoveOwnerAsync(owner, ct);
+        public Task<byte[]?> TakeAsync(byte[] key, CancellationToken ct = default) => inner.TakeAsync(key, ct);
+        public Task<bool> TryMarkUsedAsync(byte[] key, DateTimeOffset expiresAt, CancellationToken ct = default) => inner.TryMarkUsedAsync(key, expiresAt, ct);
+    }
+
+    [Fact]
+    public async Task When_a_weekly_and_an_authority_issuer_claim_one_key_at_once_exactly_one_signs()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            var key = Wallet.NewKey();
+            var store = new MeetingStore(new InMemoryTransactionStore(new TestClock(World.Start)), Grants.KeyKind(key.PublicKey));
+            var weekly = new World(store) { Options = new() { IssuerId = World.IssuerId, Facts = [World.Over18] }, Keys = new([World.Certify(key, World.Over18.Claim.DocType)], []) };
+            var eu = new World(store);
+            var (signingKey, certificate) = NewSigner(key: key);
+            eu.EuAge = (Options, new DocumentSigner(signingKey, certificate, Ca.RawData, eu.Clock));
+            var (weeklyWallet, euWallet) = (await Wallet.ReadyAsync(weekly), await Wallet.ReadyAsync(eu));
+            var (weeklyBody, euBody) = (await weeklyWallet.BodyAsync(), await euWallet.BodyAsync());
+            store.Arm();
+            var replies = await Task.WhenAll(Task.Run(() => weeklyWallet.SendCredentialAsync(weeklyBody)), Task.Run(() => euWallet.SendCredentialAsync(euBody)));
+            Assert.Single(replies, r => r.Status == 200);
+            Assert.Single(replies, r => r.Status == 503);
+            Assert.Equal(3, store.Reads); // Both found nothing, and the one that lost its claim looked again.
+        }
     }
 }

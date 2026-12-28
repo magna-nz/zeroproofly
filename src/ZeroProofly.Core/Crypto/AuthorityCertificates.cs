@@ -102,8 +102,13 @@ internal static class AuthorityCertificates
         Require(signer.SignedWithEs256, "the document signing certificate is not signed with ES256 (ECDSA with SHA-256)");
         Require(!signer.IsAuthority, "the document signing certificate is a CA");
         Require(signer.KeyUsage is { } usage && (usage & KeyUsage.DigitalSignature) != 0, "the document signing certificate's Key Usage must allow digitalSignature");
-        // ISO 18013-5's own OID only. Not the EU reference issuer's misspelling, which a verifier of another library might refuse.
-        Require(signer.Purposes is null || signer.Purposes.Contains(MdocSigning), $"the document signing certificate's Extended Key Usage must allow mdoc signing ({MdocSigning})");
+        // Another key must have signed it, so that one of our weekly self-signed certificates, or any other, cannot pass for an authority's.
+        Require(!signer.Issuer.AsSpan().SequenceEqual(signer.Subject), "the document signing certificate is self-issued: it must come from an authority");
+        Require(!(signer.SignedWithEs256 && P256.VerifyCertificate(signer.PublicKey!, signer.SignedPart, signer.Signature)),
+            "the document signing certificate is signed with its own key: it must come from an authority");
+        // ISO 18013-5's own OID only, which it requires of a document signing certificate. Not the EU reference issuer's misspelling, which a verifier of another
+        // library might refuse. Required, so that whatever we sign passes IssuerSigned.VerifyIssuer().
+        Require(signer.Purposes is not null && signer.Purposes.Contains(MdocSigning), $"the document signing certificate's Extended Key Usage must allow mdoc signing ({MdocSigning})");
         Require(!signer.HasUnknownLimit, "the document signing certificate has a critical extension that is not known");
         Require(signer.IsValidAt(now), $"the document signing certificate is valid from {signer.NotBefore:u} to {signer.NotAfter:u}, not now");
         if (authority is not null)

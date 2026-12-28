@@ -17,11 +17,11 @@ public sealed class DocumentSigner
     {
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(certificate);
-        (Certificate, AuthorityCertificate) = ([.. certificate], authorityCertificate is null ? null : [.. authorityCertificate]);
+        (_certificate, _authorityCertificate) = ([.. certificate], authorityCertificate is null ? null : [.. authorityCertificate]);
         AuthorityCertificate checkedCertificate;
         try
         {
-            checkedCertificate = AuthorityCertificates.RequireIssuerSigner(Certificate, AuthorityCertificate, (clock ?? TimeProvider.System).GetUtcNow());
+            checkedCertificate = AuthorityCertificates.RequireIssuerSigner(_certificate, _authorityCertificate, (clock ?? TimeProvider.System).GetUtcNow());
         }
         catch (FormatException e)
         {
@@ -29,16 +29,22 @@ public sealed class DocumentSigner
         }
         if (!checkedCertificate.PublicKey!.AsSpan().SequenceEqual(key.PublicKey)) throw new ArgumentException("The document signing certificate is for another key.", nameof(key));
         (Key, NotBefore, NotAfter) = (key, checkedCertificate.NotBefore, checkedCertificate.NotAfter);
-        if (AuthorityCertificate is not null)
+        if (_authorityCertificate is not null)
         {
-            var authority = AuthorityCertificates.Read(AuthorityCertificate); // Already checked above.
+            var authority = AuthorityCertificates.Read(_authorityCertificate); // Already checked above.
             (AuthorityNotBefore, AuthorityNotAfter) = (authority.NotBefore, authority.NotAfter);
         }
     }
 
+    // Kept here and handed out as copies, so that a caller who changes an array cannot make the certificates differ from the dates read from them.
+    private readonly byte[] _certificate;
+    private readonly byte[]? _authorityCertificate;
+
     public ISigningKey Key { get; }
-    public byte[] Certificate { get; }
-    public byte[]? AuthorityCertificate { get; }
+    /// <summary>A copy, each time.</summary>
+    public byte[] Certificate => [.. _certificate];
+    /// <summary>A copy, each time.</summary>
+    public byte[]? AuthorityCertificate => _authorityCertificate is null ? null : [.. _authorityCertificate];
     /// <summary>When the document signing certificate is valid.</summary>
     public DateTimeOffset NotBefore { get; }
     public DateTimeOffset NotAfter { get; }
@@ -46,7 +52,7 @@ public sealed class DocumentSigner
     public DateTimeOffset? AuthorityNotBefore { get; }
     public DateTimeOffset? AuthorityNotAfter { get; }
 
-    internal CertifiedKey Certified => new(Key, Certificate);
+    internal CertifiedKey Certified => new(Key, _certificate);
 }
 
 /// <summary>

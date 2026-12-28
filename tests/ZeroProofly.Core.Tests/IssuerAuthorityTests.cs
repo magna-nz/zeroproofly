@@ -23,7 +23,7 @@ public class IssuerAuthorityTests
         var read = AuthorityCertificates.RequireIssuerSigner(ds.Der(), Ca.Der(), TestKeys.Now);
         Assert.Equal(ds.PublicKey(), read.PublicKey);
         AuthorityCertificates.RequireIssuerSigner(ds.Der(), null, TestKeys.Now); // Without the authority's certificate.
-        AuthorityCertificates.RequireIssuerSigner(TestAuthority.Signer(Ca).Der(), Ca.Der(), TestKeys.Now); // With no Extended Key Usage.
+
     }
 
     public static TheoryData<string, string> Refused() => [.. Cases.Keys.Select(name => new TheoryDataRow<string, string>(name, Cases[name].Problem))];
@@ -39,22 +39,26 @@ public class IssuerAuthorityTests
     private static readonly Dictionary<string, (Func<(byte[] Ds, byte[]? Ca)> Make, string Problem)> Cases = new()
     {
         ["not DER"] = (() => (Good()[..^1], Ca.Der()), "Not a valid certificate"),
-        ["an RSA key"] = (() => (TestAuthority.Signer(Ca, key: RSA.Create(2048)).Der(), Ca.Der()), "key is not P-256"),
-        ["SHA-384"] = (() => (TestAuthority.Signer(Ca, hash: HashAlgorithmName.SHA384).Der(), Ca.Der()), "not signed with ES256"),
+        ["an RSA key"] = (() => (TestAuthority.Signer(Ca, key: RSA.Create(2048), extra: MdocSigning).Der(), Ca.Der()), "key is not P-256"),
+        ["SHA-384"] = (() => (TestAuthority.Signer(Ca, hash: HashAlgorithmName.SHA384, extra: MdocSigning).Der(), Ca.Der()), "not signed with ES256"),
         ["a CA"] = (() => (Good(new X509BasicConstraintsExtension(true, false, 0, true)), Ca.Der()), "is a CA"),
-        ["no Key Usage"] = (() => (TestAuthority.Signer(Ca, usage: null).Der(), Ca.Der()), "Key Usage must allow digitalSignature"),
-        ["Key Usage without digitalSignature"] = (() => (TestAuthority.Signer(Ca, usage: X509KeyUsageFlags.NonRepudiation).Der(), Ca.Der()), "Key Usage must allow digitalSignature"),
+        ["no Key Usage"] = (() => (TestAuthority.Signer(Ca, usage: null, extra: MdocSigning).Der(), Ca.Der()), "Key Usage must allow digitalSignature"),
+        ["Key Usage without digitalSignature"] = (() => (TestAuthority.Signer(Ca, usage: X509KeyUsageFlags.NonRepudiation, extra: MdocSigning).Der(), Ca.Der()), "Key Usage must allow digitalSignature"),
         ["Extended Key Usage for TLS"] = (() => (Good(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], false)), Ca.Der()), "Extended Key Usage must allow mdoc signing"),
+        ["no Extended Key Usage"] = (() => (TestAuthority.Signer(Ca).Der(), Ca.Der()), "Extended Key Usage must allow mdoc signing"),
+        ["self-issued"] = (() => (SelfMade(selfSigned: false), null), "is self-issued"),
+        ["self-signed with another name"] = (() => (SelfMade(selfSigned: true), null), "signed with its own key"),
+        ["one of our weekly certificates"] = (() => (TestKeys.IssuerCertificate, null), "must come from an authority"),
         ["the EU reference issuer's spelling"] = (() => (Good(new X509EnhancedKeyUsageExtension([new Oid("1.3.130.2.0.0.1.2")], false)), Ca.Der()), "Extended Key Usage must allow mdoc signing"),
         ["an unknown critical extension"] = (() => (Good(MdocSigning, new X509Extension(new Oid("1.2.3.4"), [0x05, 0x00], critical: true)), Ca.Der()), "critical extension that is not known"),
-        ["not yet valid"] = (() => (TestAuthority.Signer(Ca, notBefore: TestKeys.Now.AddDays(1)).Der(), Ca.Der()), "not now"),
-        ["ended"] = (() => (TestAuthority.Signer(Ca, notBefore: TestKeys.Now.AddDays(-9), notAfter: TestKeys.Now.AddDays(-1)).Der(), Ca.Der()), "not now"),
-        ["another authority's"] = (() => (TestAuthority.Signer(OtherCa).Der(), Ca.Der()), "issuer is not the authority's subject"),
-        ["another key with the same name"] = (() => (TestAuthority.Signer(SameNameCa).Der(), Ca.Der()), "not signed by the authority's key"),
-        ["an authority that is not a CA"] = (() => (TestAuthority.Signer(NotCa).Der(), NotCa.Der()), "authority's certificate is not a CA"),
-        ["an authority without keyCertSign"] = (() => (TestAuthority.Signer(NoCertSign).Der(), NoCertSign.Der()), "does not allow keyCertSign"),
-        ["an authority that has ended"] = (() => (TestAuthority.Signer(OldCa).Der(), OldCa.Der()), "authority's certificate is valid from"),
-        ["an authority with an unknown critical extension"] = (() => (TestAuthority.Signer(OddCa).Der(), OddCa.Der()), "authority's certificate has a critical extension"),
+        ["not yet valid"] = (() => (TestAuthority.Signer(Ca, notBefore: TestKeys.Now.AddDays(1), extra: MdocSigning).Der(), Ca.Der()), "not now"),
+        ["ended"] = (() => (TestAuthority.Signer(Ca, notBefore: TestKeys.Now.AddDays(-9), notAfter: TestKeys.Now.AddDays(-1), extra: MdocSigning).Der(), Ca.Der()), "not now"),
+        ["another authority's"] = (() => (TestAuthority.Signer(OtherCa, extra: MdocSigning).Der(), Ca.Der()), "issuer is not the authority's subject"),
+        ["another key with the same name"] = (() => (TestAuthority.Signer(SameNameCa, extra: MdocSigning).Der(), Ca.Der()), "not signed by the authority's key"),
+        ["an authority that is not a CA"] = (() => (TestAuthority.Signer(NotCa, extra: MdocSigning).Der(), NotCa.Der()), "authority's certificate is not a CA"),
+        ["an authority without keyCertSign"] = (() => (TestAuthority.Signer(NoCertSign, extra: MdocSigning).Der(), NoCertSign.Der()), "does not allow keyCertSign"),
+        ["an authority that has ended"] = (() => (TestAuthority.Signer(OldCa, extra: MdocSigning).Der(), OldCa.Der()), "authority's certificate is valid from"),
+        ["an authority with an unknown critical extension"] = (() => (TestAuthority.Signer(OddCa, extra: MdocSigning).Der(), OddCa.Der()), "authority's certificate has a critical extension"),
         ["an authority with an RSA key"] = (() => (Good(), RsaCa.Der()), "authority's key is not P-256"),
     };
 
@@ -166,6 +170,19 @@ public class IssuerAuthorityTests
             TestKeys.Device.PublicKey, ValidityPeriod.ForDay(TestKeys.Now, 3)));
         Assert.True(credential.VerifyIssuer(key.PublicKey));
         Assert.Equal(verified, credential.VerifyIssuer());
+    }
+
+    /// <summary>A document signing certificate that names itself as its issuer, or that its own key signed, so no authority vouches for it.</summary>
+    private static byte[] SelfMade(bool selfSigned)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest("CN=Test DS", key, HashAlgorithmName.SHA256);
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        request.CertificateExtensions.Add(MdocSigning);
+        var issuer = new X500DistinguishedName(selfSigned ? "CN=Some CA" : "CN=Test DS");
+        using var made = request.Create(issuer, X509SignatureGenerator.CreateForECDsa(selfSigned ? key : other), TestAuthority.NotBefore, TestAuthority.NotAfter, [1, 2, 3, 4]);
+        return made.RawData;
     }
 
     private static (SoftwareSigningKey Key, byte[] Certificate) Signer() => Signer([MdocSigning]);

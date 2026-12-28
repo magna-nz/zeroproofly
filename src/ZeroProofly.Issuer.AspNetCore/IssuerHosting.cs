@@ -36,8 +36,12 @@ public static class IssuerHosting
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(keys);
         RequireFirst(services);
-        return services.Add<TAttributes>((provider, attributes, clock, log) => new OpenIdIssuer(options, keys(provider), provider.GetRequiredService<ISecretSource>(),
-            attributes, provider.GetRequiredService<ITransactionStore>(), clock, log));
+        return services.Add<TAttributes>((provider, attributes, clock, log) =>
+        {
+            RequireNoIgnoredSettings(provider);
+            return new OpenIdIssuer(options, keys(provider), provider.GetRequiredService<ISecretSource>(), attributes, provider.GetRequiredService<ITransactionStore>(),
+                clock, log);
+        });
     }
 
     /// <summary>
@@ -54,8 +58,12 @@ public static class IssuerHosting
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(signer);
         RequireFirst(services);
-        return services.Add<TAttributes>((provider, attributes, clock, log) => new OpenIdIssuer(options, signer(provider), provider.GetRequiredService<ISecretSource>(),
-            attributes, provider.GetRequiredService<ITransactionStore>(), clock, log));
+        return services.Add<TAttributes>((provider, attributes, clock, log) =>
+        {
+            RequireNoIgnoredSettings(provider);
+            return new OpenIdIssuer(options, signer(provider), provider.GetRequiredService<ISecretSource>(), attributes, provider.GetRequiredService<ITransactionStore>(),
+                clock, log);
+        });
     }
 
     /// <summary>
@@ -117,9 +125,19 @@ public static class IssuerHosting
             throw new InvalidOperationException($"{setting} is set, but ForEuAgeApp, from ZeroProofly.EuAge.Issuer, is not called.");
     }
 
+    /// <summary>
+    /// With options in code, the key and EU settings are not read. So that one left there, such as a key also given by a key service, is not ignored by mistake.
+    /// </summary>
+    private static void RequireNoIgnoredSettings(IServiceProvider provider)
+    {
+        foreach (var part in new[] { "Authority", "EuAge" })
+            if (SetUnder(provider, part) is { } setting)
+                throw new InvalidOperationException($"{setting} is set, but this AddZeroProoflyIssuer takes its options in code and does not read it. Remove it, or use the short way.");
+    }
+
     /// <summary>The name of a setting with a value under <c>ZeroProofly:Issuer:&lt;part&gt;</c>, if there is one.</summary>
     private static string? SetUnder(IServiceProvider provider, string part) =>
-        provider.GetRequiredService<IConfiguration>().GetSection($"{Section}:{part}").AsEnumerable().FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.Value)).Key;
+        provider.GetService<IConfiguration>()?.GetSection($"{Section}:{part}").AsEnumerable().FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.Value)).Key;
 
     /// <summary>The document signing key and certificates, checked now, so that a wrong one stops the app from starting.</summary>
     private static DocumentSigner AuthoritySigner(IServiceProvider provider, Settings settings, IssuerSetup setup, AuthoritySetup authority)

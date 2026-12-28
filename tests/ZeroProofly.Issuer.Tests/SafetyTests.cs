@@ -189,7 +189,17 @@ public class SafetyTests
         _world = new World();
         _world.Options = _world.Options with { MaxBatchesPerDay = 1 };
         (await (await Wallet.ReadyAsync(_world)).SendCredentialAsync()).AssertOk(); // The key's first batch takes more steps, and is not what this is about.
-        if (flow == "credential") count -= 2;
+        if (flow == "credential")
+        {
+            // Counted, not assumed: how many steps the key's first batch adds changes with what the store keeps for a key.
+            _world.Clock.Now += TimeSpan.FromDays(1);
+            var later = await Wallet.ReadyAsync(_world);
+            var laterBody = await later.BodyAsync();
+            _world.Store.Reset();
+            (await later.SendCredentialAsync(laterBody)).AssertOk();
+            Assert.InRange(_world.Store.Calls, 4, count - 1);
+            count = _world.Store.Calls;
+        }
         for (var at = 1; at <= count; at++)
         {
             _world.Clock.Now += TimeSpan.FromDays(1);

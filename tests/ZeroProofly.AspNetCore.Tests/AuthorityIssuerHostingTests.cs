@@ -207,6 +207,26 @@ public class AuthorityIssuerHostingTests
         Assert.Contains(name.StartsWith("EuAge", StringComparison.Ordinal) ? "ForEuAgeApp" : "UseAuthorityCertificate is not called", error.Message);
     }
 
+    [Theory]
+    [InlineData("weekly", "Authority:Key")]
+    [InlineData("weekly", "EuAge:TrustedAttesters")]
+    [InlineData("authority", "Authority:Key")] // A key from the settings as well as the one in code.
+    [InlineData("authority", "Authority:CaCertificate")]
+    [InlineData("authority", "EuAge:TrustedAttesters")]
+    public void With_options_in_code_a_key_or_EU_setting_that_would_be_ignored_stops_the_app(string kind, string name)
+    {
+        var (builder, _) = LiveApp.CreateBuilder("Development");
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { [$"ZeroProofly:Issuer:{name}"] = "x" });
+        if (kind == "weekly")
+            builder.Services.AddZeroProoflyIssuer<Users>(new OpenIdIssuerOptions { IssuerId = "https://id.example", Facts = [Fact.AgeAtLeast(18)] }, _ => throw new InvalidOperationException("Not asked."));
+        else
+            builder.Services.AddZeroProoflyIssuer<Users>(new EuAgeIssuerOptions { IssuerId = "https://id.example", Facts = [Fact.AgeAtLeast(18)], WalletAttestation = null },
+                _ => throw new InvalidOperationException("Not asked."));
+        using var app = builder.Build();
+        var error = Assert.Throws<InvalidOperationException>(() => app.Services.GetRequiredService<OpenIdIssuer>());
+        Assert.Contains($"ZeroProofly:Issuer:{name} is set, but this AddZeroProoflyIssuer takes its options in code", error.Message);
+    }
+
     [Fact]
     public async Task A_key_service_and_the_key_setting_together_stop_the_app_from_starting()
     {

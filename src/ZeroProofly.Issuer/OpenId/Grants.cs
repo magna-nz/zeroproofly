@@ -113,7 +113,7 @@ internal sealed class Grants(string issuerId, ITransactionStore store, TimeProvi
         await store.GetAsync(KeyKind(publicKey), ct).ConfigureAwait(false) is { } saved ? Encoding.UTF8.GetString(saved) : null;
 
     /// <summary>Without the issuer's ID, as for the document type.</summary>
-    private static byte[] KeyKind(byte[] publicKey) => StoreKey.Hash("zeroproofly-key-kind", Convert.ToHexString(publicKey));
+    internal static byte[] KeyKind(byte[] publicKey) => StoreKey.Hash("zeroproofly-key-kind", Convert.ToHexString(publicKey));
 
     private int[] KeyYears() => [clock.GetUtcNow().UtcDateTime.Year + 1, clock.GetUtcNow().UtcDateTime.Year];
 

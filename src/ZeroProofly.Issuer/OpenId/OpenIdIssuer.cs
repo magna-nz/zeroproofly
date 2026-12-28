@@ -418,6 +418,9 @@ public sealed class OpenIdIssuer
         {
             throw RefusedException.Unavailable(e.Message);
         }
+        // The document type first, and only looking: a key that signed before the kind was kept has only that record, and an issuer that it refuses must not
+        // claim the key's kind for ever.
+        if (await _grants.FindOtherTypeAsync(signer.Key.PublicKey, KeyType, ct).ConfigureAwait(false) is { } known) throw RefusedException.Unavailable(WrongType(known));
         if (await _grants.ClaimKindAsync(signer.Key.PublicKey, Kind, ct).ConfigureAwait(false) is { } otherKind) throw RefusedException.Unavailable(WrongKind(otherKind));
         if (await _grants.ClaimKeyAsync(signer.Key.PublicKey, KeyType, ct).ConfigureAwait(false) is { } other) throw RefusedException.Unavailable(WrongType(other));
         return signer;

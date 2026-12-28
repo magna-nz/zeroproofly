@@ -225,7 +225,7 @@ private static readonly ProofPolicy AdultOrMember =
 <tr><td><code>NotAnswered</code></td><td>No answer yet, or it came too late, or it was already read, or it belongs to another page or browser. After a link, ask the visitor to start again in the browser that they are in now</td></tr>
 <tr><td><code>Declined</code></td><td>The wallet said no. For a QR code, anyone who saw it can cause this</td></tr>
 <tr><td><code>Malformed</code>, <code>ProfileViolation</code></td><td>The answer is not in the form that we accept</td></tr>
-<tr><td><code>SeveralCredentials</code></td><td>The wallet sent more than one credential for one fact, over OpenID4VP. Every link uses that. Through the browser's API with <code>org-iso-mdoc</code>, this is <code>Malformed</code>. The EU's app does this when a person has a proof of age from two issuers and leaves both ticked. Ask the visitor to try again, and to leave only one ticked</td></tr>
+<tr><td><code>SeveralCredentials</code></td><td>The wallet sent more than one credential for one fact. The EU's app does this when a person has a proof of age from two issuers and leaves both ticked. Ask the visitor to try again, and to leave only one ticked. This is for OpenID4VP, which every link uses. Through the browser's API with <code>org-iso-mdoc</code>, it is <code>Malformed</code> instead</td></tr>
 <tr><td><code>WrongClaim</code></td><td>It proves something other than what you asked for</td></tr>
 <tr><td><code>UntrustedIssuer</code></td><td>You do not trust this issuer for this fact, or its certificate is not in use now. Your copy of its text may be old</td></tr>
 <tr><td><code>TrustUnavailable</code></td><td>Your list of issuers could not be read, or is broken</td></tr>

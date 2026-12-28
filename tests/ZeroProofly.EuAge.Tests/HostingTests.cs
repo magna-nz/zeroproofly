@@ -177,29 +177,46 @@ public class HostingTests
     }
 
     /// <summary>Gives nothing until told to, as a list that is not read yet. Then issuers with an authority of its own.</summary>
-    private sealed class LaterSource(TrustSnapshot later) : ITrustSource
+    private sealed class LaterSource(TrustSnapshot later, bool ready = false) : ITrustSource
     {
-        public bool Ready { get; set; }
-        public ValueTask<TrustSnapshot> GetAsync(CancellationToken ct = default) =>
-            Ready ? ValueTask.FromResult(later) : throw new TrustUnavailableException("Not yet.");
+        public int Asked;
+        public bool Ready { get; set; } = ready;
+        public ValueTask<TrustSnapshot> GetAsync(CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref Asked);
+            return Ready ? ValueTask.FromResult(later) : throw new TrustUnavailableException("Not yet.");
+        }
     }
 
-    private static TrustSnapshot WithAuthorities(bool issuers = true) => new TrustSnapshot([], [])
+    /// <summary>Not through StaticTrustSource, which would refuse issuers with an authority but no checks.</summary>
+    private static TrustSnapshot WithAuthorities(bool issuers = true, bool checks = true) => new TrustSnapshot([], [])
     {
         AuthorityIssuers = issuers ? [new AuthorityIssuer("own-authority", new HashSet<MdocClaim> { MdocClaim.AgeOver18 }, [Certs.Authority().RawData])] : [],
-        AuthorityChecks = new AuthorityChecks { Store = new InMemoryTransactionStore(), Warn = _ => { } },
+        AuthorityChecks = checks ? new AuthorityChecks { Store = new InMemoryTransactionStore(), Warn = _ => { } } : null,
     };
 
-    /// <summary>Two sets of checks for issuers with an authority cannot be merged, so the site must use one or the other.</summary>
+    /// <summary>
+    /// Two sets of checks for issuers with an authority cannot be merged, so the site must use one or the other. The app starts without waiting on the
+    /// site's own source, and refuses at use, with a log that says why.
+    /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)] // AuthorityChecks only.
-    public async Task A_site_whose_own_source_has_issuers_with_an_authority_does_not_start_with_the_eu_list(bool issuers)
+    [InlineData(true, true)]
+    [InlineData(false, true)] // AuthorityChecks only.
+    [InlineData(true, false)] // Issuers with an authority, but no checks.
+    public async Task A_site_whose_own_source_has_issuers_with_an_authority_starts_and_is_refused_at_use(bool issuers, bool checks)
     {
-        var (app, _, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test), ownIssuer: false, ownSource: new StaticTrustSource(WithAuthorities(issuers)));
+        var own = new LaterSource(WithAuthorities(issuers, checks), ready: true);
+        var (app, logs, _) = Build(site => site.TrustEuAgeList(EuAgeList.Test), ownIssuer: false, ownSource: own);
         await using var _ = app;
-        var e = Assert.Throws<InvalidOperationException>(() => app.Services.GetRequiredService<OpenIdVerifier>());
-        Assert.Contains("TrustEuAgeList", e.Message);
+        Assert.NotNull(app.Services.GetRequiredService<OpenIdVerifier>());
+        Assert.Equal(0, own.Asked); // Not while the app starts.
+        var trust = app.Services.GetRequiredService<CombinedTrust>();
+        for (var i = 0; i < 2; i++)
+        {
+            var e = await Assert.ThrowsAsync<TrustUnavailableException>(async () => await trust.GetAsync(TestContext.Current.CancellationToken));
+            Assert.Contains("TrustEuAgeList", e.Message);
+        }
+        lock (logs.Lines) Assert.Single(logs.Lines, l => l.StartsWith("Error:", StringComparison.Ordinal) && l.Contains("TrustEuAgeList", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -238,6 +238,13 @@ public class RevocationTests
         world.Web.Serve(other, Certs.Crl(world.Authority, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7), signer));
         Assert.Equal((RevocationStatus.Unknown, RevocationStatus.Revoked), await world.CheckTwiceAsync(signer));
 
+        // The list that says revoked comes first.
+        var first = new World();
+        var revoked = first.Signer(crl: $"{other} {Address}");
+        first.Serve();
+        first.Web.Serve(other, Certs.Crl(first.Authority, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7), revoked));
+        Assert.Equal((RevocationStatus.Unknown, RevocationStatus.Revoked), await first.CheckTwiceAsync(revoked));
+
         // Only one list can be fetched, and it does not name the certificate.
         var second = new World();
         var fine = second.Signer(crl: $"{other} {Address}");
@@ -245,28 +252,89 @@ public class RevocationTests
         Assert.Equal((RevocationStatus.Unknown, RevocationStatus.NotRevoked), await second.CheckTwiceAsync(fine));
     }
 
-    /// <summary>The cleanup runs while visitors ask for new lists. Each must still be fetched.</summary>
+    /// <summary>A visitor asks for an entry after the cleanup found it old, but before it is removed. It is kept, and fetched.</summary>
     [Fact]
-    public async Task A_new_list_is_not_lost_to_the_cleanup()
+    public async Task An_entry_asked_for_while_the_cleanup_runs_is_kept()
     {
         var world = new World();
         world.Serve();
-        var signers = Enumerable.Range(0, 50).Select(_ => world.Signer(crl: $"http://crl.example/{Guid.NewGuid():N}.crl")).ToArray();
-        using var stop = new CancellationTokenSource();
-        var cleaning = Task.Run(async () =>
-        {
-            while (!stop.IsCancellationRequested)
-            {
-                await world.Check.RefreshAsync(Ct);
-                await Task.Yield();
-            }
-        }, Ct);
-        foreach (var signer in signers) await world.Check.CheckAsync(signer.RawData, world.Authority.RawData, Ct);
-        await stop.CancelAsync();
-        await cleaning;
+        var signer = world.Signer();
+        await world.Check.CheckAsync(signer.RawData, world.Authority.RawData, Ct);
         await world.Check.RefreshAsync(Ct);
-        foreach (var signer in signers)
-            Assert.Contains(Certs.Crls(signer).Single(), world.Web.Asked);
+        Assert.Equal(1, world.Web.Asked.Count(a => a == Address));
+
+        world.Clock.Now = world.Clock.Now.AddDays(8);
+        world.Web.Serve(Address, Certs.Crl(world.Authority, world.Clock.Now.AddHours(-1), world.Clock.Now.AddDays(7), signer));
+        var asked = 0;
+        world.Check.Forgetting = () =>
+        {
+            if (asked++ == 0) _ = world.Check.CheckAsync(signer.RawData, world.Authority.RawData, Ct).Result;
+        };
+        await world.Check.RefreshAsync(Ct);
+        world.Check.Forgetting = null;
+        // Kept, so fetched again in the same refresh, without being asked for again.
+        Assert.Equal(2, world.Web.Asked.Count(a => a == Address));
+        Assert.Equal(RevocationStatus.Revoked, await world.Check.CheckAsync(signer.RawData, world.Authority.RawData, Ct));
+    }
+
+    /// <summary>A certificate that starts waiting for its issuer while that issuer's waiting ones are done is not lost.</summary>
+    [Fact]
+    public async Task One_that_waits_while_the_waiting_are_done_is_done_too()
+    {
+        const string issuerAddress = "http://ca.example/issuer.cer", later = "http://crl.example/later.crl";
+        var world = new World();
+        var first = Certs.Signer(world.Authority, crl: Address, issuerAt: issuerAddress);
+        var second = Certs.Signer(world.Authority, crl: later, issuerAt: issuerAddress);
+        world.Web.Serve(issuerAddress, world.Authority.RawData);
+        world.Serve();
+        world.Web.Serve(later, Certs.Crl(world.Authority, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7), second));
+        world.Check.Watch([first.RawData]);
+        var added = false;
+        world.Check.TakingWaiting = () =>
+        {
+            if (added) return;
+            added = true;
+            world.Check.Wait(issuerAddress, second.RawData);
+        };
+        await world.Check.RefreshAsync(Ct);
+        world.Check.TakingWaiting = null;
+        await world.Check.RefreshAsync(Ct); // The lists wanted during the first.
+        Assert.Contains(later, world.Web.Asked);
+        Assert.Equal(1, world.Web.Asked.Count(a => a == issuerAddress));
+        Assert.Equal(RevocationStatus.Revoked, await world.Check.CheckAsync(second.RawData, null, Ct));
+    }
+
+    /// <summary>A renewed authority certificate, with the same name and key, finds the lists already fetched under the old one.</summary>
+    [Fact]
+    public async Task A_renewed_authority_certificate_uses_the_lists_of_the_old_one()
+    {
+        var world = new World();
+        var signer = world.Signer();
+        world.Serve(signer);
+        Assert.Equal((RevocationStatus.Unknown, RevocationStatus.Revoked), await world.CheckTwiceAsync(signer));
+        var renewed = Certs.Renewed(world.Authority, crl: Address);
+        Assert.NotEqual(world.Authority.RawData, renewed.RawData);
+        Assert.Equal(RevocationStatus.Revoked, await world.Check.CheckAsync(signer.RawData, renewed.RawData, Ct));
+    }
+
+    /// <summary>The issuer's address gives a renewed certificate. The list held under the old one still counts.</summary>
+    [Fact]
+    public async Task A_renewed_issuer_certificate_at_its_address_uses_the_lists_of_the_old_one()
+    {
+        const string issuerAddress = "http://ca.example/issuer.cer";
+        var world = new World();
+        var listed = Certs.Signer(world.Authority, crl: Address, issuerAt: issuerAddress);
+        world.Web.Serve(issuerAddress, world.Authority.RawData);
+        world.Serve(listed);
+        world.Check.Watch([listed.RawData]);
+        await world.Check.RefreshAsync(Ct);
+        Assert.Equal(RevocationStatus.Revoked, await world.Check.CheckAsync(listed.RawData, null, Ct));
+
+        world.Web.Serve(issuerAddress, Certs.Renewed(world.Authority, crl: Address).RawData);
+        world.Clock.Now = world.Clock.Now.AddHours(2);
+        await world.Check.RefreshAsync(Ct);
+        Assert.Equal(2, world.Web.Asked.Count(a => a == issuerAddress));
+        Assert.Equal(RevocationStatus.Revoked, await world.Check.CheckAsync(listed.RawData, null, Ct));
     }
 
     /// <summary>The issuer's address may later give a new certificate, which did not sign the listed one. The old one is still used for it.</summary>

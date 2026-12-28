@@ -207,21 +207,28 @@ internal static class EuAgeListReader
                 var status = Text(Single(about, Tsl, "ServiceStatus"));
                 if (type != PaaType || status != Recognized) continue;
 
-                // One service that would be used. Anything wrong here leaves out only that service.
+                // Still the shape: a missing or doubled element, or one that is not text, refuses the whole list.
+                var sinceElement = Single(about, Tsl, "StatusStartingTime");
+                _ = Text(sinceElement);
+                var name = Children(Single(about, Tsl, "ServiceName"), Tsl, "Name").Select(Text).FirstOrDefault() ?? "";
+                var identity = Single(about, Tsl, "ServiceDigitalIdentity");
+                var certificates = Children(identity, Tsl, "DigitalId").SelectMany(id => Children(id, Tsl, "X509Certificate")).Select(Text).ToArray();
+
+                // Content that cannot be read leaves out only this service: a time that is not a time here, and a certificate that is not
+                // base64, which Decode makes empty for the build to leave out.
+                DateTimeOffset since;
                 try
                 {
-                    var since = Time(Single(about, Tsl, "StatusStartingTime"));
-                    // Only the current status counts. A status in the future, or in the service's history, does not.
-                    if (since > now) continue;
-                    var name = Children(Single(about, Tsl, "ServiceName"), Tsl, "Name").Select(Text).FirstOrDefault() ?? "";
-                    var identity = Single(about, Tsl, "ServiceDigitalIdentity");
-                    var certificates = Children(identity, Tsl, "DigitalId").SelectMany(id => Children(id, Tsl, "X509Certificate")).Select(Text).ToArray();
-                    services.Add(new ListedService(index, country, name, Array.AsReadOnly(certificates.Select(Decode).ToArray())));
+                    since = Time(sinceElement);
                 }
-                catch (Exception e) when (e is MalformedEuAgeListException or FormatException)
+                catch (MalformedEuAgeListException e)
                 {
                     problems.Add($"Service {number} of provider {index + 1} ({country}) on the EU's age verification list is left out, because it cannot be read: {e.Message}");
+                    continue;
                 }
+                // Only the current status counts. A status in the future, or in the service's history, does not.
+                if (since > now) continue;
+                services.Add(new ListedService(index, country, name, Array.AsReadOnly(certificates.Select(Decode).ToArray())));
             }
         }
         return new EuAgeListContent(sequence, issuedAt, nextUpdate, hash, services.AsReadOnly(), problems.AsReadOnly());

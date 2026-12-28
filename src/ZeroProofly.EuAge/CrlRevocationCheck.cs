@@ -39,8 +39,13 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _oneAtATime = new(1, 1);
     private int _added;
+    /// <summary>Held while an entry is asked for, and while the cleanup removes one, so that it never removes one just asked for.</summary>
+    private readonly Lock _gate = new();
 
-    /// <summary>By address and the SHA-256 of the issuer's certificate.</summary>
+    /// <summary>
+    /// By address and the issuer's name and key, not its certificate, so that a renewed certificate of the same issuer finds the same lists.
+    /// A list is checked against both the name and the key.
+    /// </summary>
     private readonly ConcurrentDictionary<(string Address, string Issuer), ListEntry> _lists = new();
     /// <summary>Issuers' certificates, by address.</summary>
     private readonly ConcurrentDictionary<string, IssuerEntry> _issuers = new();
@@ -115,13 +120,14 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         var (addresses, other) = ListAddresses(certificate);
         if (addresses.Count == 0) return other ? RevocationStatus.Unknown : RevocationStatus.NotRevoked;
 
-        var issuer = given is not null ? (Signed(given, certificate) ? given : null) : FetchedIssuer(certificate, now);
-        if (issuer is null) return RevocationStatus.Unknown;
+        // Every certificate of the issuer that signed it, as a renewed one may sit beside the old.
+        var issuers = given is not null ? (Signed(given, certificate) ? [given] : []) : FetchedIssuers(certificate, now);
+        if (issuers.Count == 0) return RevocationStatus.Unknown;
 
-        // Every current list counts: revoked if any says so, and not revoked only if at least one is current.
+        // Every current list counts, under any of them: revoked if any says so, and not revoked only if at least one is current.
         var isAuthority = certificate.GetBasicConstraints() >= 0;
         var status = RevocationStatus.Unknown;
-        foreach (var entry in WantLists(certificate, issuer, now))
+        foreach (var entry in issuers.SelectMany(issuer => WantLists(certificate, issuer, now)).Distinct())
         {
             if (entry.Current(now, isAuthority) is not { } list) continue;
             if (list.GetRevokedCertificate(certificate.SerialNumber) is not null) return RevocationStatus.Revoked;
@@ -130,10 +136,14 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         return status;
     }
 
+    /// <summary>The issuer's name and key, which its lists are checked against.</summary>
+    private static string IssuerId(BcCertificate issuer) =>
+        Convert.ToHexString(SHA256.HashData([.. issuer.SubjectDN.GetDerEncoded(), .. issuer.CertificateStructure.SubjectPublicKeyInfo.GetDerEncoded()]));
+
     /// <summary>The entries for the certificate's lists, from this issuer. Each is added if it is new.</summary>
     private List<ListEntry> WantLists(BcCertificate certificate, BcCertificate issuer, DateTimeOffset now)
     {
-        var issuerId = Convert.ToHexString(SHA256.HashData(issuer.GetEncoded()));
+        var issuerId = IssuerId(issuer);
         var entries = new List<ListEntry>();
         foreach (var address in ListAddresses(certificate).Addresses)
             if (Want(_lists, (address, issuerId), () => new ListEntry(address, issuer), now) is { } entry) entries.Add(entry);
@@ -142,32 +152,53 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
 
     private static bool IsRoot(BcCertificate certificate) => Signed(certificate, certificate);
 
-    /// <summary>The issuer from the certificate's Authority Information Access, if it was fetched and really signed it.</summary>
-    private BcCertificate? FetchedIssuer(BcCertificate certificate, DateTimeOffset now)
+    /// <summary>The issuers from the certificate's Authority Information Access that were fetched and really signed it.</summary>
+    private List<BcCertificate> FetchedIssuers(BcCertificate certificate, DateTimeOffset now)
     {
+        var signers = new List<BcCertificate>();
         foreach (var address in IssuerAddresses(certificate))
         {
             var entry = Want(_issuers, address, () => new IssuerEntry(address), now);
             if (entry is null) continue;
-            if (entry.Certificates.FirstOrDefault(issuer => Signed(issuer, certificate)) is { } signer) return signer;
-            entry.Waiting(certificate);
+            var found = entry.Certificates.Where(issuer => Signed(issuer, certificate)).ToArray();
+            if (found.Length == 0)
+            {
+                entry.Waiting(certificate);
+                // Fetched just now, after the look above but before it was waiting, and so not taken by that fetch.
+                found = entry.Certificates.Where(issuer => Signed(issuer, certificate)).ToArray();
+            }
+            signers.AddRange(found);
         }
-        return null;
+        return signers;
     }
 
     private T? Want<TKey, T>(ConcurrentDictionary<TKey, T> entries, TKey key, Func<T> create, DateTimeOffset now) where TKey : notnull where T : Entry
     {
-        if (!entries.TryGetValue(key, out var entry))
+        lock (_gate)
         {
-            if (entries.Count >= MaxEntries) return null; // Unknown, rather than growing without end.
-            // Asked for before it is added, so that the cleanup cannot take it first.
-            var created = create();
-            created.LastAsked = now;
-            entry = entries.GetOrAdd(key, created);
-            Volatile.Write(ref _added, 1);
+            if (!entries.TryGetValue(key, out var entry))
+            {
+                if (entries.Count >= MaxEntries) return null; // Unknown, rather than growing without end.
+                entry = entries.GetOrAdd(key, create());
+                Volatile.Write(ref _added, 1);
+            }
+            entry.LastAsked = now;
+            return entry;
         }
-        entry.LastAsked = now;
-        return entry;
+    }
+
+    /// <summary>Called between finding an entry old and removing it. Tests use it to ask for the entry in between.</summary>
+    internal Action? Forgetting { get; set; }
+
+    /// <summary>Removes the entry only if it is still old, and still the one held.</summary>
+    /// <returns>Whether it was removed.</returns>
+    private bool Forget<TKey, T>(ConcurrentDictionary<TKey, T> entries, TKey key, T entry, DateTimeOffset now) where TKey : notnull where T : Entry
+    {
+        Forgetting?.Invoke();
+        lock (_gate)
+        {
+            return now - entry.LastAsked > ForgetAfter && entries.TryRemove(KeyValuePair.Create(key, entry));
+        }
     }
 
     /// <summary>Whether this issuer signed this certificate.</summary>
@@ -218,13 +249,13 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
             var now = _clock.GetUtcNow();
             foreach (var (key, entry) in _issuers)
             {
-                if (now - entry.LastAsked > ForgetAfter) _issuers.TryRemove(key, out _);
-                else if (entry.IsDue(now, _refreshAfter)) await FetchAsync(entry, now, ct).ConfigureAwait(false);
+                if (now - entry.LastAsked > ForgetAfter && Forget(_issuers, key, entry, now)) continue;
+                if (entry.IsDue(now, _refreshAfter)) await FetchAsync(entry, now, ct).ConfigureAwait(false);
             }
             foreach (var (key, entry) in _lists)
             {
-                if (now - entry.LastAsked > ForgetAfter) _lists.TryRemove(key, out _);
-                else if (entry.IsDue(now, _refreshAfter)) await FetchAsync(entry, now, ct).ConfigureAwait(false);
+                if (now - entry.LastAsked > ForgetAfter && Forget(_lists, key, entry, now)) continue;
+                if (entry.IsDue(now, _refreshAfter)) await FetchAsync(entry, now, ct).ConfigureAwait(false);
             }
         }
         finally
@@ -241,14 +272,26 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
             var der = await Download.GetAsync(_http, new Uri(entry.Address), MaxCertificateSize, Timeout, ct).ConfigureAwait(false);
             entry.Add(Parse(der));
             entry.FetchedAt = now;
-            // So that their lists are fetched in this same refresh.
-            foreach (var waiting in entry.TakeWaiting()) StatusOf(waiting, given: null, now);
+            // So that their lists are fetched in this same refresh. Again for any that waited while these were done. One that this issuer did not
+            // sign waits again, and is left for the next fetch.
+            var done = new HashSet<string>(StringComparer.Ordinal);
+            while (entry.TakeWaiting() is { Count: > 0 } waiting && waiting.Keys.Any(done.Add))
+            {
+                TakingWaiting?.Invoke();
+                foreach (var certificate in waiting.Values) StatusOf(certificate, given: null, now);
+            }
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
             Warn($"The issuer's certificate at {entry.Address} could not be fetched, so revocation is unknown for what it signed: {e.Message}");
         }
     }
+
+    /// <summary>Called after the waiting certificates are taken, before they are done. Tests use it to add one in between.</summary>
+    internal Action? TakingWaiting { get; set; }
+
+    /// <summary>For tests: a certificate waits for the issuer at this address, as one would if that issuer were not fetched yet.</summary>
+    internal void Wait(string issuerAddress, byte[] certificate) => _issuers[issuerAddress].Waiting(Parse(certificate));
 
     private async Task FetchAsync(ListEntry entry, DateTimeOffset now, CancellationToken ct)
     {
@@ -397,7 +440,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     private sealed class IssuerEntry(string address) : Entry
     {
         private const int MaxWaiting = 100;
-        private readonly ConcurrentDictionary<string, BcCertificate> _waiting = new();
+        private ConcurrentDictionary<string, BcCertificate> _waiting = new();
 
         private const int MaxKept = 4;
 
@@ -420,15 +463,12 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         /// <summary>A certificate whose list can be fetched once this issuer is.</summary>
         public void Waiting(BcCertificate certificate)
         {
-            if (_waiting.Count < MaxWaiting) _waiting.TryAdd(Convert.ToHexString(SHA256.HashData(certificate.GetEncoded())), certificate);
+            var waiting = Volatile.Read(ref _waiting);
+            if (waiting.Count < MaxWaiting) waiting.TryAdd(Convert.ToHexString(SHA256.HashData(certificate.GetEncoded())), certificate);
         }
 
-        public BcCertificate[] TakeWaiting()
-        {
-            var taken = _waiting.Values.ToArray();
-            _waiting.Clear();
-            return taken;
-        }
+        /// <summary>Swapped for an empty set, so that one added meanwhile goes to the new set, and is taken next time.</summary>
+        public ConcurrentDictionary<string, BcCertificate> TakeWaiting() => Interlocked.Exchange(ref _waiting, new());
     }
 
     private sealed class ListEntry(string address, BcCertificate issuer) : Entry

@@ -59,7 +59,7 @@ public sealed record EuAgeTrustOptions
 /// </summary>
 /// <remarks>
 /// <para>Each recognised proof of age service becomes one <see cref="AuthorityIssuer"/>, with the ID <c>eu-av:&lt;country&gt;:&lt;16 hex digits&gt;</c>, the
-/// start of the SHA-256 of its first certificate. Its certificates are the anchors. Those without a P-256 key are left out, with a warning.</para>
+/// start of the SHA-256 of its first certificate with a P-256 key. Its certificates are the anchors. Those without a P-256 key are left out, with a warning.</para>
 /// <para>The <see cref="HttpClient"/> must not follow redirects. A redirect is refused. Keep one instance for the life of the app.</para>
 /// </remarks>
 public sealed class EuAgeTrustSource : ITrustSource, IDisposable
@@ -187,6 +187,12 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
     {
         var content = EuAgeListReader.Read(xml, _list, _clock.GetUtcNow());
         RequireNewest(content.Sequence, content.ContentHash, _highestSequence, _highestHash);
+
+        // Built again each time, as a service may be recognised from a time that has now come. The same warnings are not given twice for one list.
+        if (_loaded is not { } held || !held.Content.ContentHash.AsSpan().SequenceEqual(content.ContentHash)) _warned.Clear();
+        // Before the history is written, so that a list that cannot be used is not recorded as the newest.
+        var snapshot = Build(content);
+
         if (_options.History is { } history)
         {
             var newest = await history.KeepNewestAsync(_listId, new SeenTrustList(content.Sequence, content.ContentHash), ct).ConfigureAwait(false);
@@ -196,11 +202,7 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
         }
         ct.ThrowIfCancellationRequested();
         (_highestSequence, _highestHash) = (content.Sequence, content.ContentHash);
-
-        // The same list again needs no new snapshot, and no new warnings.
-        // Built again each time, as a service may be recognised from a time that has now come. The same warnings are not given twice for one list.
-        if (_loaded is not { } held || !held.Content.ContentHash.AsSpan().SequenceEqual(content.ContentHash)) _warned.Clear();
-        var loaded = _loaded = new Loaded(content, Build(content));
+        var loaded = _loaded = new Loaded(content, snapshot);
         // Each time, so that lists that no visitor needed for a while are kept too.
         if (_checks.Revocation is CrlRevocationCheck revocation) revocation.Watch(loaded.Snapshot.AuthorityIssuers.SelectMany(i => i.Anchors));
     }
@@ -218,6 +220,7 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
     /// </summary>
     private TrustSnapshot Build(EuAgeListContent content)
     {
+        Building?.Invoke(content);
         foreach (var problem in content.Problems) Warn(problem);
         var groups = new List<Group>();
         foreach (var service in content.Services)
@@ -241,7 +244,8 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
                 continue;
             }
 
-            var group = new Group(service.Provider, service.Country, service.Name, $"eu-av:{service.Country}:{Hash(service.Certificates[0])[..16]}", [.. anchors]);
+            // From the first certificate that can be used, so that two providers that list the same unusable one first still differ.
+            var group = new Group(service.Provider, service.Country, service.Name, $"eu-av:{service.Country}:{Hash(anchors[0].Der)[..16]}", [.. anchors]);
             foreach (var same in groups.Where(g => g.Provider == group.Provider && g.Country == group.Country && (g.Id == group.Id || g.Keys.Overlaps(group.Keys))).ToArray())
             {
                 groups.Remove(same);
@@ -280,6 +284,9 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
             throw new MalformedEuAgeListException($"EU age verification list refused: {e.Message}", e);
         }
     }
+
+    /// <summary>Called as a list is built. Tests use it to make the build fail.</summary>
+    internal Action<EuAgeListContent>? Building { get; set; }
 
     private sealed record Group(int Provider, string Country, string Name, string Id, (byte[] Der, string Key)[] Anchors)
     {

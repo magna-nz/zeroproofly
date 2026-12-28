@@ -305,6 +305,25 @@ public class ReaderTests
         Assert.Contains("Service 4 of provider 1 (DK)", Assert.Single(content.Problems));
     }
 
+    /// <summary>A doubled element of a service that would be used is the list's shape, not its content, so the whole list is refused.</summary>
+    [Theory]
+    [InlineData("StatusStartingTime")]
+    [InlineData("ServiceDigitalIdentity")]
+    [InlineData("ServiceName")]
+    public void A_service_with_a_doubled_element_refuses_the_whole_list(string element)
+    {
+        var anchor = Certs.Authority().RawData;
+        var list = new TestList { Providers = [new("DK", "DK", new TestList.Service("Good", [anchor]), new TestList.Service("Doubled", [anchor]))] };
+        Assert.Equal(2, Read(list.Signed(), TestList.Ours).Services.Count); // (control)
+        Refused(list.Signed(change: d =>
+        {
+            var names = new XmlNamespaceManager(d.NameTable);
+            names.AddNamespace("t", TestList.Tsl);
+            var doubled = d.SelectNodes($"//t:TSPService[2]/t:ServiceInformation/t:{element}", names)!.Cast<XmlNode>().Single();
+            doubled.ParentNode!.InsertAfter(doubled.CloneNode(true), doubled);
+        }), TestList.Ours, because: element);
+    }
+
     [Fact]
     public void A_service_without_a_status_refuses_the_whole_list()
     {

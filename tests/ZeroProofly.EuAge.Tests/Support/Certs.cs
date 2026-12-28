@@ -22,6 +22,18 @@ internal static class Certs
         return signedBy is null ? request.CreateSelfSigned(NotBefore, NotAfter) : Issue(request, signedBy).CopyWithPrivateKey(key);
     }
 
+    /// <summary>The same self-signed authority, renewed: the same name and key, in another certificate.</summary>
+    public static X509Certificate2 Renewed(X509Certificate2 authority, string? crl = null)
+    {
+        var key = authority.GetECDsaPrivateKey()!;
+        var request = new CertificateRequest(authority.SubjectName, key, HashAlgorithmName.SHA256);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+        Add(request, crl, null);
+        return request.CreateSelfSigned(NotBefore.AddDays(1), NotAfter.AddYears(1));
+    }
+
     /// <summary>A document signing certificate with a P-256 key, as an issuer makes them.</summary>
     /// <param name="crl">Its list's address. Several, separated by spaces, for one distribution point each.</param>
     public static X509Certificate2 Signer(X509Certificate2 authority, string name = "Test DS", string? crl = null, string? issuerAt = null)

@@ -80,6 +80,7 @@ public class SourceTests
     public void The_refresh_is_one_minute_to_seven_days()
     {
         Assert.Equal(TimeSpan.FromDays(7), new EuAgeTrustOptions { RefreshAfter = TimeSpan.FromDays(7) }.RefreshAfter);
+        Assert.Equal(TimeSpan.FromMinutes(1), new EuAgeTrustOptions { RefreshAfter = TimeSpan.FromMinutes(1) }.RefreshAfter);
         Assert.Throws<ArgumentOutOfRangeException>(() => new EuAgeTrustOptions { RefreshAfter = TimeSpan.FromDays(7.01) });
         Assert.Throws<ArgumentOutOfRangeException>(() => new EuAgeTrustOptions { RefreshAfter = TimeSpan.FromSeconds(59) });
     }
@@ -113,6 +114,48 @@ public class SourceTests
         using var restarted = Lists.Source(web, moreSigners, clock, options: new EuAgeTrustOptions { History = history });
         Assert.False(await restarted.RefreshAsync(Ct));
         Assert.Single(history.Saved);
+
+        // Another address, or another type, is another list, with its own history.
+        var elsewhere = TestList.Ours with { Address = new Uri("https://elsewhere.example/av-tl.xml") };
+        web.Serve(elsewhere.Address.AbsoluteUri, (list with { Sequence = 7 }).Signed());
+        using (var other = Lists.Source(web, elsewhere, clock, options: new EuAgeTrustOptions { History = history })) Assert.True(await other.RefreshAsync(Ct));
+        var otherType = TestList.Ours with { ListType = "https://list.example/another-type" };
+        web.Serve(otherType.Address.AbsoluteUri, (list with { Sequence = 7, ListType = otherType.ListType }).Signed());
+        using (var other = Lists.Source(web, otherType, clock, options: new EuAgeTrustOptions { History = history })) Assert.True(await other.RefreshAsync(Ct));
+        Assert.Equal(3, history.Saved.Count);
+    }
+
+    /// <summary>A list that is refused while it is built is not recorded, in the history or in memory, as the newest seen.</summary>
+    [Fact]
+    public async Task A_list_that_cannot_be_built_is_not_recorded_as_the_newest()
+    {
+        var history = new MemoryHistory();
+        var list = new TestList { Sequence = 8 };
+        var (web, clock) = Serving(TestList.Ours, list.Signed());
+        using var source = Lists.Source(web, TestList.Ours, clock, options: new EuAgeTrustOptions { History = history });
+        source.Building = _ => throw new MalformedEuAgeListException("Cannot be built.");
+        Assert.False(await source.RefreshAsync(Ct));
+        Assert.Empty(history.Saved);
+
+        source.Building = null;
+        web.Serve(TestList.Ours.Address.AbsoluteUri, (list with { Sequence = 7 }).Signed());
+        Assert.True(await source.RefreshAsync(Ct));
+        Assert.Equal(7, Assert.Single(history.Saved).Value.Sequence);
+    }
+
+    /// <summary>Two providers of one country that list the same unusable certificate first are two issuers, each with its own ID.</summary>
+    [Fact]
+    public async Task Two_providers_that_list_the_same_unusable_certificate_first_have_their_own_ids()
+    {
+        var rsa = Certs.SelfSigned("RSA", RSA.Create(2048)).RawData;
+        var (one, two) = (Certs.Authority("One").RawData, Certs.Authority("Two").RawData);
+        var list = new TestList { Providers = [TestList.One("DK", "First", rsa, one), TestList.One("DK", "Second", rsa, two)] };
+        var (web, clock) = Serving(TestList.Ours, list.Signed());
+        using var source = Lists.Source(web, TestList.Ours, clock);
+        Assert.True(await source.RefreshAsync(Ct));
+        var issuers = (await source.GetAsync(Ct)).AuthorityIssuers;
+        Assert.Equal(2, issuers.Select(i => i.IssuerId).Distinct().Count());
+        Assert.Equal([one, two], issuers.OrderBy(i => i.IssuerId == $"eu-av:DK:{Convert.ToHexStringLower(SHA256.HashData(two))[..16]}").Select(i => Assert.Single(i.Anchors)));
     }
 
     [Fact]

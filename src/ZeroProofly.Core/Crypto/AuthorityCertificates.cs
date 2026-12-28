@@ -19,6 +19,8 @@ internal sealed class AuthorityCertificate
     public required int? KeyUsage { get; init; }
     /// <summary>A critical extension that is not known here, or a critical purpose that does not allow signing mdocs.</summary>
     public required bool HasUnknownLimit { get; init; }
+    /// <summary>The Extended Key Usage purposes, critical or not. Null if there is none.</summary>
+    public required string[]? Purposes { get; init; }
     public required bool SignedWithEs256 { get; init; }
     public required byte[] SignedPart { get; init; }
     public required byte[] Signature { get; init; }
@@ -81,6 +83,41 @@ internal static class AuthorityCertificates
         signer.IsValidAt(now) && signer.PublicKey is not null && !signer.IsAuthority && !signer.HasUnknownLimit
         && (signer.KeyUsage is not { } usage || (usage & Org.BouncyCastle.Asn1.X509.KeyUsage.DigitalSignature) != 0);
 
+    /// <summary>
+    /// What an issuer of ours must sign with, when an authority made its document signing certificate (SPEC.md section 6). Stricter than what a verifier
+    /// accepts, so that every verifier accepts it.
+    /// </summary>
+    /// <param name="authority">The authority's own certificate, which then must have signed it. Null if it is not given.</param>
+    /// <exception cref="FormatException">The certificate is refused, with the reason.</exception>
+    public static AuthorityCertificate RequireIssuerSigner(byte[] certificate, byte[]? authority, DateTimeOffset now)
+    {
+        var signer = Read(certificate);
+        Require(signer.PublicKey is not null, "the document signing certificate's key is not P-256");
+        Require(signer.SignedWithEs256, "the document signing certificate is not signed with ES256 (ECDSA with SHA-256)");
+        Require(!signer.IsAuthority, "the document signing certificate is a CA");
+        Require(signer.KeyUsage is { } usage && (usage & KeyUsage.DigitalSignature) != 0, "the document signing certificate's Key Usage must allow digitalSignature");
+        // ISO 18013-5's own OID only. Not the EU reference issuer's misspelling, which a verifier of another library might refuse.
+        Require(signer.Purposes is null || signer.Purposes.Contains(MdocSigning), $"the document signing certificate's Extended Key Usage must allow mdoc signing ({MdocSigning})");
+        Require(!signer.HasUnknownLimit, "the document signing certificate has a critical extension that is not known");
+        Require(signer.IsValidAt(now), $"the document signing certificate is valid from {signer.NotBefore:u} to {signer.NotAfter:u}, not now");
+        if (authority is not null)
+        {
+            var ca = Read(authority);
+            Require(ca.IsAuthority, "the authority's certificate is not a CA (basicConstraints)");
+            Require(ca.PublicKey is not null, "the authority's key is not P-256");
+            Require(ca.KeyUsage is not { } caUsage || (caUsage & KeyUsage.KeyCertSign) != 0, "the authority's Key Usage does not allow keyCertSign");
+            Require(!ca.HasUnknownLimit, "the authority's certificate has a critical extension that is not known");
+            Require(ca.IsValidAt(now), $"the authority's certificate is valid from {ca.NotBefore:u} to {ca.NotAfter:u}, not now");
+            Require(signer.Issuer.AsSpan().SequenceEqual(ca.Subject), "the document signing certificate's issuer is not the authority's subject");
+            Require(Vouches(ca, signer, now), "the document signing certificate is not signed by the authority's key");
+        }
+        Require(Vouches(signer, signer, now), "the document signing certificate cannot be trusted as itself"); // What a verifier checks, in case a rule above misses something.
+        return signer;
+    }
+
+    /// <summary>ISO 18013-5's purpose for a document signing key.</summary>
+    internal const string MdocSigning = "1.0.18013.5.1.2";
+
     private static AuthorityCertificate ReadCore(byte[] der)
     {
         var certificate = X509CertificateStructure.GetInstance(Asn1Object.FromByteArray(der));
@@ -97,7 +134,7 @@ internal static class AuthorityCertificates
             ? P256.ReadCertificateKey(signedPart.SubjectPublicKeyInfo.PublicKey.GetOctets()) : null;
         if (publicKey is not null) RequirePoint(publicKey);
 
-        var (isAuthority, keyUsage, unknownLimit) = ReadExtensions(signedPart.Extensions);
+        var (isAuthority, keyUsage, unknownLimit, purposes) = ReadExtensions(signedPart.Extensions);
         var receivedSignedPart = new AsnReader(der, AsnEncodingRules.DER).ReadSequence().PeekEncodedValue().ToArray();
         return new AuthorityCertificate
         {
@@ -110,15 +147,16 @@ internal static class AuthorityCertificates
             NotAfter = notAfter,
             KeyUsage = keyUsage,
             HasUnknownLimit = unknownLimit,
+            Purposes = purposes,
             SignedWithEs256 = Same(certificate.SignatureAlgorithm, P256.SignatureIdentifier),
             SignedPart = receivedSignedPart,
             Signature = certificate.Signature.GetOctets(),
         };
     }
 
-    private static (bool IsAuthority, int? KeyUsage, bool UnknownLimit) ReadExtensions(X509Extensions? extensions)
+    private static (bool IsAuthority, int? KeyUsage, bool UnknownLimit, string[]? Purposes) ReadExtensions(X509Extensions? extensions)
     {
-        if (extensions is null) return (false, null, false);
+        if (extensions is null) return (false, null, false, null);
         var unknownLimit = false;
         foreach (var oid in extensions.GetExtensionOids())
         {
@@ -129,10 +167,11 @@ internal static class AuthorityCertificates
 
         var isAuthority = extensions.GetExtension(X509Extensions.BasicConstraints) is { } constraints && BasicConstraints.GetInstance(constraints.GetParsedValue()).IsCA();
         int? keyUsage = extensions.GetExtension(X509Extensions.KeyUsage) is { } usage ? KeyUsage.GetInstance(usage.GetParsedValue()).IntValue : null;
-        if (extensions.GetExtension(X509Extensions.ExtendedKeyUsage) is { IsCritical: true } purposes
-            && !ExtendedKeyUsage.GetInstance(purposes.GetParsedValue()).GetAllUsages().Any(p => SigningPurposes.Contains(p.Id)))
+        string[]? purposes = extensions.GetExtension(X509Extensions.ExtendedKeyUsage) is { } extended
+            ? [.. ExtendedKeyUsage.GetInstance(extended.GetParsedValue()).GetAllUsages().Select(p => p.Id)] : null;
+        if (extensions.GetExtension(X509Extensions.ExtendedKeyUsage) is { IsCritical: true } && !purposes!.Any(SigningPurposes.Contains))
             unknownLimit = true;
-        return (isAuthority, keyUsage, unknownLimit);
+        return (isAuthority, keyUsage, unknownLimit, purposes);
     }
 
     /// <summary>

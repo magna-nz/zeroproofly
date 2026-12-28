@@ -474,7 +474,7 @@ public class HostingTests
     [Fact]
     public void Only_these_types_are_public()
     {
-        Assert.Equal(["IssuerHosting", "IssuerSetup"], typeof(IssuerHosting).Assembly.GetExportedTypes().Select(t => t.Name));
+        Assert.Equal(["AuthoritySetup", "IssuerHosting", "IssuerSetup"], typeof(IssuerHosting).Assembly.GetExportedTypes().Select(t => t.Name).Order());
         Assert.Equal(["BrowserProofs", "VerifierHosting", "VerifierSetup"], typeof(VerifierHosting).Assembly.GetExportedTypes().Select(t => t.Name).Order());
     }
 

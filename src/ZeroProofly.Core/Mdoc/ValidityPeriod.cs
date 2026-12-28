@@ -31,6 +31,27 @@ public sealed record ValidityPeriod(DateTimeOffset Signed, DateTimeOffset ValidF
             && weeks is >= 1 + MinLifetimeWeeks and <= 1 + MaxLifetimeWeeks;
     }
 
+    /// <summary>The EU's limit for an age credential from an issuer with an authority (Annex A, section 3.4.3).</summary>
+    internal const int MaxAuthorityMonths = 3;
+
+    /// <summary>
+    /// The dates of an issuer with an authority's certificate (SPEC.md section 6): from 00:00:00 UTC of today, for whole months. Every credential made on one day
+    /// has the same dates, as the EU asks (section 3.4.1).
+    /// </summary>
+    internal static ValidityPeriod ForDay(DateTimeOffset now, int months)
+    {
+        if (months is < 1 or > MaxAuthorityMonths) throw new ArgumentOutOfRangeException(nameof(months), "Lifetime must be 1 to 3 months.");
+        var day = DayStart(now);
+        return new(day, day, day.AddMonths(months));
+    }
+
+    /// <summary>Whether <see cref="ForDay"/> could have made these dates on some day.</summary>
+    internal bool IsDaily() =>
+        Signed == ValidFrom && ValidFrom == DayStart(ValidFrom)
+        && Enumerable.Range(1, MaxAuthorityMonths).Any(months => ValidUntil == ValidFrom.AddMonths(months));
+
+    private static DateTimeOffset DayStart(DateTimeOffset time) => new(time.UtcDateTime.Date, TimeSpan.Zero);
+
     private static bool IsWeekStart(DateTimeOffset time) => time == WeekStart(time);
 
     private static DateTimeOffset WeekStart(DateTimeOffset time)

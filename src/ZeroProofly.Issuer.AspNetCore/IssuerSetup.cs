@@ -1,3 +1,4 @@
+using ZeroProofly.Core;
 using ZeroProofly.Core.Keys;
 using ZeroProofly.Core.Rules;
 
@@ -23,5 +24,35 @@ public sealed class IssuerSetup
     public Func<IServiceProvider, IKeyRing>? Keys { get; set; }
 
     /// <summary>Uses throwaway keys and in-memory storage for whatever is not set. The app does not start with this unless its environment is Development.</summary>
+    /// <remarks>With <see cref="UseAuthorityCertificate"/>, only the storage and nonce key: there is no throwaway authority.</remarks>
     public void UseDevelopmentDefaults() => IsDevelopment = true;
+
+    internal AuthoritySetup? Authority { get; private set; }
+
+    /// <summary>
+    /// Signs the EU's age credentials with a document signing certificate from a certificate authority, in place of weekly self-signed certificates (SPEC.md
+    /// section 6). From the settings <c>ZeroProofly:Issuer:Authority:Key</c> (the document signing key, 32 bytes in base64), <c>ZeroProofly:Issuer:Authority:Certificate</c>
+    /// and, if you have it, the authority's own <c>ZeroProofly:Issuer:Authority:CaCertificate</c>, each one DER certificate in base64. The certificates are
+    /// checked when the app starts. <c>ZeroProofly:Issuer:Key</c>, <c>ZeroProofly:Issuer:Certificate</c> and <see cref="Keys"/> must not be set.
+    /// </summary>
+    public void UseAuthorityCertificate(Action<AuthoritySetup>? configure = null)
+    {
+        Authority = new AuthoritySetup();
+        configure?.Invoke(Authority);
+    }
+}
+
+/// <summary>For <see cref="IssuerSetup.UseAuthorityCertificate"/>.</summary>
+public sealed class AuthoritySetup
+{
+    internal AuthoritySetup() { }
+
+    /// <summary>The most credentials in a batch, 1 to 100. The EU recommends 30.</summary>
+    public int BatchSize { get; set; } = 30;
+
+    /// <summary>1 to 3 months, from 00:00:00 UTC of the day of issuing.</summary>
+    public int LifetimeMonths { get; set; } = 3;
+
+    /// <summary>To sign with a key service instead of <c>ZeroProofly:Issuer:Authority:Key</c>. Its key must be the certificate's.</summary>
+    public Func<IServiceProvider, ISigningKey>? Key { get; set; }
 }

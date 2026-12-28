@@ -432,6 +432,6 @@ public class ApiTests
 {
     [Fact]
     public void Only_the_contracts_types_are_public() =>
-        Assert.Equal(["CredentialOffer", "IAttributeSource", "IssuerRefusal", "OpenIdIssuer", "OpenIdIssuerOptions"],
+        Assert.Equal(["CredentialOffer", "DocumentSigner", "EuAgeIssuerOptions", "IAttributeSource", "IssuerRefusal", "OpenIdIssuer", "OpenIdIssuerOptions"],
             typeof(OpenIdIssuer).Assembly.GetExportedTypes().Where(t => t.Namespace == "ZeroProofly.Issuer.OpenId").Select(t => t.Name).Order());
 }

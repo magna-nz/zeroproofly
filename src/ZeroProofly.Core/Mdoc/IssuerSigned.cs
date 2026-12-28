@@ -63,10 +63,27 @@ public sealed class IssuerSigned
     {
         P256.RequirePublicKey(devicePublicKey);
         if (!validity.IsWeekly()) throw new ArgumentException("Use ValidityPeriod.For. Other dates could identify a person.", nameof(validity));
+        return await CreateCoreAsync(issuer, claim, devicePublicKey, validity, fromAuthority: false, ct).ConfigureAwait(false);
+    }
 
+    /// <summary>
+    /// For an issuer whose document signing certificate comes from an authority (SPEC.md section 6). Only an EU age fact, with the dates of
+    /// <see cref="ValidityPeriod.ForDay"/>. The certificate goes in <c>x5chain</c> alone, as in the EU's example.
+    /// </summary>
+    /// <exception cref="ArgumentException">A bad device key, another fact, or other dates.</exception>
+    internal static async Task<byte[]> CreateWithAuthorityAsync(CertifiedKey issuer, MdocClaim claim, byte[] devicePublicKey, ValidityPeriod validity, CancellationToken ct = default)
+    {
+        P256.RequirePublicKey(devicePublicKey);
+        if (!Trust.AuthorityTrust.IsEuAge(claim)) throw new ArgumentException("Only age_over_NN in eu.europa.ec.av.1.", nameof(claim));
+        if (!validity.IsDaily()) throw new ArgumentException("Use ValidityPeriod.ForDay. Other dates could identify a person.", nameof(validity));
+        return await CreateCoreAsync(issuer, claim, devicePublicKey, validity, fromAuthority: true, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<byte[]> CreateCoreAsync(CertifiedKey issuer, MdocClaim claim, byte[] devicePublicKey, ValidityPeriod validity, bool fromAuthority, CancellationToken ct)
+    {
         var item = EncodeItem(claim.Element, RandomNumberGenerator.GetBytes(RandomSize));
         var mso = MobileSecurityObject.Encode(claim, SHA256.HashData(item), devicePublicKey, validity);
-        var issuerAuth = await CoseSign1.CreateAsync(issuer.Key, StrictCbor.Embed(mso), detached: false, issuer.CertificateDer, ct).ConfigureAwait(false);
+        var issuerAuth = await CoseSign1.CreateAsync(issuer.Key, StrictCbor.Embed(mso), detached: false, issuer.CertificateDer, ct, fromAuthority).ConfigureAwait(false);
 
         var namespaces = StrictCbor.Writer();
         namespaces.WriteStartMap(1);

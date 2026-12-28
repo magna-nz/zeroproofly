@@ -31,7 +31,11 @@ public sealed class OpenIdIssuer
     private readonly OpenIdIssuerOptions _options;
     private readonly Dictionary<string, Fact> _facts;
     private readonly IssuerMetadata _metadata;
-    private readonly IKeyRing _keys;
+    /// <summary>Null for an issuer with a <see cref="DocumentSigner"/>.</summary>
+    private readonly IKeyRing? _keys;
+    /// <summary>Null for an issuer with weekly self-signed certificates.</summary>
+    private readonly DocumentSigner? _signer;
+    private readonly int _lifetimeMonths;
     private readonly IAttributeSource _attributes;
     private readonly TimeProvider _clock;
     private readonly Action<IssuerRefusal>? _onRefused;
@@ -42,16 +46,38 @@ public sealed class OpenIdIssuer
     /// <exception cref="ArgumentException">An option is not allowed.</exception>
     public OpenIdIssuer(OpenIdIssuerOptions options, IKeyRing keys, ISecretSource secrets, IAttributeSource attributes, ITransactionStore store,
         TimeProvider? clock = null, Action<IssuerRefusal>? onRefused = null)
+        : this(Validate(options ?? throw new ArgumentNullException(nameof(options))), keys ?? throw new ArgumentNullException(nameof(keys)), null, 0,
+            secrets, attributes, store, clock, onRefused)
     {
-        ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(keys);
+    }
+
+    /// <summary>An issuer of the EU's age credentials, signed with a certificate from an authority in place of weekly self-signed ones (SPEC.md section 6).</summary>
+    /// <exception cref="ArgumentException">An option is not allowed, or the certificate ends before credentials made today would.</exception>
+    public OpenIdIssuer(EuAgeIssuerOptions options, DocumentSigner signer, ISecretSource secrets, IAttributeSource attributes, ITransactionStore store,
+        TimeProvider? clock = null, Action<IssuerRefusal>? onRefused = null)
+        : this(Validate(options ?? throw new ArgumentNullException(nameof(options))), null, signer ?? throw new ArgumentNullException(nameof(signer)),
+            options.LifetimeMonths, secrets, attributes, store, clock, onRefused)
+    {
+        try
+        {
+            FindAuthoritySigner(ValidityPeriod.ForDay(_clock.GetUtcNow(), _lifetimeMonths));
+        }
+        catch (InvalidOperationException e)
+        {
+            throw new ArgumentException(e.Message, nameof(signer), e); // At startup, not at the first wallet.
+        }
+    }
+
+    private OpenIdIssuer(OpenIdIssuerOptions options, IKeyRing? keys, DocumentSigner? signer, int lifetimeMonths, ISecretSource secrets, IAttributeSource attributes,
+        ITransactionStore store, TimeProvider? clock, Action<IssuerRefusal>? onRefused)
+    {
         ArgumentNullException.ThrowIfNull(secrets);
         ArgumentNullException.ThrowIfNull(attributes);
         ArgumentNullException.ThrowIfNull(store);
-        _options = Validate(options);
+        _options = options;
         _facts = _options.Facts.ToDictionary(f => f.Id, StringComparer.Ordinal);
         _metadata = new IssuerMetadata(_options);
-        (_keys, _attributes, _clock, _onRefused) = (keys, attributes, clock ?? TimeProvider.System, onRefused);
+        (_keys, _signer, _lifetimeMonths, _attributes, _clock, _onRefused) = (keys, signer, lifetimeMonths, attributes, clock ?? TimeProvider.System, onRefused);
         _grants = new Grants(_options.IssuerId, store, _clock);
         _trial = new TrialSigner(_clock);
         _nonces = new NonceMaker(_options.IssuerId, _options.NonceSecretName, secrets, _clock);
@@ -61,28 +87,41 @@ public sealed class OpenIdIssuer
     /// <remarks>Makes a trial signature at most once a minute, so it can be that late to notice that a key has stopped signing.</remarks>
     public async Task CheckReadyAsync(CancellationToken ct = default)
     {
-        var keys = await _keys.GetAsync(ct).ConfigureAwait(false);
         CertifiedKey signer;
         try
         {
-            signer = FindSigner(keys, ValidityPeriod.For(_clock.GetUtcNow(), _options.LifetimeWeeks));
+            signer = _keys is null ? FindAuthoritySigner(Validity(_clock.GetUtcNow()))
+                : FindSigner(await _keys.GetAsync(ct).ConfigureAwait(false), Validity(_clock.GetUtcNow()));
         }
         catch (InvalidOperationException e)
         {
             throw new SigningKeyException(e.Message, e); // So that the reason can be logged.
         }
         // Only looks. Otherwise a wrong setting could use up a key that has signed nothing.
-        if (await _grants.FindOtherTypeAsync(signer.Key.PublicKey, DocType, ct).ConfigureAwait(false) is { } other) throw new SigningKeyException(WrongType(other));
+        if (await _grants.FindOtherTypeAsync(signer.Key.PublicKey, KeyType, ct).ConfigureAwait(false) is { } other) throw new SigningKeyException(WrongType(other));
         await _trial.CheckAsync(signer.Key, ct).ConfigureAwait(false);
         await _nonces.CreateAsync(ct).ConfigureAwait(false);
         await _grants.CheckReadyAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>What verifiers and wallets need in order to trust this issuer.</summary>
+    /// <exception cref="InvalidOperationException">This issuer signs with a <see cref="DocumentSigner"/>. Use <see cref="GetAuthorityIssuer"/>.</exception>
     public async Task<IssuerDescription> GetDescriptionAsync(CancellationToken ct = default)
     {
+        if (_keys is null) throw new InvalidOperationException("This issuer has an authority's certificate, not weekly ones. Verifiers trust it as GetAuthorityIssuer says.");
         var keys = await _keys.GetAsync(ct).ConfigureAwait(false);
         return new IssuerDescription(_options.IssuerId, _options.LifetimeWeeks, [.. keys.Keys.Select(k => k.CertificateDer), .. keys.RetiredCertificates]);
+    }
+
+    /// <summary>
+    /// What a verifier trusts for an issuer with a <see cref="DocumentSigner"/>: the authority's certificate, or the document signing certificate itself if no
+    /// authority's was given. On the EU's list, a member state registers the authority instead.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">This issuer has weekly self-signed certificates. Use <see cref="GetDescriptionAsync"/>.</exception>
+    public AuthorityIssuer GetAuthorityIssuer()
+    {
+        if (_signer is null) throw new InvalidOperationException("This issuer has weekly self-signed certificates. Verifiers trust it as GetDescriptionAsync says.");
+        return new AuthorityIssuer(_options.IssuerId, _options.Facts.Select(f => f.Claim).ToHashSet(), [_signer.AuthorityCertificate ?? _signer.Certificate]);
     }
 
     /// <summary>Call only for the signed-in user. Null if the fact is not true of them, or not known.</summary>
@@ -275,7 +314,9 @@ public sealed class OpenIdIssuer
         try
         {
             if (!await _grants.MarkUsedAsync(nonce, ct).ConfigureAwait(false)) throw RefusedException.InvalidNonce("The nonce was used before.");
-            var credentials = await Task.WhenAll(keyProofs.PublicKeys.Select(key => IssuerSigned.CreateAsync(signer, fact.Claim, key, validity, ct))).ConfigureAwait(false);
+            var credentials = await Task.WhenAll(keyProofs.PublicKeys.Select(key => _signer is null
+                ? IssuerSigned.CreateAsync(signer, fact.Claim, key, validity, ct)
+                : IssuerSigned.CreateWithAuthorityAsync(signer, fact.Claim, key, validity, ct))).ConfigureAwait(false);
 
             // Last, so that a failure above leaves the token usable, and a user stopped meanwhile gets nothing.
             isIssued = await _grants.UseTokenAsync(token, ct).ConfigureAwait(false);
@@ -311,30 +352,50 @@ public sealed class OpenIdIssuer
     {
         var attributes = await _attributes.GetAsync(userId, ct).ConfigureAwait(false);
         var now = _clock.GetUtcNow();
-        var validity = ValidityPeriod.For(now, _options.LifetimeWeeks);
+        var validity = Validity(now);
         return attributes is not null && fact.Rule.Evaluate(attributes, now, validity.ValidUntil) == Truth.True ? validity : null;
     }
 
+    private ValidityPeriod Validity(DateTimeOffset now) => _signer is null ? ValidityPeriod.For(now, _options.LifetimeWeeks) : ValidityPeriod.ForDay(now, _lifetimeMonths);
+
     private async Task<CertifiedKey> GetSignerAsync(ValidityPeriod validity, CancellationToken ct)
     {
-        var keys = await _keys.GetAsync(ct).ConfigureAwait(false);
         CertifiedKey signer;
         try
         {
-            signer = FindSigner(keys, validity);
+            signer = _keys is null ? FindAuthoritySigner(validity) : FindSigner(await _keys.GetAsync(ct).ConfigureAwait(false), validity);
         }
         catch (InvalidOperationException e)
         {
             throw RefusedException.Unavailable(e.Message);
         }
-        if (await _grants.ClaimKeyAsync(signer.Key.PublicKey, DocType, ct).ConfigureAwait(false) is { } other) throw RefusedException.Unavailable(WrongType(other));
+        if (await _grants.ClaimKeyAsync(signer.Key.PublicKey, KeyType, ct).ConfigureAwait(false) is { } other) throw RefusedException.Unavailable(WrongType(other));
         return signer;
     }
 
     private string DocType => _options.Facts[0].Claim.DocType;
 
+    /// <summary>
+    /// What the store remembers that a key signs. The kind of certificate counts too, so that a key never signs with both: a verifier that trusts our weekly
+    /// certificate for a key would take that key's other credentials too.
+    /// </summary>
+    private string KeyType => _signer is null ? DocType : DocType + AuthorityMark;
+
+    private const string AuthorityMark = " with an authority's certificate";
+
     /// <summary>What to say if a key has signed another type. The certificates alone cannot show this, once the old one is gone.</summary>
-    private string WrongType(string other) => $"The current key has signed credentials of {other}, not {DocType}. A new document type needs a new key.";
+    private string WrongType(string other) => $"The current key has signed credentials of {other}, not {KeyType}. "
+        + (_signer is null && !other.EndsWith(AuthorityMark, StringComparison.Ordinal) ? "A new document type needs a new key." : "A key signs with one kind of certificate only, so this needs a new key.");
+
+    private CertifiedKey FindAuthoritySigner(ValidityPeriod validity)
+    {
+        var signer = _signer!;
+        if (signer.NotBefore > validity.Signed)
+            throw new InvalidOperationException($"The document signing certificate starts at {signer.NotBefore:u}, after the credentials of today would ({validity.Signed:u}). It can sign from the next day.");
+        if (signer.NotAfter < validity.ValidUntil)
+            throw new InvalidOperationException($"The document signing certificate ends at {signer.NotAfter:u}, before the credentials of today would ({validity.ValidUntil:u}). Get a new one, or set a shorter lifetime.");
+        return signer.Certified;
+    }
 
     /// <summary>Otherwise credentials that a key made for another type would count as this one.</summary>
     private void RequireDocType(KeySet keys)
@@ -410,6 +471,21 @@ public sealed class OpenIdIssuer
             throw new ArgumentException($"A document type has at most {MaxProvableNamespace} characters.", nameof(facts));
         if (facts.Any(f => f.Claim.Element.Length > MaxProvableElement))
             throw new ArgumentException($"A fact's ID and version have at most {MaxProvableElement} characters, such as loyal_customer_v1.", nameof(facts));
+    }
+
+    /// <summary>Checked here, and then as the options of any issuer.</summary>
+    private static OpenIdIssuerOptions Validate(EuAgeIssuerOptions options)
+    {
+        Fact[] facts = [.. options.Facts ?? []];
+        if (facts.Any(f => f is not null && !AuthorityTrust.IsEuAge(f.Claim))) throw new ArgumentException("Give only age_over_NN facts, from Fact.AgeAtLeast.", nameof(options));
+        if (options.BatchSize is < 1 or > 100) throw new ArgumentException("BatchSize is 1 to 100.", nameof(options));
+        if (options.LifetimeMonths is < 1 or > ValidityPeriod.MaxAuthorityMonths) throw new ArgumentException("LifetimeMonths is 1 to 3.", nameof(options));
+        if (options.RefillLifetime > TimeSpan.FromDays(90)) throw new ArgumentException("RefillLifetime is 1 hour to 90 days.", nameof(options));
+        return Validate(new OpenIdIssuerOptions
+        {
+            IssuerId = options.IssuerId, Facts = facts, NonceSecretName = options.NonceSecretName, AllowRefills = options.AllowRefills,
+            RefillLifetime = options.RefillLifetime, MaxBatchesPerDay = options.MaxBatchesPerDay, MaxBatchSize = options.BatchSize,
+        });
     }
 
     private static OpenIdIssuerOptions Validate(OpenIdIssuerOptions options)

@@ -55,7 +55,7 @@ A wallet should refuse a credential with any other field, encoding or fixed valu
 
 ## 4. Certificates and trust
 
-- Each key has one self-signed P-256 certificate, sent alone, with Key Usage `digitalSignature` and no CA.
+- Each key has one self-signed P-256 certificate, sent alone, with Key Usage `digitalSignature` and no CA. An issuer may instead have a certificate from an authority (section 6).
   - A **verifier's** certificate has one Subject Alternative Name: `dNSName` with its host.
   - An **issuer's** has one: `uniformResourceIdentifier` with `zeroproofly-doctype:<document type>`. **This is our own rule**, not a standard.
 - Trust is by **exact certificate bytes**, from a list that the app supplies.
@@ -122,6 +122,19 @@ The issuer ID is an HTTPS address with no path. It serves both `.well-known` doc
 Limits for each user: 10 batches of a fact in a day (one that failed because the store did can count too), 10 open offers, 20 access tokens and 50 refresh tokens. The body of a credential request is at most 1 MiB, and its token and DPoP proof **must** be checked before the body is read. Whether the DPoP proof was used before is checked after.
 
 The metadata also has `zeroproofly_rule`, the fact's rule as JSON (section 8), so that anyone can read what a yes means. This field is ours.
+
+### Issuers with an authority's certificate
+
+An issuer for the EU's age verification app signs with a **document signing certificate from a certificate authority**, its own or a qualified provider's, in place of weekly self-signed certificates (EU architecture section 3.4.4). `OpenIdIssuer` takes a `DocumentSigner` and `EuAgeIssuerOptions` for this, or `IssuerSetup.UseAuthorityCertificate` with the settings `ZeroProofly:Issuer:Authority:Key`, `:Certificate` and, if given, `:CaCertificate`. Verifiers trust it as an `AuthorityIssuer` (section 4), anchored at the authority, or at the certificate itself if no authority's certificate is given. Everything else in this section is the same.
+
+- When it starts, the issuer **must** refuse a certificate that is not strict DER version 3, has no P-256 key, is not signed with ES256, is a CA, has no Key Usage with `digitalSignature`, has an Extended Key Usage without ISO 18013-5's mdoc signing (`1.0.18013.5.1.2`), has an unknown critical extension, or is not valid now, or whose key is not the signing key. If the authority's certificate is given, it **must** be a valid CA with a P-256 key that may sign certificates, and it **must** have signed the certificate with no certificate between. Each refusal says why. Stricter than a verifier is, so that every verifier accepts it: the EU reference issuer's spelling of mdoc signing is refused here.
+- Only `age_over_NN` facts, in document type and namespace `eu.europa.ec.av.1` (Annex A.4). A credential holds one, as the EU's own example does. Annex A.4.2 has `age_over_18` in every credential, so an issuer for the EU's app **must** offer it.
+- Batches of 1 to `BatchSize` credentials, 30 by default (section 3.4.1), each for its own device key, with its own random value. Shown without a proof, each is used once.
+- `signed = validFrom = ` 00:00:00 UTC of the day of issuing, and `validUntil` that many whole months later: `LifetimeMonths`, 1 to 3, and 3 by default (sections 3.4.1 and 3.4.3). Every credential of a day has the same dates. The certificate **must** cover them, or nothing is signed, and the issuer does not start. A certificate that starts after midnight signs from the next day.
+- `x5chain` (header 33) is the document signing certificate alone, as one byte string, as in the EU's example (Annex A.11) and ISO 18013-5. Verifiers have the authority from their list.
+- Refresh tokens last at most 90 days, since the EU asks for the user to be identified again at least every 3 months (section 3.4.2). What counts as that is the app's: `IAttributeSource` is asked on every refill.
+- **Never one key for both kinds.** The store remembers the kind of certificate with each key's document type, so a key that has signed with weekly certificates **must not** sign with an authority's, nor the other way round. The settings of the two kinds **must not** be set together.
+- Not code: the EU also needs the authority to be on its trusted list, which a member state's registrar adds (section 3.4.4), with age checked at level substantial or high, and the app checked to be genuine before issuing (sections 4.3 and A.5). Those checks, and the EU's `av-vci://` offer link, are not here yet.
 
 ## 7. Presenting
 

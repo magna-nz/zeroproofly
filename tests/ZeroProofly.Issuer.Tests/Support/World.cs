@@ -66,8 +66,13 @@ internal sealed class World : IAttributeSource, ISecretSource, IKeyRing
         public override DateTimeOffset GetUtcNow() => world.Clock.Now + world.StoreIsAhead;
     }
 
+    /// <summary>Set for an issuer with an authority's certificate, in place of <see cref="Options"/> and <see cref="Keys"/>.</summary>
+    public (EuAgeIssuerOptions Options, DocumentSigner Signer)? EuAge { get; set; }
+
     /// <summary>Another server for the same issuer, with the same store.</summary>
-    public OpenIdIssuer NewIssuer() => new(Options, this, this, this, Store, Clock, Refusals.Enqueue);
+    public OpenIdIssuer NewIssuer() => EuAge is (var options, var signer)
+        ? new(options, signer, this, this, Store, Clock, Refusals.Enqueue)
+        : new(Options, this, this, this, Store, Clock, Refusals.Enqueue);
 
     public static UserAttributes Adult() => new UserAttributes().Set("birth_date", new DateOnly(1990, 5, 17)).Set("member", true).Set("member_until", new DateOnly(2060, 1, 1));
 

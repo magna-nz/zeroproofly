@@ -41,7 +41,8 @@ internal sealed class CoseSign1
         Algorithm == P256.CoseAlgorithm && P256.Verify(publicKey, SignedBytes(_protected, payload), _signature);
 
     /// <param name="certificateDer">Null for a device signature.</param>
-    public static async Task<byte[]> CreateAsync(ISigningKey key, byte[] payload, bool detached, byte[]? certificateDer, CancellationToken ct)
+    /// <param name="fromAuthority">The certificate is an authority's document signing certificate, not one of section 4's own.</param>
+    public static async Task<byte[]> CreateAsync(ISigningKey key, byte[] payload, bool detached, byte[]? certificateDer, CancellationToken ct, bool fromAuthority = false)
     {
         var headers = StrictCbor.Writer();
         headers.WriteStartMap(1);
@@ -49,7 +50,7 @@ internal sealed class CoseSign1
         headers.WriteInt32(P256.CoseAlgorithm); // Nothing else, because the zero-knowledge circuits accept no other header.
         headers.WriteEndMap();
         var protectedBytes = headers.Encode();
-        var signature = await key.SignCheckedAsync(SignedBytes(protectedBytes, payload), certificateDer, ct).ConfigureAwait(false);
+        var signature = await key.SignCheckedAsync(SignedBytes(protectedBytes, payload), certificateDer, ct, fromAuthority).ConfigureAwait(false);
 
         var writer = StrictCbor.Writer();
         writer.WriteStartArray(4);

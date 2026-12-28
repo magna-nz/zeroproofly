@@ -64,6 +64,9 @@ public class RedirectTests
             case "wrapped": Named().ConfigurePrimaryHttpMessageHandler(() => new Wrapper(new SocketsHttpHandler())); break;
             case "late": services.AddHttpClient().PostConfigureAll<HttpClientFactoryOptions>(o => o.HttpMessageHandlerBuilderActions.Add(b => b.PrimaryHandler = new SocketsHttpHandler())); break;
             case "filter": services.AddHttpClient().AddSingleton<IHttpMessageHandlerBuilderFilter, LateFilter>(); break;
+            case "other": Named().ConfigurePrimaryHttpMessageHandler(() => new FakeWeb()); break;
+            case "other wrapped": Named().ConfigurePrimaryHttpMessageHandler(() => new Wrapper(new FakeWeb())); break;
+            case "another client's": services.AddHttpClient("another").ConfigurePrimaryHttpMessageHandler(() => new FakeWeb()); break;
             default: throw new ArgumentOutOfRangeException(nameof(kind));
         }
 
@@ -71,9 +74,10 @@ public class RedirectTests
     }
 
     /// <summary>The services of an app that calls <c>TrustEuAgeList</c>, with its HTTP clients added before or after.</summary>
-    private static ServiceProvider App(string clients, bool after)
+    private static ServiceProvider App(string clients, bool after, HostingTests.Logs? logs = null)
     {
         var services = new ServiceCollection();
+        if (logs is not null) services.AddLogging(l => l.AddProvider(logs));
         if (!after) AddClients(services, clients);
         services.AddZeroProoflyVerifier("https://shop.example", verifier => verifier.TrustEuAgeList(EuAgeList.Test));
         if (after) AddClients(services, clients);
@@ -209,6 +213,24 @@ public class RedirectTests
             }
             lock (logs.Lines) throw new TimeoutException(string.Join('\n', logs.Lines));
         }
+    }
+
+    /// <summary>One of another kind cannot be told to stop, so the app is warned. One that was told gives no warning, and nor does another client's.</summary>
+    [Theory]
+    [MemberData(nameof(Apps))]
+    [InlineData("other", false)]
+    [InlineData("other", true)]
+    [InlineData("other wrapped", false)]
+    [InlineData("another client's", false)]
+    public async Task A_handler_whose_redirects_cannot_be_turned_off_gives_a_warning(string clients, bool after)
+    {
+        var logs = new HostingTests.Logs();
+        await using var app = App(clients, after, logs);
+        using var ours = EuAgeSetup.NewClient(app);
+        using var another = app.GetService<IHttpClientFactory>()?.CreateClient("another");
+        var warnings = logs.Lines.Where(l => l.StartsWith("Warning:", StringComparison.Ordinal)).ToArray();
+        if (!clients.StartsWith("other", StringComparison.Ordinal)) Assert.Empty(warnings);
+        else Assert.Contains(typeof(FakeWeb).FullName!, Assert.Single(warnings), StringComparison.Ordinal);
     }
 
     [Theory]

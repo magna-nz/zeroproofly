@@ -49,9 +49,9 @@ public class HostingTests
     }
 
     private static (WebApplication App, Logs Logs, FakeWeb Web) Build(Action<VerifierSetup> verifier, bool ownIssuer = true, HttpStatusCode status = HttpStatusCode.OK, ITransactionStore? store = null,
-        ITrustSource? ownSource = null)
+        ITrustSource? ownSource = null, string environment = "Production")
     {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         var logs = new Logs();
         builder.Logging.ClearProviders().AddProvider(logs);
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -125,6 +125,32 @@ public class HostingTests
         Assert.All(snapshot.AuthorityIssuers, i => Assert.Equal(MdocClaim.AgeOver18, Assert.Single(i.AllowedClaims)));
         Assert.Equal((false, false), (snapshot.AuthorityChecks!.RefuseUnknownRevocation, snapshot.AuthorityChecks.BlockAboveLimit));
         Assert.Contains(logs.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains("no history"));
+    }
+
+    public static TheoryData<string, string, bool> WhichLists => new()
+    {
+        { "test", "Production", true }, { "test", "Staging", true }, { "test", "Development", false },
+        { "test with other signers", "Production", true }, { "test from another address", "Production", true },
+        { "live", "Production", false },
+    };
+
+    /// <summary>The test list's issuers give credentials to anyone, so a site that uses it for real visitors must be told.</summary>
+    [Theory]
+    [MemberData(nameof(WhichLists))]
+    public async Task The_test_list_gives_a_warning_outside_development(string which, string environment, bool warns)
+    {
+        var list = which switch
+        {
+            "test" => EuAgeList.Test,
+            "test with other signers" => EuAgeList.Test with { Signers = EuAgeList.Live.Signers },
+            "test from another address" => EuAgeList.Test with { Address = new Uri("https://mirror.example/av-tl.xml") },
+            "live" => EuAgeList.Live,
+            _ => throw new ArgumentOutOfRangeException(nameof(which)),
+        };
+        var (app, logs, _) = Build(verifier => verifier.TrustEuAgeList(list), environment: environment);
+        await using var _ = app;
+        Assert.NotNull(app.Services.GetRequiredService<OpenIdVerifier>());
+        lock (logs.Lines) Assert.Equal(warns ? 1 : 0, logs.Lines.Count(l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains("anyone can pass the age check", StringComparison.Ordinal)));
     }
 
     [Fact]

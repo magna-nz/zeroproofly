@@ -14,7 +14,9 @@ Last updated 28 December 2026. Every pull request that changes something here up
 | Real proofs, from the Multipaz 0.103.0 wallet library to our sites | [Interop test](interop/README.md) |
 | Checking real proofs, on Linux x64, with `ZeroProofly.Longfellow`. [Someone else's library](https://magna-nz.github.io/zeroproofly/checking.html#whose) does the mathematics, and we have not reviewed it | Tests with three real proofs, one of them from the EU's age verification app, and the interop test |
 | The same from a small test app on Android 15, in an emulator, built with Multipaz | [Android test](interop/android/README.md), 33 checks |
-| A site reads a whole answer from a debug build of the EU's age verification app, release 2026.11-1, up to the trust check | A test that keeps the answer that the app sent on an Android emulator |
+| A site reads a whole answer from a debug build of the EU's age verification app, release 2026.11-1, and accepts it when it trusts the EU's test list | Tests that keep the answer that the app sent on an Android emulator |
+| Trusting the issuers on the EU's age verification list, with `ZeroProofly.EuAge`: the signed list, read in the background, with the Commission's signers pinned and the EU's defaults. [Its README](src/ZeroProofly.EuAge/README.md) | Unit and attack tests, saved copies of the real lists, and an end-to-end test through a real site |
+| For the EU's issuers only, a credential sent without a proof, when a phone cannot make one, and the EU's own OpenID4VP link (`av://`). So a site meets the EU's age verification rules for sites, except the issuer list, which is for issuers. Without a proof, the site sees the credential, and the `av://` link is not signed and its answer not encrypted. The EU accepts this. Our own issuers keep proofs only | The EU's two published examples, `TestWallet`, and the end-to-end test. Not tried with the EU's real app |
 | Storage shared by several servers, with Redis | Tests with a real Redis |
 | Signed trust lists | Unit and web server tests |
 | [Documentation site](https://magna-nz.github.io/zeroproofly/), from [docs](docs), and the C# that it shows | [A script](.github/scripts/check-docs.py), and [an app](docs/code) that runs most of the C# |
@@ -24,7 +26,8 @@ Last updated 28 December 2026. Every pull request that changes something here up
 
 - [ ] The first release on NuGet. The workflow for it is written, but has never run
 - [ ] A test on a real phone. The Android test app is ready for it, but has only run in an emulator
-- [ ] Trusting the EU's age verification issuers, in a planned package, `ZeroProofly.EuAge`. It is not available. Until then, [the EU's age verification app does not work with us](SPEC.md#the-eus-age-verification-app), although a debug build of it already sent our site a proof that `ZeroProofly.Longfellow` accepts. CI keeps that answer as a test, so a change that stops us reading it fails. [The draft design](design/eu-age-trust.md)
+- [ ] A test of the EU's real app sending a credential without a proof, or using the `av://` link
+- [ ] A test with an EU issuer in production, such as Denmark's AltID
 - [ ] A test of the released EU app on a real phone. It refused to run on an emulator, and on one real phone Google Play services failed before the app was asked
 - [ ] A test with other wallets: Multipaz's own wallet app, the EU's reference wallet, wwWallet or Google Wallet
 - [ ] A test of the browser's Digital Credentials API with a real browser and a real wallet
@@ -33,7 +36,7 @@ Last updated 28 December 2026. Every pull request that changes something here up
 
 ## Not planned for now
 
-- Accepting a credential sent without a proof. The EU's rules ask sites to accept one when a phone cannot make a proof, so a ZeroProofly site does not fully meet them, and phones that cannot make a proof fail
+- Accepting a credential sent without a proof from our own issuers. Only the EU's issuers' are accepted that way
 - Giving credentials to the EU's age verification app. It collects only from issuers that are built into it and registered on the EU's list
 - Checking which wallet app collects a credential
 - Protection from quantum computers. The proofs work only with P-256

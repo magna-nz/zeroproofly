@@ -55,7 +55,8 @@
 <div class="note"><p><strong>No outside security expert has reviewed ZeroProofly.</strong> Treat it as something to try, not something to depend on.</p></div>
 <h3>For the person</h3>
 <ul>
-<li>A site does not see the credential, its key, its dates or its signature.</li>
+<li>With a proof, a site does not see the credential, its key, its dates or its signature. From the EU's age issuers, a phone that cannot make a proof sends the credential itself, and the site then sees those, as the EU's rules allow.</li>
+<li>A credential sent without a proof may be used only once. So if the same one is shown again, the site learns that it saw it before.</li>
 <li>Two proofs from one credential share nothing that shows it. We look for this in our tests, with a real wallet library.</li>
 <li>The issuer is not told where a proof is used.</li>
 <li>An answer is encrypted to the site that asked.</li>
@@ -94,6 +95,7 @@
 <tr><td><strong>A stolen issuer key</strong> works until sites stop trusting its certificate, and some time after a replacement</td><td>Take its certificate off every list and setting at once</td></tr>
 <tr><td><strong>A dishonest issuer could mark people</strong> with a different certificate for each group, if it works with a site</td><td>Get the issuer's text from a public place, so that everyone has the same one</td></tr>
 <tr><td><strong>You cannot check how another issuer uses its keys.</strong> One key for two document types would let people pass one fact off as another</td><td>Trust only issuers that use each key for one type, or that use this library</td></tr>
+<tr><td><strong>With the EU's issuers, a phone that cannot make a proof shows the credential itself</strong>, as the EU's rules ask sites to accept. The site sees the issuer's certificate, rounded dates and a device key. The EU's <code>av://</code> link is not signed, and its answer is not encrypted. The EU accepts this</td><td>A proof is always asked for first. Each such credential is accepted once, and never kept. Only for sites that <a href="site.html#eu">trust the EU's issuers</a></td></tr>
 <tr><td><strong>Any wallet can collect credentials</strong>, even a badly made one</td><td>Not solved</td></tr>
 <tr><td><strong>The wallet sees which sites ask</strong></td><td>People must choose a wallet that they trust</td></tr>
 <tr><td><strong>Cookies, accounts and IP addresses</strong> still identify people</td><td>Outside these libraries</td></tr>

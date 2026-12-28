@@ -61,6 +61,7 @@
 <li>The same from a small test app, on an <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/android/README.md">Android emulator</a></li>
 <li>Shared storage with Redis or Valkey</li>
 <li>Signed trust lists</li>
+<li><a href="site.html#eu">Trusting the EU's age issuers</a>, with <code>ZeroProofly.EuAge</code>. A debug build of the EU's app sent a proof that such a site accepts. For those issuers only, a credential without a proof and the EU's <code>av://</code> link, which the EU's real app has not been tried with</li>
 <li>Tests without a phone, with a pretend wallet</li>
 </ul>
 <h3>Missing</h3>
@@ -68,12 +69,12 @@
 <li>Packages on NuGet. The first version will be <code>0.1.0-preview.1</code></li>
 <li>A test on a real phone. So far only an Android emulator was used</li>
 <li>A <a href="standards.html#wallets">wallet app</a> that people can use</li>
-<li>Trusting the EU's age verification issuers, so that sites can accept its app. A package for that, <code>ZeroProofly.EuAge</code>, is planned</li>
+<li>A test of the released EU app on a real phone, and of a production EU issuer</li>
 <li>An outside security review</li>
 </ul>
 <h3>Not planned for now</h3>
 <ul>
-<li>Accepting a credential sent without a proof</li>
+<li>Accepting a credential sent without a proof from ZeroProofly's own issuers</li>
 <li>Giving credentials to the EU's age verification app, which collects only from its own issuers</li>
 <li>Checking which wallet app collects a credential</li>
 <li>Protection from quantum computers. The proofs work only with P-256</li>

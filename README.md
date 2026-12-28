@@ -48,8 +48,8 @@ With every way, cookies, accounts and IP addresses still identify people. With Z
 
 **The EU's age verification app**
 
-- **A proof from it holds.** On 28 December 2026, a debug build of its release 2026.11-1, on an Android emulator, sent a ZeroProofly site a zero-knowledge proof that `ZeroProofly.Longfellow` accepts. CI keeps that answer as a test.
-- **It does not work with ZeroProofly yet.** Sites cannot trust the EU's issuers yet, our issuers cannot give credentials to the app, and we refuse a credential sent without a proof, which the EU's rules ask sites to accept. The EU has not approved or reviewed this project. [The details](https://magna-nz.github.io/zeroproofly/standards.html#wallets)
+- **A proof from it holds.** On 28 December 2026, a debug build of its release 2026.11-1, on an Android emulator, sent a ZeroProofly site a zero-knowledge proof that `ZeroProofly.Longfellow` accepts, and a site that trusts the EU's test list accepts it. CI keeps that answer as a test.
+- **Sites can trust its issuers**, with `ZeroProofly.EuAge`. A site then meets the EU's age verification rules for sites, except the issuer list, which is for issuers. When a phone cannot make a proof, the site sees the credential. Not tried: the real app sending a credential without a proof, the released app on a real phone, and a production issuer. Our issuers cannot give credentials to the app, and the EU has not approved or reviewed this project. [The details](https://magna-nz.github.io/zeroproofly/standards.html#wallets)
 
 **Multipaz**
 

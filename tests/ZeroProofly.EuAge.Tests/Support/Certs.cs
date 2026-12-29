@@ -43,14 +43,14 @@ internal static class Certs
     /// <param name="crl">Its list's address. Several, separated by spaces, for one distribution point each.</param>
     /// <param name="extra">An extension of any content.</param>
     public static X509Certificate2 Signer(X509Certificate2 authority, string name = "Test DS", string? crl = null, string? issuerAt = null, DateTimeOffset? notAfter = null,
-        X509Extension? extra = null)
+        X509Extension? extra = null, byte[]? serial = null)
     {
         var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest($"CN={name}", key, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
         Add(request, crl, issuerAt);
         if (extra is not null) request.CertificateExtensions.Add(extra);
-        return Issue(request, authority, notAfter).CopyWithPrivateKey(key);
+        return Issue(request, authority, notAfter, serial).CopyWithPrivateKey(key);
     }
 
     public static X509Certificate2 SelfSigned(string name = "Test self-signed", AsymmetricAlgorithm? key = null)
@@ -76,10 +76,10 @@ internal static class Certs
         if (issuerAt is not null) request.CertificateExtensions.Add(new X509AuthorityInformationAccessExtension(null, [issuerAt]));
     }
 
-    private static X509Certificate2 Issue(CertificateRequest request, X509Certificate2 authority, DateTimeOffset? notAfter = null)
+    private static X509Certificate2 Issue(CertificateRequest request, X509Certificate2 authority, DateTimeOffset? notAfter = null, byte[]? serial = null)
     {
         var generator = authority.GetECDsaPrivateKey() is { } ec ? X509SignatureGenerator.CreateForECDsa(ec) : X509SignatureGenerator.CreateForRSA(authority.GetRSAPrivateKey()!, RSASignaturePadding.Pkcs1);
-        return request.Create(authority.SubjectName, generator, NotBefore, notAfter ?? NotAfter, RandomNumberGenerator.GetBytes(8));
+        return request.Create(authority.SubjectName, generator, NotBefore, notAfter ?? NotAfter, serial ?? RandomNumberGenerator.GetBytes(8));
     }
 
     /// <summary>A revocation list signed by <paramref name="issuer"/>.</summary>

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using ZeroProofly.Core.Trust;
 using ZeroProofly.EuAge.Tests.Support;
@@ -28,7 +29,7 @@ public class RevocationTests
         /// <summary>A list issued an hour ago, current for <paramref name="valid"/> from now.</summary>
         public void Serve(TimeSpan valid, params X509Certificate2[] revoked) => Web.Serve(Address, Certs.Crl(Authority, Clock.Now.AddHours(-1), Clock.Now.Add(valid), revoked));
 
-        public Task<RevocationStatus> StatusAsync(X509Certificate2 signer) => Check.CheckAsync(signer.RawData, Authority.RawData, Ct);
+        public Task<RevocationStatus> StatusAsync(X509Certificate2 signer, X509Certificate2? issuer = null) => Check.CheckAsync(signer.RawData, (issuer ?? Authority).RawData, Ct);
 
         /// <summary>Asks once, which wants the list, then fetches, then asks again.</summary>
         public async Task<(RevocationStatus First, RevocationStatus Then)> CheckTwiceAsync(X509Certificate2 signer, X509Certificate2? issuer = null)
@@ -525,6 +526,25 @@ public class RevocationTests
         Assert.Equal(1, world.Web.Asked.Count(a => a == Address));
     }
 
+    [Fact]
+    public async Task A_list_first_asked_for_after_a_slow_clock_is_set_right_during_a_refresh_is_fetched()
+    {
+        const string at = "http://ca.example/ca.cer";
+        var world = new World();
+        var signer = Certs.Signer(world.Authority, crl: Address, issuerAt: at);
+        world.Serve(signer);
+        world.Web.Serve(at, _ =>
+        {
+            world.Clock.Now = Lists.ReadAt;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(world.Authority.RawData) };
+        });
+        world.Clock.Now = Lists.ReadAt.AddDays(-10);
+        await world.Check.CheckAsync(signer.RawData, null, Ct);
+        await world.Check.RefreshAsync(Ct);
+        Assert.Contains(Address, world.Web.Asked);
+        Assert.Equal(RevocationStatus.Revoked, await world.Check.CheckAsync(signer.RawData, null, Ct));
+    }
+
     private const string ListsExtension = "2.5.29.31", IssuersExtension = "1.3.6.1.5.5.7.1.1";
 
     private static X509Extension Unreadable(string oid) => new(oid, [0x30, 0x03, 0x02, 0x01, 0x01], false);
@@ -576,6 +596,83 @@ public class RevocationTests
         await world.CheckTwiceAsync(world.Signer());
         Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(named));
         Assert.Equal(RevocationStatus.Unknown, await world.StatusAsync(other));
+    }
+
+    [Fact]
+    public async Task What_is_not_an_authority_does_not_hide_that_its_certificate_is_revoked()
+    {
+        var world = new World();
+        var (named, other) = (world.Signer(), world.Signer());
+        world.Serve(named);
+        await world.CheckTwiceAsync(other);
+        Assert.Equal(RevocationStatus.Revoked, await world.Check.CheckAsync(named.RawData, [1, 2, 3], Ct));
+        Assert.Equal(RevocationStatus.Unknown, await world.Check.CheckAsync(other.RawData, [1, 2, 3], Ct));
+    }
+
+    /// <summary>Such as after a renewal. BouncyCastle compares names without their case, and so does the check of a list's issuer.</summary>
+    [Fact]
+    public async Task A_list_held_from_an_issuer_counts_when_its_name_is_written_in_another_way()
+    {
+        var world = new World();
+        var renewed = Certs.Renewed(world.Authority, name: "TEST CA");
+        var (named, other) = (Certs.Signer(renewed), Certs.Signer(renewed));
+        world.Serve(named);
+        await world.CheckTwiceAsync(world.Signer());
+        Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(named, renewed));
+        Assert.Equal(RevocationStatus.NotRevoked, await world.StatusAsync(other, renewed)); // (control)
+        // Another name with the same key is another issuer, whose serials are its own.
+        var stranger = Certs.Renewed(world.Authority, name: "Another CA");
+        var same = Certs.Signer(stranger, serial: named.SerialNumberBytes.ToArray());
+        Assert.Equal(RevocationStatus.NotRevoked, await world.StatusAsync(same, stranger));
+    }
+
+    /// <summary>With as many lists as it may have, so that none is fetched for the other way of writing its key.</summary>
+    [Fact]
+    public async Task A_list_held_from_an_issuer_counts_when_its_key_is_written_in_another_way()
+    {
+        const string at = "http://ca.example/ca.cer";
+        var world = new World();
+        var (plain, compressed) = Certs.TwoEncodings();
+        var addresses = Many(CrlRevocationCheck.MaxListsPerIssuer, "key");
+        var (named, other) = (Certs.Signer(plain, crl: addresses, issuerAt: at), Certs.Signer(plain, crl: addresses, issuerAt: at));
+        foreach (var address in addresses.Split(' ')) world.Web.Serve(address, Certs.LimitedCrl(plain, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7), revoked: named));
+        await world.CheckTwiceAsync(Certs.Signer(plain, crl: addresses), plain);
+        world.Web.Serve(at, compressed.RawData);
+        Assert.Equal(RevocationStatus.Revoked, await world.Check.CheckAsync(named.RawData, null, Ct));
+        await world.Check.RefreshAsync(Ct);
+        Assert.Contains(at, world.Web.Asked);
+        Assert.Equal(RevocationStatus.Revoked, await world.Check.CheckAsync(named.RawData, null, Ct));
+        Assert.Equal(RevocationStatus.NotRevoked, await world.Check.CheckAsync(other.RawData, null, Ct));
+    }
+
+    [Theory]
+    [InlineData("1.2.3.4")] // A key of an unknown kind.
+    [InlineData("1.2.840.10045.2.1")] // An elliptic curve key whose point is not one.
+    public async Task A_watched_certificate_whose_key_cannot_be_read_does_not_stop_the_others(string kind)
+    {
+        var world = new World();
+        var known = new PublicKey(ECDsa.Create(ECCurve.NamedCurves.nistP256));
+        var request = new CertificateRequest(new X500DistinguishedName("CN=Odd key"), new PublicKey(new Oid(kind), known.EncodedParameters, new AsnEncodedData(new Oid(kind), new byte[] { 4, 1, 2, 3 })), HashAlgorithmName.SHA256);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+        var odd = request.Create(world.Authority.SubjectName, X509SignatureGenerator.CreateForECDsa(world.Authority.GetECDsaPrivateKey()!), Certs.NotBefore, Certs.NotAfter, [1, 2, 3]);
+        var signer = world.Signer();
+        world.Serve(signer);
+        world.Check.Watch([odd.RawData, world.Authority.RawData]);
+        await world.Check.RefreshAsync(Ct);
+        Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(signer));
+    }
+
+    [Fact]
+    public async Task The_lists_of_an_issuer_with_an_rsa_key_are_used()
+    {
+        var world = new World();
+        var request = new CertificateRequest("CN=RSA CA", RSA.Create(2048), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+        request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+        var authority = request.CreateSelfSigned(Certs.NotBefore, Certs.NotAfter);
+        var signer = Certs.Signer(authority, crl: Address);
+        world.Web.Serve(Address, Certs.Crl(authority, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7), signer));
+        Assert.Equal((RevocationStatus.Unknown, RevocationStatus.Revoked), await world.CheckTwiceAsync(signer, authority));
     }
 
     /// <summary>A listed certificate that is not an authority, so its issuer is looked for.</summary>

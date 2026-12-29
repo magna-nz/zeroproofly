@@ -402,6 +402,92 @@ public class RevocationTests
     [Fact]
     public void One_issuer_has_at_most_a_quarter_of_the_table() => Assert.Equal((50, 200), (CrlRevocationCheck.MaxListsPerIssuer, CrlRevocationCheck.MaxEntries));
 
+    /// <summary>
+    /// Four watched keys, each with as many lists as it may have, all of which gave a list, fill the table, and a watched key's lists are all needed.
+    /// The key that holds the most then gives up a list beyond the ten of its that are kept, so a certificate of another issuer still gets its list.
+    /// A key that holds one list fewer than another takes none of its, and a key that holds no more than the one asking keeps its lists.
+    /// </summary>
+    [Fact]
+    public async Task Several_issuers_cannot_fill_the_table_together_and_hide_that_anothers_certificate_is_revoked()
+    {
+        var world = new World();
+        var fillers = Enumerable.Range(0, CrlRevocationCheck.MaxEntries / CrlRevocationCheck.MaxListsPerIssuer).Select(a => Certs.Authority($"Filler {a}")).ToArray();
+        var fillerSigners = new List<X509Certificate2>();
+        foreach (var (a, authority) in fillers.Index())
+        {
+            var addresses = Many(CrlRevocationCheck.MaxListsPerIssuer, $"full{a}");
+            var list = Certs.Crl(authority, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7));
+            foreach (var address in addresses.Split(' ')) world.Web.Serve(address, list);
+            fillerSigners.Add(Certs.Signer(authority, crl: addresses));
+            await world.Check.CheckAsync(fillerSigners[a].RawData, authority.RawData, Ct);
+        }
+        await world.Check.RefreshAsync(Ct);
+        Assert.Equal(CrlRevocationCheck.MaxEntries, world.Web.Asked.Count(a => a.Contains("/full"))); // Every one gave a list.
+        world.Check.Watch([world.Authority.RawData, .. fillers.Select(a => a.RawData)]); // As a verifier watches every anchor on the EU's list.
+
+        var signer = world.Signer();
+        world.Serve(signer);
+        Assert.Equal((RevocationStatus.Unknown, RevocationStatus.Revoked), await world.CheckTwiceAsync(signer));
+
+        // The filler that gave up a list holds one fewer than the others, and takes none of theirs back.
+        var asked = world.Web.Asked.Length;
+        foreach (var (a, authority) in fillers.Index())
+            Assert.Equal(RevocationStatus.NotRevoked, await world.Check.CheckAsync(fillerSigners[a].RawData, authority.RawData, Ct));
+        await world.Check.RefreshAsync(Ct);
+        Assert.Equal(asked, world.Web.Asked.Length);
+
+        // Another newcomer, with three lists, takes three more from the fillers, and not the one list that the authority above holds.
+        var newcomer = Certs.Authority("Newcomer");
+        var addressesOfNewcomer = Many(3, "newcomer");
+        foreach (var address in addressesOfNewcomer.Split(' ')) world.Web.Serve(address, Certs.Crl(newcomer, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7)));
+        var newcomerSigner = Certs.Signer(newcomer, crl: addressesOfNewcomer);
+        Assert.Equal((RevocationStatus.Unknown, RevocationStatus.NotRevoked), await world.CheckTwiceAsync(newcomerSigner, newcomer));
+        Assert.Equal(asked + 3, world.Web.Asked.Length); // Each of the three got a list of its own, not one of the other two's places.
+        Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(signer));
+
+        // Each filler now holds one list fewer. Asking again gets it no more, as no key holds two more than it does, and its other lists still answer.
+        asked = world.Web.Asked.Length;
+        foreach (var (a, authority) in fillers.Index())
+            Assert.Equal(RevocationStatus.NotRevoked, await world.Check.CheckAsync(fillerSigners[a].RawData, authority.RawData, Ct));
+        await world.Check.RefreshAsync(Ct);
+        Assert.Equal(asked, world.Web.Asked.Length); // Nothing was pushed out, so nothing is fetched again.
+        Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(signer));
+        Assert.Equal(RevocationStatus.NotRevoked, await world.StatusAsync(newcomerSigner, newcomer));
+    }
+
+    /// <summary>A list that names a certificate is evidence, so one that names none is given up first, even if it was asked for more recently.</summary>
+    [Fact]
+    public async Task A_list_that_names_a_certificate_is_given_up_after_those_that_name_none()
+    {
+        const string empty = "http://crl.example/empty.crl";
+        var world = new World();
+        var signer = Certs.Signer(world.Authority, crl: $"{Address} {empty}");
+        world.Serve(signer); // Names it at Address.
+        world.Web.Serve(empty, Certs.Crl(world.Authority, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7))); // Names nothing.
+        Assert.Equal((RevocationStatus.Unknown, RevocationStatus.Revoked), await world.CheckTwiceAsync(signer));
+
+        // The rest of the table: keys with two lists each, like ours, that name nothing, all asked for later than ours.
+        world.Clock.Now = Lists.ReadAt.AddMinutes(1);
+        for (var k = 0; k < (CrlRevocationCheck.MaxEntries - 2) / 2; k++)
+        {
+            var other = Certs.Authority($"Other {k}");
+            var addresses = Many(2, $"other{k}");
+            foreach (var address in addresses.Split(' ')) world.Web.Serve(address, Certs.Crl(other, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7)));
+            await world.Check.CheckAsync(Certs.Signer(other, crl: addresses).RawData, other.RawData, Ct);
+        }
+        await world.Check.RefreshAsync(Ct);
+        Assert.Equal(CrlRevocationCheck.MaxEntries, world.Web.Asked.Length);
+
+        // A newcomer takes a list from a key with two. Ours is asked for least recently, but the list that names the certificate is not the one given up.
+        world.Clock.Now = Lists.ReadAt.AddMinutes(2);
+        var newcomer = Certs.Authority("Newcomer");
+        world.Web.Serve("http://crl.example/newcomer.crl", Certs.Crl(newcomer, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7)));
+        Assert.Equal((RevocationStatus.Unknown, RevocationStatus.NotRevoked), await world.CheckTwiceAsync(Certs.Signer(newcomer, crl: "http://crl.example/newcomer.crl"), newcomer));
+        Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(signer));
+        Assert.Contains(world.Web.Asked, a => a == "http://crl.example/newcomer.crl");
+        Assert.Equal(1, world.Web.Asked.Count(a => a == Address)); // Still held, never fetched again.
+    }
+
     /// <summary>One key counts once, also if its point is written compressed in one certificate and not in another.</summary>
     [Fact]
     public async Task An_issuer_whose_key_is_written_in_two_ways_has_no_more_lists()

@@ -30,10 +30,18 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
 {
     internal const int MaxListSize = 5 * 1024 * 1024;
     internal const int MaxCertificateSize = 64 * 1024;
-    /// <summary>Lists, and issuers' certificates, held at most. When full, one that never gave anything usable makes room.</summary>
+    /// <summary>
+    /// Lists, and issuers' certificates, held at most. When full, one that was tried and never gave anything usable makes room. If there is none, the
+    /// issuer's key that holds the most lists gives up one, if it holds at least two more than the key that asks (<see cref="MostHeld"/>).
+    /// </summary>
     internal const int MaxEntries = 200; // With lists of up to 5 MB, about 1 GB at most.
     /// <summary>Lists held at most for one issuer's key, so that one issuer, whose certificates can name any number of addresses, cannot fill the table.</summary>
     internal const int MaxListsPerIssuer = 50;
+    /// <summary>
+    /// Of the lists that a watched certificate needs, how many of one issuer's key are kept from making room: the most recently asked. Otherwise a few
+    /// watched keys, whose lists are all needed, could fill the table and keep every other key out. The EU's certificates name one address each.
+    /// </summary>
+    internal const int MaxNeededPerIssuer = 10;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan CheckEvery = TimeSpan.FromMinutes(1);
@@ -297,7 +305,11 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     /// </summary>
     private void MarkNeeded()
     {
-        foreach (var entry in _lists.Values) entry.Needed = IsNeeded(entry);
+        foreach (var entry in _lists.Values)
+        {
+            entry.Needed = IsNeeded(entry);
+            entry.Marked = true;
+        }
     }
 
     /// <summary>Whether a watched certificate needs this list: the list's issuer is watched, or signed a watched certificate.</summary>
@@ -351,14 +363,17 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
             if (!entries.TryGetValue(key, out var entry))
             {
                 // An issuer with as many as it may have gets no more. None of its own makes room: one may be needed, or be fetched just now.
-                if (sameIssuer is not null && entries.Values.Count(sameIssuer) >= MaxListsPerIssuer) return null;
-                // When full, one that never gave anything usable, and that no watched certificate needs, makes room. Otherwise Unknown, rather than
-                // growing without end.
+                var mine = sameIssuer is null ? 0 : entries.Values.Count(sameIssuer);
+                if (sameIssuer is not null && mine >= MaxListsPerIssuer) return null;
+                // When full, one that was tried and never gave anything usable, and that no watched certificate needs, makes room. One not yet
+                // tried is not pushed out by the next one asked for in the same answer. Otherwise Unknown, rather than growing without end.
                 if (entries.Count >= MaxEntries)
                 {
                     // By what the last refresh found, so that no signature is checked here.
-                    var room = entries.Where(e => !e.Value.HasGiven && e.Value is not ListEntry { Needed: true } && !(e.Value is IssuerEntry issuer && IsNeeded(issuer)))
-                        .OrderBy(e => e.Value.LastAsked).FirstOrDefault();
+                    var room = entries.Where(e => e.Value.Tried && !e.Value.HasGiven && IsFree(e.Value)).OrderBy(e => e.Value.LastAsked).FirstOrDefault();
+                    // Every one gave something, or is still to be tried: the issuer's key with the most lists gives up one, if it holds at least two more
+                    // than the key that asks. So several keys cannot fill the table together, and two keys do not pass one list back and forth.
+                    if (room.Value is null && sameIssuer is not null) room = MostHeld(entries, mine);
                     if (room.Value is null || !entries.TryRemove(room)) return null;
                 }
                 entry = entries.GetOrAdd(key, create());
@@ -367,6 +382,38 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
             entry.LastAsked = now;
             return entry;
         }
+    }
+
+    /// <summary>Whether no watched certificate needs it, by what the last refresh found. A list that no refresh has looked at yet is not free.</summary>
+    private bool IsFree(Entry entry) => entry switch
+    {
+        ListEntry list => list.Marked && !list.Needed,
+        IssuerEntry issuer => !IsNeeded(issuer),
+        _ => false,
+    };
+
+    /// <summary>
+    /// The list to give up when the table is full and every list gave something: from the issuer's key that holds the most lists, if it holds at least
+    /// two more than the key that asks (<paramref name="asking"/> lists), so that two keys one apart do not pass a list back and forth. Of that key's
+    /// lists, first one that no watched certificate needs, then one that names no certificate, then the one asked for least recently. Of the lists that a
+    /// watched certificate needs, each key's <see cref="MaxNeededPerIssuer"/> most recently asked are not given up. By what the last refresh found, so
+    /// no signature is checked here. Default if there is none.
+    /// </summary>
+    private static KeyValuePair<TKey, T> MostHeld<TKey, T>(ConcurrentDictionary<TKey, T> entries, int asking) where TKey : notnull where T : Entry
+    {
+        var lists = entries.Where(e => e.Value is ListEntry { Marked: true }).ToArray();
+        var held = lists.GroupBy(e => List(e).IssuerKey).ToDictionary(g => g.Key, g => g.Count());
+        var kept = lists.Where(e => List(e).Needed).GroupBy(e => List(e).IssuerKey)
+            .SelectMany(g => g.OrderByDescending(e => e.Value.LastAsked).Take(MaxNeededPerIssuer)).Select(e => e.Value).ToHashSet();
+        return lists
+            .Where(e => held[List(e).IssuerKey] >= asking + 2 && !kept.Contains(e.Value))
+            .OrderByDescending(e => held[List(e).IssuerKey])
+            .ThenBy(e => List(e).Needed)
+            .ThenBy(e => List(e).List is { Names: > 0 })
+            .ThenBy(e => e.Value.LastAsked)
+            .FirstOrDefault();
+
+        static ListEntry List(KeyValuePair<TKey, T> e) => (ListEntry)(Entry)e.Value;
     }
 
     /// <summary>For tests: signatures checked on this thread.</summary>
@@ -479,6 +526,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     private async Task FetchAsync(IssuerEntry entry, DateTimeOffset now, CancellationToken ct)
     {
         entry.LastTried = now;
+        entry.Tried = true;
         try
         {
             var der = await Download.GetAsync(_http, new Uri(entry.Address), MaxCertificateSize, Timeout, ct).ConfigureAwait(false);
@@ -510,6 +558,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     private async Task FetchAsync(ListEntry entry, DateTimeOffset now, CancellationToken ct)
     {
         entry.LastTried = now;
+        entry.Tried = true;
         try
         {
             var der = await Download.GetAsync(_http, new Uri(entry.Address), MaxListSize, Timeout, ct).ConfigureAwait(false);
@@ -548,6 +597,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     internal static HeldList ReadList(byte[] der, BcCertificate issuer, DateTimeOffset now)
     {
         X509Crl crl;
+        var names = 0;
         try
         {
             crl = new X509CrlParser().ReadCrl(der) ?? throw new FormatException("it is empty");
@@ -555,7 +605,11 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
             if (!SameName(crl.IssuerDN, issuer.SubjectDN)) throw new FormatException("it is from another issuer");
             crl.Verify(issuer.GetPublicKey());
             // BouncyCastle reads each entry only when a certificate is looked for. A damaged one would then hide what this list and others say.
-            foreach (var entry in crl.CertificateList.GetRevokedCertificateEnumeration()) _ = entry.UserCertificate;
+            foreach (var entry in crl.CertificateList.GetRevokedCertificateEnumeration())
+            {
+                _ = entry.UserCertificate;
+                names++;
+            }
         }
         catch (Exception e) when (e is not FormatException)
         {
@@ -584,7 +638,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
             if (point.DistributionPoint is { } name)
                 points = name.Type == DistributionPointName.FullName ? [.. Addresses(GeneralNames.GetInstance(name.Name)).OfType<string>()] : [];
         }
-        return new HeldList(crl, thisUpdate, nextUpdate, onlyAuthorities, onlyOthers, points);
+        return new HeldList(crl, thisUpdate, nextUpdate, onlyAuthorities, onlyOthers, points, names);
     }
 
     /// <summary>
@@ -684,6 +738,8 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         // Only the one refresh at a time touches these.
         public DateTimeOffset? LastTried;
         public DateTimeOffset? FetchedAt;
+        /// <summary>Whether a fetch was ever tried. One not yet tried has not shown that it gives nothing, so it does not make room for another.</summary>
+        public volatile bool Tried;
         /// <summary>Whether it ever gave a usable list or certificate.</summary>
         public volatile bool HasGiven;
 
@@ -747,12 +803,15 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         public volatile HeldList? List;
         /// <summary>Whether a watched certificate needs it, as last worked out in the background.</summary>
         public volatile bool Needed;
+        /// <summary>Whether <see cref="Needed"/> has been worked out at all. Until then it does not make room for another list.</summary>
+        public volatile bool Marked;
 
         protected override bool IsHeld(DateTimeOffset now) => List is { } held && now < held.NextUpdate;
     }
 
     /// <param name="Points">The distribution points that it is limited to, or null for all.</param>
-    internal sealed record HeldList(X509Crl Crl, DateTimeOffset ThisUpdate, DateTimeOffset NextUpdate, bool OnlyAuthorities, bool OnlyOthers, HashSet<string>? Points);
+    /// <param name="Names">How many certificates it names. One that names none is given up before others when the table is full.</param>
+    internal sealed record HeldList(X509Crl Crl, DateTimeOffset ThisUpdate, DateTimeOffset NextUpdate, bool OnlyAuthorities, bool OnlyOthers, HashSet<string>? Points, int Names);
 
     /// <summary>For tests: how many certificates are kept from this issuer's address.</summary>
     internal int IssuerVersions(string address) => _issuers.TryGetValue(address, out var entry) ? entry.Certificates.Length : 0;

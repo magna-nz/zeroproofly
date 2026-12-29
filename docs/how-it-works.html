@@ -150,7 +150,7 @@ Time       the moment of the proof</code></pre></div><p class="rail-note">Nothin
 <h2>Who signs what <a class="anchor" href="#signatures" aria-label="Link to this section">#</a></h2>
 <p>These are the same three steps, message by message, with the standard that each one follows. Choose one to see what is signed, and with which key. Every signature is ES256.</p>
 <p>The proof shows that signatures 4 and 7 are both right, and the shop never receives them.</p>
-<p>This is a check from a link, with the default settings and one of our own issuers. <a href="site.html#browser">Through the browser</a>, the messages in steps 6, 7 and 9 are different. With <a href="site.html#eu">the EU's issuers</a>, a phone that cannot make a proof sends the credential itself, and then the shop does see both signatures.</p>
+<p>This is a check from a link, with the default settings and one of our own issuers. <a href="site.html#browser">Through the browser</a>, the messages in steps 6, 7 and 9 are different. With <a href="site.html#eu">the EU's issuers</a>, the wallet can send the credential itself, and then the shop does see both signatures. It always does so from the EU's own <code>av://</code> link, and through the browser if the phone cannot make a proof.</p>
 <div class="seq">
 <ol class="seq-steps">
 <li class="seq-lanes" role="presentation"><span><strong>Issuer</strong> the bank</span><span><strong>Wallet</strong> Alice's phone</span><span><strong>Verifier</strong> the shop</span></li>
@@ -187,7 +187,7 @@ claims { "htm": "POST",
          "htu": "https://id.example/token",
          "iat": now, "jti": used once }</code></pre></div>
 <p class="seq-card seq-check"><span>Checked by</span> <strong>The bank</strong> with the key in the header. The time must be within 5 minutes, and the <code>jti</code> new.</p>
-<p class="seq-extra">The EU's age app also sends a <a href="start-eu-issuer.html#configure">wallet attestation</a>: one message that its maker signed, and one that the wallet signed.</p>
+<p class="seq-extra">An <a href="start-eu-issuer.html#configure">issuer for the EU&#39;s age app</a> also asks for a wallet attestation: one message that the app's maker signed, and one that the wallet signed.</p>
 </div>
 </li>
 <li>

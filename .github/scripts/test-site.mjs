@@ -10,11 +10,16 @@ const script = readFileSync(new URL("site.js", docs), "utf8");
 const html = readFileSync(new URL("how-it-works.html", docs), "utf8");
 const found = [...html.matchAll(/<div class="seq-panel" id="(step-\d+)">([\s\S]*?)<\/div>\n<\/li>/g)]
   .map(([, id, text]) => ({ id, links: [...text.matchAll(/href="(#step-\d+)"/g)].map(m => m[1]) }));
-assert.equal(found.length, 10);
+// What the pretend page takes for granted about the real one.
+const numbers = Array.from({ length: 10 }, (_, i) => `step-${i + 1}`);
+assert.deepEqual(found.map(panel => panel.id), numbers);
+assert.deepEqual([...html.matchAll(/<a class="seq-step [^"]*" href="#([^"]+)">/g)].map(m => m[1]), numbers);
+assert.equal(html.split('<div class="seq">').length, 2);
+assert.ok(html.indexOf('<script src="site.js"></script>') > html.indexOf('id="step-10"'));
 
-const Row = 60, Text = 600, Screen = 700, Top = 1000; // Pixels. The diagram starts 1000 down the page.
+const Row = 60, Top = 1000; // Pixels. The diagram starts 1000 down the page, and is 600 high.
 
-function openPage({ wide = false, hash = "", historyFails = false } = {}) {
+function openPage({ wide = false, hash = "", historyFails = false, screen = 700, height = 500 } = {}) {
   const page = { scroll: 0, focused: null, entries: [hash], failed: 0 };
   class Element {
     constructor(classes = "", hash = "") {
@@ -28,7 +33,7 @@ function openPage({ wide = false, hash = "", historyFails = false } = {}) {
     removeAttribute(name) { delete this.attributes[name]; }
     addEventListener(name, listener) { this.listeners[name] = listener; }
     appendChild(child) { child.parent = this; }
-    focus() { page.focused = this; }
+    focus() { if (this.names.has("seq-step") || "tabIndex" in this) page.focused = this; }
     closest() { return this; }
     getBoundingClientRect() { return this.place(); }
   }
@@ -42,13 +47,14 @@ function openPage({ wide = false, hash = "", historyFails = false } = {}) {
     panel.querySelectorAll = selector => selector === "pre" ? [] : panel.links;
     return panel;
   });
-  steps.forEach((step, i) => step.place = () => at(0, 400, Top + i * Row + (!wide && opened() >= 0 && opened() < i ? Text : 0), Row));
+  steps.forEach((step, i) => step.place = () => at(0, 400, Top + i * Row + (!wide && opened() >= 0 && opened() < i ? height : 0), Row));
   // Beside the steps it is sticky: 72 below the top of the screen, but never past either end of the diagram.
   panels.forEach((panel, i) => panel.place = () => wide
-    ? at(430, 800, Math.max(Top, Math.min(page.scroll + 72, Top + Math.max(10 * Row, Text) - Text)), Text)
-    : at(0, 400, Top + (i + 1) * Row, Text));
+    ? at(430, 800, Math.max(Top, Math.min(page.scroll + 72, Top + Math.max(10 * Row, height) - height)), height)
+    : at(0, 400, Top + (i + 1) * Row, height));
   const seq = new Element("seq");
   seq.querySelectorAll = () => steps;
+  seq.contains = element => steps.includes(element) || panels.some(p => p.heading === element);
   const buttons = [];
   const listeners = {};
   const location = { get hash() { return page.entries.at(-1); } };
@@ -57,13 +63,14 @@ function openPage({ wide = false, hash = "", historyFails = false } = {}) {
     if (push) page.entries.push(address); else page.entries[page.entries.length - 1] = address;
   };
   const window = {
-    location, innerHeight: Screen, history: { replaceState: change(false), pushState: change(true) },
+    location, innerHeight: screen, history: { replaceState: change(false), pushState: change(true) },
     scrollBy: (_, y) => { page.scroll += y; }, addEventListener: (name, listener) => { listeners[name] = listener; },
     matchMedia: () => ({ matches: true }),
   };
   const document = {
     querySelector: selector => selector === ".seq" ? seq : null, querySelectorAll: () => [], addEventListener() {},
     getElementById: id => panels.find(p => p.id === id),
+    get activeElement() { return page.focused; },
     createElement: name => { const made = new Element(); if (name === "button") buttons.push(made); return made; },
   };
   vm.runInNewContext(script, { window, document });
@@ -76,17 +83,24 @@ function openPage({ wide = false, hash = "", historyFails = false } = {}) {
     seq, steps, panels, buttons, click,
     step: n => steps[n - 1], panel: n => panels[n - 1],
     press: label => { const button = buttons.find(b => b.textContent === label); assert.ok(!button.disabled); button.listeners.click(); },
-    goBack: () => { page.entries.pop(); listeners.hashchange(); },
+    // In the order that Chrome does it.
+    goBack: () => { page.entries.pop(); listeners.popstate?.(); page.focused = null; listeners.hashchange(); },
     // Exactly one step is open, and everything that says so agrees.
     open() {
-      const numbers = list => list.flatMap((yes, i) => yes ? [i + 1] : []);
-      const [n, ...more] = numbers(panels.map(p => p.names.has("seq-open")));
+      const which = list => list.flatMap((yes, i) => yes ? [i + 1] : []);
+      const [n, ...more] = which(panels.map(p => p.names.has("seq-open")));
       assert.deepEqual(more, []);
-      assert.deepEqual(numbers(steps.map(s => s.names.has("seq-open"))), [n]);
-      assert.deepEqual(numbers(steps.map(s => s.attributes["aria-expanded"] === "true")), [n]);
+      assert.deepEqual(which(steps.map(s => s.names.has("seq-open"))), [n]);
+      assert.deepEqual(which(steps.map(s => s.attributes["aria-expanded"] === "true")), [n]);
+      assert.deepEqual(steps.map(s => s.attributes["aria-controls"]), panels.map(p => p.id));
       return n;
     },
-    textTop: () => panels[opened()].place().top,
+    link: (from, to) => panels[from - 1].links.find(link => link.hash === `#step-${to}`),
+    // The start of the text is below the top bar, and at least 200 pixels of it are on the screen.
+    requireText(where) {
+      const { top } = panels[opened()].place();
+      assert.ok(top >= 64 && top <= screen - 200, `${where}: the text starts at ${top} of ${screen}`);
+    },
   });
 }
 
@@ -102,7 +116,7 @@ const tests = {
     for (const wide of [false, true]) {
       const page = openPage({ wide, hash: "#step-7" });
       assert.equal(page.open(), 7);
-      assert.ok(page.textTop() >= 64 && page.textTop() <= Screen - 200, `${page.textTop()}`);
+      page.requireText(wide ? "wide" : "narrow");
     }
   },
   "another address opens the usual step"() {
@@ -119,6 +133,12 @@ const tests = {
     page.press("Back");
     assert.deepEqual([page.open(), page.entries], [3, ["#step-3"]]);
   },
+  "the address names the step that was clicked"() {
+    const page = openPage();
+    page.click(page.step(8));
+    page.click(page.step(2));
+    assert.deepEqual([page.open(), page.entries], [2, ["#step-2"]]);
+  },
   "there is nothing before the first step or after the last"() {
     const page = openPage();
     const [back, next] = page.buttons;
@@ -129,11 +149,23 @@ const tests = {
   },
   "the browser's back button returns from a link in the text"() {
     const page = openPage();
-    page.click(page.panel(4).links.find(link => link.hash === "#step-3"));
+    page.click(page.link(4, 3));
     assert.deepEqual([page.open(), page.entries], [3, ["#step-4", "#step-3"]]);
-    assert.equal(page.focused, page.panel(3).heading);
     page.goBack();
     assert.equal(page.open(), 4);
+    page.click(page.step(8));
+    page.click(page.link(8, 7));
+    assert.deepEqual([page.open(), page.entries], [7, ["#step-8", "#step-7"]]);
+    assert.equal(page.focused, page.panel(7).heading);
+    page.goBack();
+    assert.equal(page.open(), 8);
+    assert.equal(page.focused, page.panel(8).heading); // Not in the text that closed.
+  },
+  "the focus stays where it is if it was not in the diagram"() {
+    const page = openPage({ hash: "#step-2" });
+    page.entries.push("#step-3", "");
+    page.goBack();
+    assert.deepEqual([page.open(), page.focused], [3, null]);
   },
   "a step opens even if the address cannot change"() {
     const page = openPage({ historyFails: true });
@@ -149,18 +181,18 @@ const tests = {
     assert.equal(page.open(), 4);
   },
   "the start of the text is on the screen, wherever the step was"() {
-    for (const wide of [false, true]) {
-      for (let from = 1; from <= 10; from++) {
-        for (let to = 1; to <= 10; to++) {
-          for (const place of [80, 350, Screen - Row]) {
-            const page = openPage({ wide });
-            page.click(page.step(from));
-            page.scroll += page.step(to).place().top - place;
-            page.click(page.step(to));
-            assert.equal(page.open(), to);
-            assert.ok(page.textTop() >= 64 && page.textTop() <= Screen - 200, `${wide ? "wide" : "narrow"}, ${from} to ${to} at ${place}: ${page.textTop()}`);
-          }
-        }
+    for (const wide of [false, true]) for (const screen of [500, 700, 1000]) for (const height of [400, 800]) {
+      for (let from = 1; from <= 10; from++) for (let to = 1; to <= 10; to++) for (const place of [80, screen / 2, screen - Row]) {
+        const page = openPage({ wide, screen, height });
+        const where = `${wide ? "wide" : "narrow"}, text of ${height}, ${from} to ${to} at ${place}`;
+        page.click(page.step(from));
+        page.scroll += page.step(to).place().top - place;
+        page.click(page.step(to));
+        assert.equal(page.open(), to);
+        page.requireText(where);
+        // From the end of the text, where the buttons are.
+        page.scroll += page.panel(to).place().bottom - screen;
+        if (to < 10) { page.press("Next step"); page.requireText(`${where}, then Next`); }
       }
     }
   },

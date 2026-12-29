@@ -63,8 +63,9 @@ def without_comments(text):
 def hidden_without_script(text):
     """The class js is on the page before site.js loads. So only a class that site.js itself adds may hide text."""
     rules = re.findall(r"([^{}]+)\{([^{}]*)\}", without_comments(text))
-    return [f"hides something even if site.js did not load: {selector.strip()}" for selectors, style in rules for selector in selectors.split(",")
-            if re.search(r"\.js\b", selector) and re.search(r"display:\s*none|visibility:\s*hidden", style) and selector.strip() != MENU]
+    hiding = [" ".join(selector.split()) for selectors, style in rules if re.search(r"(?i)display\s*:\s*none|visibility\s*:\s*hidden", style)
+              for selector in selectors.split(",")]
+    return [f"hides something even if site.js did not load: {selector}" for selector in hiding if re.search(r"\.js\b", selector) and selector != MENU]
 
 
 def script_errors(text):

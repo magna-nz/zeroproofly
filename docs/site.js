@@ -177,9 +177,9 @@
     };
 
     // So that a link to a step, such as how-it-works.html#step-7, opens it.
-    var openFromAddress = function () {
+    var openFromAddress = function (moveFocus) {
       var index = seqSteps.findIndex(function (step) { return step.hash === window.location.hash; });
-      if (index >= 0) { chooseStep(index, null, false); }
+      if (index >= 0) { chooseStep(index, null, moveFocus); }
     };
     seq.addEventListener('click', function (e) {
       var link = e.target.closest('a[href^="#step-"]');
@@ -188,10 +188,14 @@
       var isStep = link.classList.contains('seq-step');
       chooseStep(seqSteps.findIndex(function (step) { return step.hash === link.hash; }), isStep ? 'replace' : 'push', !isStep);
     });
-    window.addEventListener('hashchange', openFromAddress);
+    // If the focus is in the text that now closes, it goes to the text that opens. Ask at popstate, because browsers then clear the focus
+    // before hashchange.
+    var hadFocus = false;
+    window.addEventListener('popstate', function () { hadFocus = seq.contains(document.activeElement); });
+    window.addEventListener('hashchange', function () { openFromAddress(hadFocus); });
     seq.classList.add('seq-on');
     openStep(seqAt);
-    openFromAddress();
+    openFromAddress(false);
   }
 
   /* ---------------- syntax highlighting ---------------- */

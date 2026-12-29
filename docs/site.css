@@ -478,3 +478,80 @@ figcaption { font-size: 13.5px; color: var(--muted); margin-top: 10px; }
   .zk-anim.zk-on .zk-step { opacity: 1; }
   .zk-controls { display: none; }
 }
+
+/* ---------- the message diagram, on how-it-works.html ---------- */
+
+/* Three lanes, centred in thirds of six columns. Without the script, every step's text shows under it. */
+.seq { --lane: var(--rule-strong); --key: #ffe3a0; --key-ink: #5a3c00; container-type: inline-size; margin: 22px 0; }
+@media (prefers-color-scheme: dark) { .seq { --key: #54400f; --key-ink: #ffdf9b; } }
+.row.row-wide > .prose > .seq { max-width: none; }
+.seq-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.seq-steps > li { display: contents; }
+.seq-steps > .seq-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.seq-lanes span { border: 1px solid var(--lane); border-radius: 6px; padding: 6px 4px; text-align: center; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.seq-lanes strong { display: block; font-size: 15px; }
+.seq-step, .seq-steps > .seq-phase {
+  background-image: linear-gradient(var(--lane), var(--lane)), linear-gradient(var(--lane), var(--lane)), linear-gradient(var(--lane), var(--lane));
+  background-size: 1px 100%;
+  background-position: 16.667% 0, 50% 0, 83.333% 0;
+  background-repeat: no-repeat;
+}
+.seq-steps > .seq-phase { display: block; margin: 0; padding: 12px 0 6px; text-align: center; font-size: 13.5px; font-weight: 650; color: var(--ink-strong); }
+.seq-phase span { background: var(--bg); padding: 2px 10px; }
+.seq-step { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: center; min-height: 62px; padding: 3px 0; border-radius: 6px; color: var(--ink); line-height: 1.25; }
+.seq-step:hover { text-decoration: none; background-color: var(--bg-soft); }
+.seq-move, .seq-std { grid-row: 1; text-align: center; }
+.seq-move { display: grid; justify-items: center; gap: 4px; grid-column: 2 / 4; }
+.seq-name { font-size: 14px; font-weight: 650; color: var(--ink-strong); }
+.seq-name b { color: var(--accent); margin-right: 2px; }
+.seq-arrow { position: relative; justify-self: stretch; height: 2px; margin: 0 4px; background: var(--ink); }
+.seq-arrow::after { content: ""; position: absolute; top: -4px; right: -2px; border: 5px solid transparent; border-left: 9px solid var(--ink); border-right: 0; }
+.seq-from-wallet-to-bank .seq-arrow::after, .seq-from-shop-to-wallet .seq-arrow::after { right: auto; left: -2px; border: 5px solid transparent; border-right: 9px solid var(--ink); border-left: 0; }
+.seq-chip { font-size: 12.5px; line-height: 18px; white-space: nowrap; padding: 0 7px; border-radius: 9px; background: var(--bg-soft); color: var(--muted); }
+.seq-chip.seq-signed { background: var(--key); color: var(--key-ink); font-weight: 600; }
+.seq-chip.seq-enc { background: var(--accent); color: var(--bg); }
+.seq-std { grid-column: 5 / 7; font-size: 12.5px; color: var(--muted); }
+.seq-std span { background: var(--bg); padding: 2px 5px; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.seq-from-shop-to-wallet .seq-move, .seq-from-wallet-to-shop .seq-move { grid-column: 4 / 6; }
+.seq-from-shop-to-wallet .seq-std, .seq-from-wallet-to-shop .seq-std, .seq-from-wallet .seq-std, .seq-from-shop .seq-std { grid-column: 1 / 3; }
+/* What one of them does alone is a box on its lane. */
+.seq-from-bank .seq-move, .seq-from-wallet .seq-move, .seq-from-shop .seq-move { margin: 0 3px; padding: 5px 2px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--bg); }
+.seq-from-bank .seq-move { grid-column: 1 / 3; }
+.seq-from-wallet .seq-move { grid-column: 3 / 5; }
+.seq-from-shop .seq-move { grid-column: 5 / 7; }
+.seq-step.seq-used { box-shadow: inset 0 0 0 1px var(--lane); }
+.seq-step.seq-open { background-color: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.seq-step:hover .seq-std span { background: var(--bg-soft); color: var(--ink-strong); }
+.seq-step.seq-open .seq-std span { background: var(--accent-soft); color: var(--ink-strong); }
+.seq-step.seq-open .seq-std { font-weight: 600; }
+
+.seq-panel { border: 1px solid var(--lane); border-radius: 7px; padding: 16px; margin: 8px 0 16px; scroll-margin-top: calc(var(--topbar-h) + 8px); }
+.seq-panel h3 { margin: 0 0 6px; font-size: 17px; }
+.seq-panel p { margin: 0 0 10px; }
+.seq-panel .codeblock { margin: 0 0 10px; }
+.seq-card { border: 1px solid transparent; border-radius: 6px; padding: 9px 12px; font-size: 14px; line-height: 1.5; background: var(--bg-soft); }
+.seq-card > span { display: block; font-size: 12.5px; opacity: 0.85; }
+.seq-card strong { color: inherit; }
+.seq-spec strong { display: block; font-size: 16px; color: var(--ink-strong); }
+.seq-spec, .seq-enc.seq-card { background: var(--accent-soft); }
+.seq-spec a, .seq-extra a, .seq-panel p a { text-decoration: underline; text-underline-offset: 2px; }
+.seq-card.seq-signed { background: var(--key); color: var(--key-ink); }
+.seq-signed a { color: inherit; }
+.seq-check { background: none; border-color: var(--lane); }
+.seq-extra { font-size: 13.5px; color: var(--muted); }
+.seq-controls { display: flex; justify-content: space-between; margin-top: 14px; }
+.seq-controls .play { margin: 0; padding: 8px 16px; }
+.seq-controls .play:disabled { opacity: 0.45; cursor: default; border-color: var(--rule-strong); }
+
+/* With the script, one step is open: beside the diagram if there is room, or else under the step. */
+.js .seq-panel:not(.seq-open) { display: none; }
+@container (min-width: 660px) {
+  .js .seq-steps { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); column-gap: 28px; grid-template-rows: repeat(13, auto) 1fr; }
+  .js .seq-steps > .seq-lanes, .js .seq-steps > .seq-phase, .js .seq-step { grid-column: 1; }
+  .js .seq-panel { grid-column: 2; grid-row: 1 / -1; align-self: start; margin: 0; position: sticky; top: calc(var(--topbar-h) + 16px); }
+}
+@media print {
+  .js .seq-steps { display: block; }
+  .js .seq-panel, .js .seq-panel:not(.seq-open) { display: block; position: static; }
+  .seq-controls { display: none; }
+}

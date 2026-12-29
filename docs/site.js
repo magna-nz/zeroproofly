@@ -1,4 +1,4 @@
-/* ZeroProofly docs: menu on phones, pausing the diagram, the proof animation, syntax highlighting, copy buttons, active-section nav.
+/* ZeroProofly docs: menu on phones, pausing the diagram, the proof animation, the message diagram, syntax highlighting, copy buttons, active-section nav.
    Everything here is progressive enhancement. With JavaScript off the page is
    still complete: code is plain text, the nav still links to every anchor. */
 (function () {
@@ -99,6 +99,69 @@
     anim.classList.add('zk-on');
     // It plays once by itself, unless the reader asked for less motion. Then it shows the whole picture, and waits.
     if (still.matches) { show(count, false); } else { show(1, false); start(); }
+  }
+
+  /* ---------------- the message diagram: one step open at a time ---------------- */
+
+  var seq = document.querySelector('.seq');
+  if (seq) {
+    var seqSteps = Array.prototype.slice.call(seq.querySelectorAll('.seq-step'));
+    var seqPanels = seqSteps.map(function (step) { return document.getElementById(step.hash.slice(1)); });
+    var seqAt = -1;
+    var seqBar = document.createElement('div');
+    seqBar.className = 'seq-controls';
+    var seqButton = function (label, by) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'play';
+      button.textContent = label;
+      button.addEventListener('click', function () { openStep(seqAt + by, true); });
+      seqBar.appendChild(button);
+      return button;
+    };
+    var seqBack = seqButton('Back', -1);
+    var seqNext = seqButton('Next step', 1);
+
+    // The step that was chosen stays where it is on the screen, although the text of another one above it closes.
+    var openStep = function (index, moveTo) {
+      var step = seqSteps[index];
+      var before = step.getBoundingClientRect().top;
+      seqAt = index;
+      var used = Array.prototype.map.call(seqPanels[index].querySelectorAll('a[href^="#step-"]'), function (link) { return link.hash; });
+      seqSteps.forEach(function (other, i) {
+        var isOpen = i === index;
+        other.classList.toggle('seq-open', isOpen);
+        other.classList.toggle('seq-used', used.indexOf(other.hash) >= 0);
+        seqPanels[i].classList.toggle('seq-open', isOpen);
+        if (isOpen) { other.setAttribute('aria-current', 'step'); } else { other.removeAttribute('aria-current'); }
+      });
+      seqBack.disabled = index === 0;
+      seqNext.disabled = index === seqSteps.length - 1;
+      seqPanels[index].appendChild(seqBar);
+      seqPanels[index].querySelectorAll('pre').forEach(function (pre) { if (pre.scrollWidth > pre.clientWidth) { pre.tabIndex = 0; } });
+      if (moveTo) {
+        step.focus({ preventScroll: true });
+        var top = step.getBoundingClientRect().top;
+        if (top < 64 || top > window.innerHeight - 160) { window.scrollBy(0, top - 72); }
+      } else {
+        window.scrollBy(0, step.getBoundingClientRect().top - before);
+      }
+    };
+    // So that a link to a step, such as how-it-works.html#step-7, opens it.
+    var openFromAddress = function () {
+      var index = seqSteps.findIndex(function (step) { return step.hash === window.location.hash; });
+      if (index >= 0) { openStep(index, true); }
+    };
+    seq.addEventListener('click', function (e) {
+      var link = e.target.closest('a[href^="#step-"]');
+      if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) { return; }
+      e.preventDefault();
+      window.history.replaceState(null, '', link.hash);
+      openStep(seqSteps.findIndex(function (step) { return step.hash === link.hash; }), !link.classList.contains('seq-step'));
+    });
+    window.addEventListener('hashchange', openFromAddress);
+    openStep(3, false); // The bank's signature, which the rest depends on.
+    openFromAddress();
   }
 
   /* ---------------- syntax highlighting ---------------- */

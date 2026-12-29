@@ -123,7 +123,7 @@ return description.ToText();</code></pre></div></div>
 <li><strong>Only state what you have checked.</strong> Verifiers rely on your word.</li>
 <li><strong>Tell verifiers before a key changes.</strong> Your text changes when you <a href="going-live.html#replace-keys">replace a key</a>.</li>
 <li><strong>Stop refills when a fact stops being true:</strong> change your records, then call <code>issuer.StopUserAsync(userId)</code>. A credential already in a wallet works until it expires.</li>
-<li><strong>All facts of one issuer have one document type.</strong> A <a href="facts.html#second-issuer">fact of your own</a> needs a second issuer.</li>
+<li><strong>All facts of one issuer have one document type.</strong> A <a href="facts.html#second-issuer">fact of your own</a> needs a second issuer. For now, it works only with a wallet built with Multipaz.</li>
 <li>The <a href="going-live.html#checklist">checklist for going live</a>: Redis with <code>noeviction</code>, rate limits, clocks, and the health check.</li>
 </ul>
 </div>

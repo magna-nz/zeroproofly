@@ -394,7 +394,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     };
 
     /// <summary>
-    /// Whether two names are equivalent. BouncyCastle throws for some values, such as one that starts with # but is not an encoding. Such a name is the
+    /// Whether two names are equivalent. BouncyCastle throws for some values, such as a space and then # with no encoding after it. Such a name is the
     /// same only byte for byte, and must not stop the checks of others.
     /// </summary>
     private static bool SameName(X509Name a, X509Name b)

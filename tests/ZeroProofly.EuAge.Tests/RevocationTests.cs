@@ -689,7 +689,7 @@ public class RevocationTests
         Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(signer));
     }
 
-    /// <summary>BouncyCastle throws when it compares this name with another: a value that starts with # is read as an encoding, which this is not.</summary>
+    /// <summary>BouncyCastle throws when it compares this name with another: after the space is left out, # says that an encoding follows, which this is not.</summary>
     private const string OddName = " #zz";
 
     /// <summary>One such certificate on the EU's list must not stop the lists of every other issuer from being fetched.</summary>
@@ -731,6 +731,20 @@ public class RevocationTests
         Assert.Equal(RevocationStatus.Revoked, await world.Check.CheckAsync(named.RawData, null, Ct)); // Its issuer is looked for among those held.
         Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(revoked, odd));
         Assert.Equal(RevocationStatus.NotRevoked, await world.StatusAsync(fine, odd));
+    }
+
+    /// <summary>Two issuers with one key are told apart by their names, so the lists of both are looked at.</summary>
+    [Fact]
+    public async Task An_issuer_whose_name_cannot_be_compared_does_not_stop_the_answers_for_another_with_its_key()
+    {
+        const string oddList = "http://crl.example/odd.crl";
+        var world = new World();
+        var odd = Certs.Authority(OddName);
+        var other = Certs.Renewed(odd, name: "Other CA");
+        world.Web.Serve(oddList, Certs.Crl(odd, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7)));
+        await world.CheckTwiceAsync(Certs.Signer(odd, crl: oddList), odd);
+        world.Web.Serve(Address, Certs.Crl(other, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7)));
+        Assert.Equal((RevocationStatus.Unknown, RevocationStatus.NotRevoked), await world.CheckTwiceAsync(Certs.Signer(other, crl: Address), other));
     }
 
     [Fact]

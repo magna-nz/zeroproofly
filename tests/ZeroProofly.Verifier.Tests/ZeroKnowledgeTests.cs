@@ -314,7 +314,8 @@ public class ZeroKnowledgeTests
     {
         var good = Trusted(TestVerifier.IssuerId, AgeIssuer, MdocClaim.AgeOver18);
         foreach (var bad in new TrustSnapshot?[] { null, new(null!, []), new([null!], []), new([good with { Issuer = null! }], []), new([good with { AllowedClaims = null! }], []),
-            new([good with { Issuer = good.Issuer with { Certificates = null! } }], []), new([good with { Issuer = good.Issuer with { IssuerId = null! } }], []) })
+            new([good with { Issuer = good.Issuer with { Certificates = null! } }], []), new([good with { Issuer = good.Issuer with { IssuerId = null! } }], []),
+            new([good with { Issuer = good.Issuer with { Certificates = [null!, AgeIssuer] } }], []) })
         {
             var site = NewTestVerifier();
             site.Trust = bad!;

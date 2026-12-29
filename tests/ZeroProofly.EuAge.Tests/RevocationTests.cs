@@ -397,32 +397,70 @@ public class RevocationTests
         Assert.Equal((RevocationStatus.Unknown, RevocationStatus.Revoked), await world.CheckTwiceAsync(signer));
     }
 
+    /// <summary>As SPEC.md section 4 says.</summary>
     [Fact]
-    public async Task An_issuer_with_as_many_lists_as_it_may_have_makes_room_only_from_those_that_never_gave_anything()
+    public void One_issuer_has_at_most_a_quarter_of_the_table() => Assert.Equal((50, 200), (CrlRevocationCheck.MaxListsPerIssuer, CrlRevocationCheck.MaxEntries));
+
+    /// <summary>One key counts once, also if its point is written compressed in one certificate and not in another.</summary>
+    [Fact]
+    public async Task An_issuer_whose_key_is_written_in_two_ways_has_no_more_lists()
+    {
+        var world = new World();
+        var (plain, compressed) = Certs.TwoEncodings();
+        foreach (var (i, issuer) in new[] { plain, compressed }.Index())
+        {
+            var at = $"http://ca.example/{i}.cer";
+            world.Web.Serve(at, issuer.RawData);
+            var addresses = Many(CrlRevocationCheck.MaxListsPerIssuer, $"key{i}");
+            foreach (var address in addresses.Split(' ')) world.Web.Serve(address, Certs.LimitedCrl(plain, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7)));
+            await world.Check.CheckAsync(Certs.Signer(plain, crl: addresses, issuerAt: at).RawData, null, Ct);
+        }
+        await world.Check.RefreshAsync(Ct);
+        Assert.Equal(2, world.Web.Asked.Count(a => a.EndsWith(".cer")));
+        Assert.Equal(CrlRevocationCheck.MaxListsPerIssuer, world.Web.Asked.Count(a => a.EndsWith(".crl")));
+    }
+
+    [Fact]
+    public async Task A_needed_list_that_gave_nothing_yet_stays_when_its_issuer_has_as_many_as_it_may()
     {
         var world = new World();
         world.Check.Watch([world.Authority.RawData]);
-        var named = world.Signer();
-        world.Serve(named);
-        await world.CheckTwiceAsync(named);
-        // With the one above, one more than it may have. None of these is there.
-        var many = world.Signer(crl: Many(CrlRevocationCheck.MaxListsPerIssuer, "missing"));
-        await world.CheckTwiceAsync(many);
-        var asked = world.Web.Asked.Length;
-        Assert.Equal(CrlRevocationCheck.MaxListsPerIssuer, asked); // The good one, and all but one of the many.
-
-        // The one left out does not push out another of the same certificate, which would be fetched again at each answer.
+        await world.Check.RefreshAsync(Ct); // Its list is not there yet.
         world.Clock.Now = Lists.ReadAt.AddMinutes(1);
-        await world.CheckTwiceAsync(many);
+        var signer = world.Signer(crl: Many(CrlRevocationCheck.MaxListsPerIssuer, "missing"));
+        await world.CheckTwiceAsync(signer);
+        var asked = world.Web.Asked.Length;
+        Assert.Equal(1 + CrlRevocationCheck.MaxListsPerIssuer - 1, asked); // The authority's own, and all but one of the others.
+
+        // The one without room takes no other's place, which would then be fetched again at each answer.
+        world.Clock.Now = Lists.ReadAt.AddMinutes(2);
+        await world.CheckTwiceAsync(signer);
         Assert.Equal(asked, world.Web.Asked.Length);
 
-        // A new certificate's list takes the place of one that gave nothing, although a watched authority's lists are needed. The good list stays.
-        world.Clock.Now = Lists.ReadAt.AddMinutes(2);
-        const string address = "http://crl.example/new.crl";
-        var signer = world.Signer(crl: address);
-        world.Web.Serve(address, Certs.Crl(world.Authority, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7), signer));
-        Assert.Equal((RevocationStatus.Unknown, RevocationStatus.Revoked), await world.CheckTwiceAsync(signer));
-        Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(named));
+        world.Clock.Now = Lists.ReadAt.AddMinutes(10);
+        world.Serve(signer);
+        await world.Check.RefreshAsync(Ct);
+        Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(signer));
+    }
+
+    [Fact]
+    public async Task A_list_that_is_about_to_be_stored_stays_when_its_issuer_asks_for_more()
+    {
+        var world = new World();
+        var signer = world.Signer();
+        world.Serve(signer);
+        await world.StatusAsync(signer);
+        await world.StatusAsync(world.Signer(crl: Many(CrlRevocationCheck.MaxListsPerIssuer - 1, "missing")));
+        world.Clock.Now = Lists.ReadAt.AddSeconds(1);
+        var asked = false;
+        world.Check.Storing = () =>
+        {
+            asked = true;
+            world.StatusAsync(world.Signer(crl: Many(CrlRevocationCheck.MaxListsPerIssuer, "more"))).Wait(Ct);
+        };
+        await world.Check.RefreshAsync(Ct);
+        Assert.True(asked);
+        Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(signer));
     }
 
     /// <summary>Such as a server whose clock was wrong when it started, and was then corrected.</summary>
@@ -449,6 +487,44 @@ public class RevocationTests
         Assert.Equal(3, world.Web.Asked.Length);
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(365)]
+    public async Task Nor_does_it_stop_the_fetches_of_an_issuers_certificate(int daysAhead)
+    {
+        const string at = "http://ca.example/ca.cer";
+        var world = new World();
+        var signer = Certs.Signer(world.Authority, crl: Address, issuerAt: at);
+        world.Check.Watch([signer.RawData]); // So that it is not forgotten.
+        world.Clock.Now = Lists.ReadAt.AddDays(daysAhead);
+        await world.Check.RefreshAsync(Ct); // Not there yet.
+        world.Clock.Now = Lists.ReadAt.AddHours(2);
+        world.Web.Serve(at, world.Authority.RawData);
+        world.Serve(signer);
+        await world.Check.RefreshAsync(Ct);
+        Assert.Equal(RevocationStatus.Revoked, await world.Check.CheckAsync(signer.RawData, null, Ct));
+        Assert.Equal(2, world.Web.Asked.Count(a => a == at));
+    }
+
+    [Fact]
+    public async Task What_is_fetched_after_the_clock_is_set_right_during_a_refresh_is_not_fetched_again_at_once()
+    {
+        const string at = "http://ca.example/ca.cer";
+        var world = new World();
+        var signer = Certs.Signer(world.Authority, crl: Address, issuerAt: at);
+        world.Serve();
+        world.Web.Serve(at, _ =>
+        {
+            world.Clock.Now = Lists.ReadAt.AddMinutes(1);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(world.Authority.RawData) };
+        });
+        await world.Check.CheckAsync(signer.RawData, null, Ct);
+        world.Clock.Now = Lists.ReadAt.AddDays(3);
+        await world.Check.RefreshAsync(Ct);
+        await world.Check.RefreshAsync(Ct);
+        Assert.Equal(1, world.Web.Asked.Count(a => a == Address));
+    }
+
     private const string ListsExtension = "2.5.29.31", IssuersExtension = "1.3.6.1.5.5.7.1.1";
 
     private static X509Extension Unreadable(string oid) => new(oid, [0x30, 0x03, 0x02, 0x01, 0x01], false);
@@ -468,19 +544,27 @@ public class RevocationTests
     }
 
     [Fact]
-    public async Task A_damaged_list_for_the_authority_does_not_hide_that_its_certificate_is_revoked()
+    public async Task A_damaged_list_is_refused_and_the_one_held_is_kept()
     {
-        const string rootList = "http://crl.example/root.crl", rootAddress = "http://ca.example/root.cer";
         var world = new World();
-        var root = Certs.Authority("Root");
-        var authority = Certs.Authority("Middle", crl: rootList, signedBy: root, issuerAt: rootAddress);
-        var signer = Certs.Signer(authority, crl: Address);
-        world.Web.Serve(rootAddress, root.RawData);
-        world.Web.Serve(rootList, Certs.DamagedCrl(root, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7)));
-        world.Web.Serve(Address, Certs.Crl(authority, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7), signer));
-        Assert.Equal((RevocationStatus.Unknown, RevocationStatus.Revoked), await world.CheckTwiceAsync(signer, authority));
-        Assert.Contains(rootList, world.Web.Asked);
-        Assert.Empty(world.Warnings); // The damaged list was held.
+        var signer = world.Signer();
+        world.Serve(signer);
+        Assert.Equal(RevocationStatus.Revoked, (await world.CheckTwiceAsync(signer)).Then);
+        world.Clock.Now = Lists.ReadAt.AddHours(2);
+        world.Web.Serve(Address, Certs.DamagedCrl(world.Authority, Lists.ReadAt.AddHours(1), Lists.ReadAt.AddDays(7)));
+        await world.Check.RefreshAsync(Ct);
+        Assert.Contains(world.Warnings, w => w.Contains("the one held is kept"));
+        Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(signer));
+    }
+
+    [Fact]
+    public async Task What_is_not_a_certificate_does_not_hide_that_its_authority_is_revoked()
+    {
+        var world = new World();
+        var authority = Certs.Authority("Middle", crl: Address, signedBy: world.Authority);
+        world.Serve(authority);
+        await world.CheckTwiceAsync(world.Signer());
+        Assert.Equal(RevocationStatus.Revoked, await world.Check.CheckAsync([1, 2, 3], authority.RawData, Ct));
     }
 
     [Fact]

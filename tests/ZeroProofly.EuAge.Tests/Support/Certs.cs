@@ -119,7 +119,24 @@ internal static class Certs
         return generator.Generate(new Org.BouncyCastle.Crypto.Operators.Asn1SignatureFactory("SHA256WITHECDSA", key)).GetEncoded();
     }
 
-    /// <summary>A revocation list with an entry that has no date, rightly signed. It is read only when a certificate is looked for.</summary>
+    /// <summary>Two certificates of one authority, with its key's point written in full and compressed. The first has its private key.</summary>
+    public static (X509Certificate2 Plain, X509Certificate2 Compressed) TwoEncodings()
+    {
+        var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var (x, y) = (key.ExportParameters(false).Q.X!, key.ExportParameters(false).Q.Y!);
+        return (Make([4, .. x, .. y]).CopyWithPrivateKey(key), Make([(byte)(2 + (y[^1] & 1)), .. x]));
+
+        X509Certificate2 Make(byte[] point)
+        {
+            var known = new PublicKey(key);
+            var name = new X500DistinguishedName("CN=Two encodings");
+            var request = new CertificateRequest(name, new PublicKey(known.Oid, known.EncodedParameters, new AsnEncodedData(known.Oid, point)), HashAlgorithmName.SHA256);
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+            return request.Create(name, X509SignatureGenerator.CreateForECDsa(key), NotBefore, NotAfter, RandomNumberGenerator.GetBytes(8));
+        }
+    }
+
+    /// <summary>A revocation list with an entry that has no date, rightly signed.</summary>
     public static byte[] DamagedCrl(X509Certificate2 issuer, DateTimeOffset thisUpdate, DateTimeOffset nextUpdate)
     {
         var good = Org.BouncyCastle.Asn1.X509.CertificateList.GetInstance(Crl(issuer, thisUpdate, nextUpdate, issuer));

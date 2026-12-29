@@ -1,6 +1,6 @@
 # Open questions and loose ends
 
-Last updated 28 December 2026. Every pull request that answers or adds one updates this page. [STATUS.md](STATUS.md) says what works and what is not done yet. This page holds what nobody has answered yet, and the smaller gaps that the tests do not cover.
+Last updated 29 December 2026. Every pull request that answers or adds one updates this page. [STATUS.md](STATUS.md) says what works and what is not done yet. This page holds what nobody has answered yet, and the smaller gaps that the tests do not cover.
 
 ## Questions that need an answer from outside
 
@@ -11,6 +11,21 @@ Last updated 28 December 2026. Every pull request that answers or adds one updat
 | Will the EU require key attestations, which show that the device keys are in secure hardware, when a credential is issued? | We do not check them yet. The EU's reference issuer checks them only when one is sent. | The EU's specification |
 | What will OpenID4VP call a request for a zero-knowledge proof? We use the names Multipaz reads. | They are not standardised and may change. | The OpenID Foundation's DCP working group |
 | Does Annex A.4.2 allow a credential that holds `age_over_18` and other ages set to false? We put every configured age in every credential, so that how many there are says nothing. | If not, an EU issuer could only give `age_over_18`. | The EU's specification |
+
+### For a bridge in Australia
+
+[The design](design/australia-bridge.md) is a proposal, and nothing is built. The first question decides whether it is worth building.
+
+| Question | Why it matters | Who could answer |
+|---|---|---|
+| When a website uses ConnectID through an age-check company, does the bank's record name the website or that company? | The bridge's main advantage is that the bank does not learn which websites a person visits. If its record never names them, that advantage is small. | ConnectID |
+| Do ConnectID's terms allow a credential to be made from an answer? | If not, the first check needs another source. | ConnectID |
+| Is a proof from a credential issued days earlier an acceptable age signal? What would be enough against lending, if proofs cannot be matched? | Websites need to know that they can rely on it. | eSafety |
+| If the first check used government ID or an accredited Digital ID service, does section 63DB of the Online Safety Act count the later proof as using it? | It limits what social media platforms may use. | eSafety, and a lawyer |
+| May an issuer keep a "yes" for refills, given section 63F of that Act? | If not, people must be checked again every 2 to 3 weeks. | The privacy regulator (OAIC), and a lawyer |
+| Do the Digital ID Act's rules limit passing on an answer from an accredited provider? | It decides which sources an issuer may use. | The Digital ID regulator (ACCC), and a lawyer |
+| Who may use Austroads' Digital Trust Service, and will it cover online checks? | An issuer that reads digital licences must know which are genuine. | Austroads |
+| Will any state's licence app answer websites, or make zero-knowledge proofs? | Then a bridge may not be needed. | Queensland, New South Wales |
 
 ## Loose ends in the code
 

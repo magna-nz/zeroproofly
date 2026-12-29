@@ -228,7 +228,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     private static bool NamedByHeld(BcCertificate issuer, BcCertificate certificate, bool isAuthority, Dictionary<ListEntry, HeldList> held)
     {
         var key = IssuerKey(issuer);
-        return held.Any(l => l.Key.IssuerKey == key && l.Key.Issuer.SubjectDN.Equivalent(issuer.SubjectDN, true) && Covers(l.Value, isAuthority)
+        return held.Any(l => l.Key.IssuerKey == key && SameName(l.Key.Issuer.SubjectDN, issuer.SubjectDN) && Covers(l.Value, isAuthority)
             && l.Value.Crl.GetRevokedCertificate(certificate.SerialNumber) is not null);
     }
 
@@ -246,7 +246,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         var found = new Dictionary<string, BcCertificate>(StringComparer.Ordinal);
         foreach (var issuer in held.Keys.Select(e => e.Issuer).Concat(_issuers.Values.SelectMany(e => e.Certificates)))
         {
-            if (!certificate.IssuerDN.Equivalent(issuer.SubjectDN, true)) continue;
+            if (!SameName(certificate.IssuerDN, issuer.SubjectDN)) continue;
             var id = IssuerId(issuer);
             if (!found.ContainsKey(id) && Signed(issuer, certificate)) found[id] = issuer;
         }
@@ -393,10 +393,26 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         _ => false,
     };
 
+    /// <summary>
+    /// Whether two names are equivalent. BouncyCastle throws for some values, such as one that starts with # but is not an encoding. Such a name is the
+    /// same only byte for byte, and must not stop the checks of others.
+    /// </summary>
+    private static bool SameName(X509Name a, X509Name b)
+    {
+        try
+        {
+            return a.Equivalent(b, true);
+        }
+        catch (Exception)
+        {
+            return a.GetDerEncoded().AsSpan().SequenceEqual(b.GetDerEncoded());
+        }
+    }
+
     /// <summary>Whether this issuer signed this certificate.</summary>
     private static bool Signed(BcCertificate issuer, BcCertificate certificate)
     {
-        if (!certificate.IssuerDN.Equivalent(issuer.SubjectDN, true)) return false;
+        if (!SameName(certificate.IssuerDN, issuer.SubjectDN)) return false;
         Verified++;
         try
         {
@@ -536,7 +552,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         {
             crl = new X509CrlParser().ReadCrl(der) ?? throw new FormatException("it is empty");
             if (!crl.CertificateList.GetDerEncoded().AsSpan().SequenceEqual(der)) throw new FormatException("it is not DER");
-            if (!crl.IssuerDN.Equivalent(issuer.SubjectDN, true)) throw new FormatException("it is from another issuer");
+            if (!SameName(crl.IssuerDN, issuer.SubjectDN)) throw new FormatException("it is from another issuer");
             crl.Verify(issuer.GetPublicKey());
             // BouncyCastle reads each entry only when a certificate is looked for. A damaged one would then hide what this list and others say.
             foreach (var entry in crl.CertificateList.GetRevokedCertificateEnumeration()) _ = entry.UserCertificate;

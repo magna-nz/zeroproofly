@@ -689,6 +689,50 @@ public class RevocationTests
         Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(signer));
     }
 
+    /// <summary>BouncyCastle throws when it compares this name with another: a value that starts with # is read as an encoding, which this is not.</summary>
+    private const string OddName = " #zz";
+
+    /// <summary>One such certificate on the EU's list must not stop the lists of every other issuer from being fetched.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_watched_certificate_whose_issuers_name_cannot_be_compared_does_not_stop_the_fetches(bool first)
+    {
+        const string at = "http://ca.example/ca.cer";
+        var world = new World();
+        var odd = Certs.Signer(Certs.Authority(OddName));
+        var listed = Certs.Signer(world.Authority, crl: Address, issuerAt: at);
+        byte[][] watched = first ? [odd.RawData, listed.RawData] : [listed.RawData, odd.RawData];
+        world.Web.Serve(at, world.Authority.RawData);
+        world.Serve();
+        world.Check.Watch(watched);
+        await world.Check.RefreshAsync(Ct);
+        Assert.Equal(RevocationStatus.NotRevoked, await world.Check.CheckAsync(listed.RawData, null, Ct));
+
+        world.Clock.Now = Lists.ReadAt.AddHours(2);
+        world.Serve(listed);
+        world.Check.Watch(watched); // As each read of the EU's list does.
+        await world.Check.RefreshAsync(Ct);
+        Assert.Equal(RevocationStatus.Revoked, await world.Check.CheckAsync(listed.RawData, null, Ct));
+    }
+
+    [Fact]
+    public async Task An_issuer_whose_name_cannot_be_compared_does_not_hide_a_revocation_and_its_own_lists_are_used()
+    {
+        const string oddList = "http://crl.example/odd.crl";
+        var world = new World();
+        var odd = Certs.Authority(OddName);
+        var (revoked, fine) = (Certs.Signer(odd, crl: oddList), Certs.Signer(odd, crl: oddList));
+        world.Web.Serve(oddList, Certs.Crl(odd, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7), revoked));
+        var named = world.Signer(crl: null);
+        world.Serve(named);
+        await world.StatusAsync(revoked, odd);
+        await world.CheckTwiceAsync(world.Signer());
+        Assert.Equal(RevocationStatus.Revoked, await world.Check.CheckAsync(named.RawData, null, Ct)); // Its issuer is looked for among those held.
+        Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(revoked, odd));
+        Assert.Equal(RevocationStatus.NotRevoked, await world.StatusAsync(fine, odd));
+    }
+
     [Fact]
     public async Task The_lists_of_an_issuer_with_an_rsa_key_are_used()
     {

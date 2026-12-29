@@ -15,13 +15,21 @@ internal static class Certs
     public static X509Certificate2 Authority(string name = "Test CA", string? crl = null, X509Certificate2? signedBy = null, string? issuerAt = null, X509Extension? extra = null)
     {
         var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var request = new CertificateRequest($"CN={name}", key, HashAlgorithmName.SHA256);
+        var request = new CertificateRequest(Named(name), key, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
         Add(request, crl, issuerAt);
         if (extra is not null) request.CertificateExtensions.Add(extra);
         return signedBy is null ? request.CreateSelfSigned(NotBefore, NotAfter) : Issue(request, signedBy).CopyWithPrivateKey(key);
+    }
+
+    /// <summary>A name with exactly this text, also if it starts with a space or has a character that has a meaning in a name's text.</summary>
+    private static X500DistinguishedName Named(string name)
+    {
+        var builder = new X500DistinguishedNameBuilder();
+        builder.AddCommonName(name);
+        return builder.Build();
     }
 
     /// <summary>The same self-signed authority, renewed: the same name and key, in another certificate.</summary>

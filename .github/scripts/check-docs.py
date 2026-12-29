@@ -3,6 +3,7 @@
 It fails if
 - a page has a broken link, a repeated id, unbalanced HTML, an image with no alt text, or another menu than the other pages
 - a page, stylesheet, script or drawing in docs/ loads anything from another site
+- a stylesheet hides anything but the menu whenever scripts are allowed, even if site.js did not load and so cannot show it
 - a link to this repository on GitHub names a file or heading that is not there
 - a C# example is not in the file that it names, line for line, except for how far it is indented. A line "// ..." marks something left out
 - a C# example in README.md is not in docs/code, samples or tests."""
@@ -19,6 +20,7 @@ GITHUB = re.compile(r"https://github\.com/magna-nz/zeroproofly/(?:blob|tree)/mai
 LANGUAGES = {"language-csharp", "language-bash", "language-json", "language-html", "language-text"}
 VOID = {"meta", "link", "img", "br", "hr", "input", "source"}
 OUTSIDE = re.compile(r"(?:https?:)?//[\w[]", re.I)
+MENU = ".js .sidebar:not(.open)"
 INLINE_SCRIPT = "document.documentElement.classList.add('js')"  # The only one that a page may have.
 
 
@@ -56,6 +58,13 @@ class Loads(HTMLParser):
 
 def without_comments(text):
     return re.sub(r"(?s)/\*.*?\*/", "", text)
+
+
+def hidden_without_script(text):
+    """The class js is on the page before site.js loads. So only a class that site.js itself adds may hide text."""
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", without_comments(text))
+    return [f"hides something even if site.js did not load: {selector.strip()}" for selectors, style in rules for selector in selectors.split(",")
+            if re.search(r"\.js\b", selector) and re.search(r"display:\s*none|visibility:\s*hidden", style) and selector.strip() != MENU]
 
 
 def script_errors(text):
@@ -205,6 +214,7 @@ def check_loads():
             found = script_errors(text)
         else:
             found = [f"loads something from another site: {url}" for url in re.findall(r"(?:https?:)?//[^\s\"')]+", without_comments(text))]
+            found += hidden_without_script(text)
         errors += [f"{name}: {error}" for error in found]
     return errors
 

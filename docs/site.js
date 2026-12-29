@@ -107,7 +107,7 @@
   if (seq) {
     var seqSteps = Array.prototype.slice.call(seq.querySelectorAll('.seq-step'));
     var seqPanels = seqSteps.map(function (step) { return document.getElementById(step.hash.slice(1)); });
-    var seqAt = -1;
+    var seqAt = 3; // The bank's signature, which the rest depends on.
     var seqBar = document.createElement('div');
     seqBar.className = 'seq-controls';
     var seqButton = function (label, by) {
@@ -115,52 +115,82 @@
       button.type = 'button';
       button.className = 'play';
       button.textContent = label;
-      button.addEventListener('click', function () { openStep(seqAt + by, true); });
+      button.addEventListener('click', function () { chooseStep(seqAt + by, 'replace', true); });
       seqBar.appendChild(button);
       return button;
     };
     var seqBack = seqButton('Back', -1);
     var seqNext = seqButton('Next step', 1);
 
-    // The step that was chosen stays where it is on the screen, although the text of another one above it closes.
-    var openStep = function (index, moveTo) {
-      var step = seqSteps[index];
-      var before = step.getBoundingClientRect().top;
+    var openStep = function (index) {
       seqAt = index;
       var used = Array.prototype.map.call(seqPanels[index].querySelectorAll('a[href^="#step-"]'), function (link) { return link.hash; });
-      seqSteps.forEach(function (other, i) {
-        var isOpen = i === index;
-        other.classList.toggle('seq-open', isOpen);
-        other.classList.toggle('seq-used', used.indexOf(other.hash) >= 0);
-        seqPanels[i].classList.toggle('seq-open', isOpen);
-        if (isOpen) { other.setAttribute('aria-current', 'step'); } else { other.removeAttribute('aria-current'); }
+      seqSteps.forEach(function (step, i) {
+        step.classList.toggle('seq-open', i === index);
+        step.classList.toggle('seq-used', used.indexOf(step.hash) >= 0);
+        step.setAttribute('aria-expanded', String(i === index));
+        step.setAttribute('aria-controls', seqPanels[i].id);
+        seqPanels[i].classList.toggle('seq-open', i === index);
       });
       seqBack.disabled = index === 0;
       seqNext.disabled = index === seqSteps.length - 1;
       seqPanels[index].appendChild(seqBar);
       seqPanels[index].querySelectorAll('pre').forEach(function (pre) { if (pre.scrollWidth > pre.clientWidth) { pre.tabIndex = 0; } });
-      if (moveTo) {
-        step.focus({ preventScroll: true });
-        var top = step.getBoundingClientRect().top;
-        if (top < 64 || top > window.innerHeight - 160) { window.scrollBy(0, top - 72); }
-      } else {
-        window.scrollBy(0, step.getBoundingClientRect().top - before);
+    };
+
+    // The text is beside the step or under it. Either way its start must be on the screen, below the top bar.
+    var showText = function () {
+      var step = seqSteps[seqAt].getBoundingClientRect();
+      var text = seqPanels[seqAt].getBoundingClientRect();
+      var top = text.left < step.right ? step.top : text.top;
+      if (top < 64 || text.top > window.innerHeight - 200) { window.scrollBy(0, top - 72); }
+    };
+
+    // The address follows the open step, so that a reload or a shared link opens it again. A link in the text is a new entry, so that the
+    // browser's back button returns from it.
+    var setAddress = function (from, how) {
+      try {
+        if (how === 'push') {
+          window.history.replaceState(null, '', seqSteps[from].hash);
+          window.history.pushState(null, '', seqSteps[seqAt].hash);
+        } else {
+          window.history.replaceState(null, '', seqSteps[seqAt].hash);
+        }
+      } catch (err) {
+        /* Some browsers allow only so many changes in a short time. The step is open all the same. */
       }
     };
+
+    var chooseStep = function (index, how, moveFocus) {
+      var from = seqAt;
+      // The step stays where it is on the screen, although the text of another one above it closes.
+      var before = seqSteps[index].getBoundingClientRect().top;
+      openStep(index);
+      window.scrollBy(0, seqSteps[index].getBoundingClientRect().top - before);
+      showText();
+      if (moveFocus) {
+        var heading = seqPanels[index].querySelector('h3');
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }
+      if (how) { setAddress(from, how); }
+    };
+
     // So that a link to a step, such as how-it-works.html#step-7, opens it.
     var openFromAddress = function () {
       var index = seqSteps.findIndex(function (step) { return step.hash === window.location.hash; });
-      if (index >= 0) { openStep(index, true); }
+      if (index >= 0) { chooseStep(index, null, false); }
     };
     seq.addEventListener('click', function (e) {
       var link = e.target.closest('a[href^="#step-"]');
       if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) { return; }
       e.preventDefault();
-      window.history.replaceState(null, '', link.hash);
-      openStep(seqSteps.findIndex(function (step) { return step.hash === link.hash; }), !link.classList.contains('seq-step'));
+      var isStep = link.classList.contains('seq-step');
+      chooseStep(seqSteps.findIndex(function (step) { return step.hash === link.hash; }), isStep ? 'replace' : 'push', !isStep);
     });
     window.addEventListener('hashchange', openFromAddress);
-    openStep(3, false); // The bank's signature, which the rest depends on.
+    seq.classList.add('seq-on');
+    openStep(seqAt);
     openFromAddress();
   }
 

@@ -149,7 +149,8 @@ Time       the moment of the proof</code></pre></div><p class="rail-note">Nothin
 <div class="eyebrow">In detail</div>
 <h2>Who signs what <a class="anchor" href="#signatures" aria-label="Link to this section">#</a></h2>
 <p>These are the same three steps, message by message, with the standard that each one follows. Choose one to see what is signed, and with which key. Every signature is ES256.</p>
-<p>The shop never receives signatures 4 and 7. The proof shows that both are right.</p>
+<p>The proof shows that signatures 4 and 7 are both right, and the shop never receives them.</p>
+<p>This is a check from a link, with the default settings and one of our own issuers. <a href="site.html#browser">Through the browser</a>, the messages in steps 6, 7 and 9 are different. With <a href="site.html#eu">the EU's issuers</a>, a phone that cannot make a proof sends the credential itself, and then the shop does see both signatures.</p>
 <div class="seq">
 <ol class="seq-steps">
 <li class="seq-lanes" role="presentation"><span><strong>Issuer</strong> the bank</span><span><strong>Wallet</strong> Alice's phone</span><span><strong>Verifier</strong> the shop</span></li>
@@ -186,7 +187,7 @@ claims { "htm": "POST",
          "htu": "https://id.example/token",
          "iat": now, "jti": used once }</code></pre></div>
 <p class="seq-card seq-check"><span>Checked by</span> <strong>The bank</strong> with the key in the header. The time must be within 5 minutes, and the <code>jti</code> new.</p>
-<p class="seq-extra">The EU's age app also sends a statement that its maker signed, a <a href="start-eu-issuer.html#configure">wallet attestation</a>.</p>
+<p class="seq-extra">The EU's age app also sends a <a href="start-eu-issuer.html#configure">wallet attestation</a>: one message that its maker signed, and one that the wallet signed.</p>
 </div>
 </li>
 <li>
@@ -202,8 +203,8 @@ claims { "htm": "POST",
 claims { "aud": "https://id.example",
          "iat": now,
          "nonce": from the bank }</code></pre></div>
-<p class="seq-card seq-check"><span>Checked by</span> <strong>The bank</strong> with the key in each header. All the keys must differ, and the nonce works once.</p>
-<p class="seq-extra">The request also has a new DPoP message, tied to the token.</p>
+<p class="seq-card seq-check"><span>Checked by</span> <strong>The bank</strong> with the key in each header. All the keys must differ, and the nonce works once, within 5 minutes.</p>
+<p class="seq-extra">The request also has a new DPoP message, which holds a hash of the token too (<code>ath</code>).</p>
 </div>
 </li>
 <li>
@@ -259,20 +260,20 @@ claims { "client_id": "x509_san_dns:shop.example",
          "dcql_query": a proof of age_over_18,
          "client_metadata": key to encrypt to }</code></pre></div>
 <p class="seq-card seq-check"><span>Checked by</span> <strong>The wallet</strong> with the certificate, whose address must match the <code>client_id</code>.</p>
-<p class="seq-extra">The names that ask for a proof, <code>mso_mdoc_zk</code> and <code>zk_system_type</code>, <a href="standards.html#ours">are not standard yet</a>. <a href="site.html#browser">Through the browser</a>, the shop sends this request and one from ISO 18013-7, which is not signed.</p>
+<p class="seq-extra">The names that ask for a proof, <code>mso_mdoc_zk</code> and <code>zk_system_type</code>, <a href="standards.html#ours">are not standard yet</a>.</p>
 </div>
 </li>
 <li>
 <a class="seq-step seq-from-wallet" href="#step-7"><span class="seq-move"><span class="seq-name"><b>7</b> Sign this session</span><span class="seq-chip seq-signed">signed</span></span><span class="seq-std"><span>ISO 18013-5 + OpenID4VP</span></span></a>
 <div class="seq-panel" id="step-7">
 <h3>7. The wallet signs the shop's request</h3>
-<p>The device key signs a SHA-256 hash of the values in <a href="#step-6">step 6</a>. So a copied proof fails at another shop, or for another request.</p>
+<p>The device key signs a short structure that names this one request, by a SHA-256 hash of values from <a href="#step-6">step 6</a>. So a copied proof fails at another shop, or for another request.</p>
 <p class="seq-card seq-spec"><span>Standard</span> <strong>ISO/IEC 18013-5 and OpenID4VP 1.0</strong> Device authentication is <a href="https://www.iso.org/standard/69084.html">ISO&#39;s</a>. What goes in the hash is in <a href="https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#appendix-B.2.6.1">OpenID4VP</a>.</p>
 <p class="seq-card seq-signed"><span>Signed with</span> <strong>The credential's device key.</strong> The one that the bank named in <a href="#step-4">step 4</a>.</p>
 <div class="codeblock"><div class="cb-head"><span class="cb-title">What it signs</span><span class="cb-lang">simplified</span></div><pre><code class="language-json">[ "DeviceAuthentication",
   [ null, null, [ "OpenID4VPHandover",
     hash of [ client_id, nonce,
-              hash of the encryption key,
+              thumbprint of the encryption key,
               response_uri ] ] ],
   "eu.europa.ec.av.1",
   {} ]</code></pre></div>
@@ -286,14 +287,14 @@ claims { "client_id": "x509_san_dns:shop.example",
 <p>The proof says that the signatures from <a href="#step-4">step 4</a> and <a href="#step-7">step 7</a> are both right, without showing either.</p>
 <p class="seq-card seq-spec"><span>Standard</span> <strong>Longfellow, <code>longfellow-libzk-v1</code></strong> An <a href="https://datatracker.ietf.org/doc/draft-irtf-cfrg-longfellow/">Internet-Draft</a>, not a finished standard. <a href="science.html#longfellow">How it works</a>.</p>
 <p class="seq-card seq-none"><span>Signature</span> <strong>Nothing new is signed.</strong> The two signatures go in as secrets.</p>
-<div class="codeblock"><div class="cb-head"><span class="cb-title">What the proof covers</span><span class="cb-lang">simplified</span></div><pre><code class="language-text">Hidden     both signatures
+<div class="codeblock"><div class="cb-head"><span class="cb-title">What the proof is made from</span><span class="cb-lang">simplified</span></div><pre><code class="language-text">Hidden     both signatures
            the device key
            the salt, the hashes and the dates
 
-Shown      age_over_18 is true
-           the bank's certificate
+Public     the fact: age_over_18 is true
+           the bank's public key
            the time of the proof
-           the request, which the shop made</code></pre></div>
+           the session, as in step 7</code></pre></div>
 </div>
 </li>
 <li>
@@ -317,9 +318,9 @@ inside { "state": from the request,
 <a class="seq-step seq-from-shop" href="#step-10"><span class="seq-move"><span class="seq-name"><b>10</b> Check the answer</span><span class="seq-chip seq-none">proves 4 and 7</span></span><span class="seq-std"><span>Longfellow + our rules</span></span></a>
 <div class="seq-panel" id="step-10">
 <h3>10. The shop checks the answer</h3>
-<p>The shop never sees the signatures from <a href="#step-4">step 4</a> and <a href="#step-7">step 7</a>. It checks the proof with the bank's public key, and that shows that both are right.</p>
-<p class="seq-card seq-spec"><span>Standard</span> <strong>Longfellow, and our own rules</strong> The mathematics is <a href="https://datatracker.ietf.org/doc/draft-irtf-cfrg-longfellow/">Longfellow</a>. The <a href="#checking">order of the checks</a> and <a href="trust.html">trust by exact certificate</a> are ours.</p>
-<p class="seq-card seq-none"><span>Signature</span> <strong>Nothing new is signed.</strong> The bank's public key comes from its certificate in the answer, which must be on the shop's trust list.</p>
+<p>The shop does not have the signatures from <a href="#step-4">step 4</a> and <a href="#step-7">step 7</a>. It checks the proof with the bank's public key, and that shows that both are right.</p>
+<p class="seq-card seq-spec"><span>Standard</span> <strong>Longfellow, and our own rules</strong> The mathematics is <a href="https://datatracker.ietf.org/doc/draft-irtf-cfrg-longfellow/">Longfellow</a>. The <a href="#checking">order of the checks</a> and <a href="trust.html">how a shop trusts an issuer</a> are ours.</p>
+<p class="seq-card seq-none"><span>Signature</span> <strong>Nothing new is signed.</strong> The bank's public key comes from its certificate in the answer, which the shop must already trust.</p>
 </div>
 </li>
 </ol>

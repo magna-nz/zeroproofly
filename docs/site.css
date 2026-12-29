@@ -543,15 +543,16 @@ figcaption { font-size: 13.5px; color: var(--muted); margin-top: 10px; }
 .seq-controls .play { margin: 0; padding: 8px 16px; }
 .seq-controls .play:disabled { opacity: 0.45; cursor: default; border-color: var(--rule-strong); }
 
-/* With the script, one step is open: beside the diagram if there is room, or else under the step. */
-.js .seq-panel:not(.seq-open) { display: none; }
+/* With the script, one step is open: beside the diagram if there is room, or else under the step. site.js adds seq-on. The class js is
+   there even if site.js did not load, and then nothing could open a step. */
+.seq-on .seq-panel:not(.seq-open) { display: none; }
 @container (min-width: 660px) {
-  .js .seq-steps { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); column-gap: 28px; grid-template-rows: repeat(13, auto) 1fr; }
-  .js .seq-steps > .seq-lanes, .js .seq-steps > .seq-phase, .js .seq-step { grid-column: 1; }
-  .js .seq-panel { grid-column: 2; grid-row: 1 / -1; align-self: start; margin: 0; position: sticky; top: calc(var(--topbar-h) + 16px); }
+  .seq-on .seq-steps { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); column-gap: 28px; grid-template-rows: repeat(13, auto) 1fr; }
+  .seq-on .seq-steps > .seq-lanes, .seq-on .seq-steps > .seq-phase, .seq-on .seq-step { grid-column: 1; }
+  .seq-on .seq-panel { grid-column: 2; grid-row: 1 / -1; align-self: start; margin: 0; position: sticky; top: calc(var(--topbar-h) + 16px); }
 }
 @media print {
-  .js .seq-steps { display: block; }
-  .js .seq-panel, .js .seq-panel:not(.seq-open) { display: block; position: static; }
+  .seq-on .seq-steps { display: block; }
+  .seq-on .seq-panel, .seq-on .seq-panel:not(.seq-open) { display: block; position: static; }
   .seq-controls { display: none; }
 }

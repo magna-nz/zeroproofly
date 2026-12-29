@@ -23,7 +23,8 @@ namespace ZeroProofly.EuAge;
 /// not require revocation. One that names only lists of another kind, such as LDAP, is Unknown, unless a list held names it.</para>
 /// <para>The lists and issuers' certificates that the certificates given to <see cref="Watch"/> need are not forgotten for want of use while they are
 /// watched. When the table is full, a list that names no certificate can still give up its place to another issuer's list (<see cref="MaxEntries"/>).
-/// A list that names a certificate is never given up: the table forgets no revocation.</para>
+/// A list that names a certificate is never given up to make room: only one asked for by no one for seven days, and needed by no watched
+/// certificate, is forgotten.</para>
 /// <para>For a listed certificate that is not an authority, such as Denmark's, the list comes from the certificate's own issuer. That issuer's certificate
 /// is fetched from the address in the certificate, and used only because it signed the certificate.</para>
 /// <para>The <see cref="HttpClient"/> must not follow redirects. A redirect is refused.</para>
@@ -34,9 +35,10 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     internal const int MaxCertificateSize = 64 * 1024;
     /// <summary>
     /// Lists, and issuers' certificates, held at most. When full, one whose fetch ended without ever giving anything usable, and that no watched
-    /// certificate needs, makes room. If there is none, the issuer's key that holds the most lists gives up one that names no certificate, if it holds
-    /// at least two more than the key that asks (<see cref="MostHeld"/>). A list that names a certificate is never given up, so a full table can refuse
-    /// a new list, but never forgets that a certificate is revoked.
+    /// certificate needs, makes room: it holds nothing, so any key may take its place. If there is none, a list that names no certificate is given up,
+    /// from the issuer's key that holds the most lists among those that can give one up, if it holds at least two more than the key that asks
+    /// (<see cref="MostHeld"/>). A list that names a certificate is never given up, so a full table can refuse a new list, but making room never
+    /// forgets that a certificate is revoked.
     /// </summary>
     internal const int MaxEntries = 200; // With lists of up to 5 MB, about 1 GB at most.
     /// <summary>Lists held at most for one issuer's key, so that one issuer, whose certificates can name any number of addresses, cannot fill the table.</summary>
@@ -372,11 +374,12 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
                 // yet tried, or being fetched now, is not pushed out: it may give a list any moment. Otherwise Unknown, rather than growing without end.
                 if (entries.Count >= MaxEntries)
                 {
-                    // By the marks of the last refresh or Watch, so that no signature is checked here.
+                    // By the marks of the last refresh or Watch, so that no signature is checked here. Such an entry holds nothing, so any key may take
+                    // its place, whatever it holds itself.
                     var room = entries.Where(e => e.Value.Tried && !e.Value.HasGiven && IsFree(e.Value)).OrderBy(e => e.Value.LastAsked).FirstOrDefault();
-                    // Every one gave something, or is needed: the issuer's key with the most lists gives up one that names no certificate, if it holds
-                    // at least two more than the key that asks. So several keys cannot fill the table together, two keys do not pass one list back
-                    // and forth, and no revocation is forgotten.
+                    // Every one gave something, or is needed: a list that names no certificate is given up, from the key with the most lists among
+                    // those that can give one up, if it holds at least two more than the key that asks. So several keys cannot fill the table together
+                    // with lists that name nothing, two keys do not pass one list back and forth, and no revocation is forgotten.
                     if (room.Value is null && sameIssuer is not null) room = MostHeld(entries, mine);
                     if (room.Value is null || !entries.TryRemove(room)) return null;
                 }
@@ -389,8 +392,8 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     }
 
     /// <summary>
-    /// Whether no watched certificate needs it. For a list, by the marks of the last refresh or Watch: every list is marked before any is fetched, so
-    /// one that was tried is marked.
+    /// Whether no watched certificate needs it. For a list, by the marks of the last refresh or Watch; one made since then counts as needed until a
+    /// marking looks at it.
     /// </summary>
     private bool IsFree(Entry entry) => entry switch
     {
@@ -400,11 +403,11 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     };
 
     /// <summary>
-    /// The list to give up when the table is full and none is free: from the issuer's key that holds the most lists, if it holds at least two more than
-    /// the key that asks (<paramref name="asking"/> lists), so that two keys one apart do not pass a list back and forth. A list that names a
-    /// certificate is never given up, as it may be the only one that shows a certificate revoked, and neither is one being fetched now. Of the rest,
-    /// first one that no watched certificate needs, then one that gave no list, then the one asked for least recently. By the marks of the last
-    /// refresh or Watch, so no signature is checked here. Default if there is none: the one asking then gets no list.
+    /// The list to give up when the table is full and none is free. A list that names a certificate is never given up, as it may be the only one that
+    /// shows a certificate revoked, and neither is one not yet fetched or being fetched now. Of the rest, from the keys that hold at least two more
+    /// lists than the key that asks (<paramref name="asking"/> lists), so that two keys one apart do not pass a list back and forth: first one that no
+    /// watched certificate needs, then from the key that holds the most lists, then one that gave no list, then the one asked for least recently. By
+    /// the marks of the last refresh or Watch, so no signature is checked here. Default if there is none: the one asking then gets no list.
     /// </summary>
     private static KeyValuePair<TKey, T> MostHeld<TKey, T>(ConcurrentDictionary<TKey, T> entries, int asking) where TKey : notnull where T : Entry
     {
@@ -413,8 +416,8 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         var held = lists.GroupBy(e => List(e).IssuerKey).ToDictionary(g => g.Key, g => g.Count());
         return lists
             .Where(e => e.Value.Tried && held[List(e).IssuerKey] >= asking + 2 && List(e).List is not { Names: > 0 })
-            .OrderByDescending(e => held[List(e).IssuerKey])
-            .ThenBy(e => List(e).Needed)
+            .OrderBy(e => List(e).Needed)
+            .ThenByDescending(e => held[List(e).IssuerKey])
             .ThenBy(e => List(e).List is not null)
             .ThenBy(e => e.Value.LastAsked)
             .FirstOrDefault();
@@ -514,13 +517,13 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
             {
                 var now = _clock.GetUtcNow();
                 if (now - entry.LastAsked > ForgetAfter && !IsNeeded(entry) && Forget(_issuers, key, entry, now)) continue;
-                if (entry.IsDue(now, _refreshAfter)) await FetchAsync(entry, now, ct).ConfigureAwait(false);
+                if (entry.IsDue(now, _refreshAfter) && Claim(_issuers, key, entry)) await FetchAsync(entry, now, ct).ConfigureAwait(false);
             }
             foreach (var (key, entry) in _lists)
             {
                 var now = _clock.GetUtcNow();
                 if (now - entry.LastAsked > ForgetAfter && !IsNeeded(entry) && Forget(_lists, key, entry, now)) continue;
-                if (entry.IsDue(now, _refreshAfter)) await FetchAsync(entry, now, ct).ConfigureAwait(false);
+                if (entry.IsDue(now, _refreshAfter) && Claim(_lists, key, entry)) await FetchAsync(entry, now, ct).ConfigureAwait(false);
             }
         }
         finally
@@ -529,10 +532,27 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         }
     }
 
+    /// <summary>
+    /// Takes an entry for a fetch, under the same gate as making room, so that <see cref="Want"/> never gives up an entry that is being fetched, and
+    /// no fetch starts on one that was given up since the refresh came upon it. False if it is no longer held.
+    /// </summary>
+    private bool Claim<TKey, T>(ConcurrentDictionary<TKey, T> entries, TKey key, T entry) where TKey : notnull where T : Entry
+    {
+        Fetching?.Invoke();
+        lock (_gate)
+        {
+            if (!entries.TryGetValue(key, out var held) || !ReferenceEquals(held, entry)) return false;
+            entry.Tried = false;
+            return true;
+        }
+    }
+
+    /// <summary>Called by the refresh just before it takes an entry to fetch. Tests use it to give up that entry in between.</summary>
+    internal Action? Fetching { get; set; }
+
     private async Task FetchAsync(IssuerEntry entry, DateTimeOffset now, CancellationToken ct)
     {
         entry.LastTried = now;
-        entry.Tried = false;
         try
         {
             var der = await Download.GetAsync(_http, new Uri(entry.Address), MaxCertificateSize, Timeout, ct).ConfigureAwait(false);
@@ -568,7 +588,6 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     private async Task FetchAsync(ListEntry entry, DateTimeOffset now, CancellationToken ct)
     {
         entry.LastTried = now;
-        entry.Tried = false;
         try
         {
             var der = await Download.GetAsync(_http, new Uri(entry.Address), MaxListSize, Timeout, ct).ConfigureAwait(false);
@@ -754,7 +773,8 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         public DateTimeOffset? FetchedAt;
         /// <summary>
         /// Whether a fetch was tried and has ended. One not yet tried has not shown that it gives nothing, and one being fetched now may give a list
-        /// any moment, so neither makes room for another. Written after what the fetch gave, so one that sees it sees that too.
+        /// any moment, so neither makes room for another. Cleared under the gate when a fetch takes the entry (<see cref="Claim"/>), and set after what
+        /// the fetch gave, so one that sees it sees that too.
         /// </summary>
         public volatile bool Tried;
         /// <summary>Whether it ever gave a usable list or certificate.</summary>
@@ -818,8 +838,11 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         public string IssuerKey { get; } = CrlRevocationCheck.IssuerKey(issuer);
         /// <summary>The last good list, kept after its next update until a newer one replaces it.</summary>
         public volatile HeldList? List;
-        /// <summary>Whether a watched certificate needs it, as last marked by a refresh or by <see cref="Watch"/>, both of which mark every list.</summary>
-        public volatile bool Needed;
+        /// <summary>
+        /// Whether a watched certificate needs it, as last marked by a refresh or by <see cref="Watch"/>, both of which mark every list. Needed until
+        /// one has looked at it, so that a list made during a refresh, and tried in that same refresh, does not make room before it is marked.
+        /// </summary>
+        public volatile bool Needed = true;
 
         protected override bool IsHeld(DateTimeOffset now) => List is { } held && now < held.NextUpdate;
     }

@@ -535,7 +535,8 @@ public class RevocationTests
 
     /// <summary>
     /// A list that gave nothing is needed from the moment its issuer is watched, also while <see cref="CrlRevocationCheck.Watch"/> is still asking
-    /// for the other anchors' lists, so it does not make room for them; a list that names nothing does.
+    /// for the other anchors' lists, so it does not make room for them, even though its key holds the most: a list that no one watches, of a key with
+    /// fewer, is given up instead.
     /// </summary>
     [Fact]
     public async Task Watching_a_certificate_keeps_its_list_from_making_room_at_once()
@@ -545,14 +546,20 @@ public class RevocationTests
         var world = new World();
         var newlyWatched = Certs.Authority("Newly watched", crl: dead);
         var alsoWatched = Certs.Authority("Also watched", crl: fresh);
-        var fillers = Enumerable.Range(0, 4).Select(a => Certs.Authority($"Filler {a}")).ToArray();
-        foreach (var (a, authority) in fillers.Index())
+        var counts = new[] { CrlRevocationCheck.MaxListsPerIssuer - 1, CrlRevocationCheck.MaxListsPerIssuer - 1, CrlRevocationCheck.MaxListsPerIssuer - 1, 3 };
+        Assert.Equal(CrlRevocationCheck.MaxEntries, CrlRevocationCheck.MaxListsPerIssuer + counts.Sum());
+        foreach (var (k, count) in counts.Index())
         {
-            var addresses = Many(CrlRevocationCheck.MaxListsPerIssuer - (a == 0 ? 1 : 0), $"full{a}"); // All but one place.
-            var list = Certs.Crl(authority, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7));
-            foreach (var address in addresses.Split(' ')) world.Web.Serve(address, list);
-            await world.Check.CheckAsync(Certs.Signer(authority, crl: addresses).RawData, authority.RawData, Ct);
+            var filler = Certs.Authority($"Filler {k}");
+            var addresses = Many(count, $"filler{k}");
+            foreach (var address in addresses.Split(' ')) world.Web.Serve(address, Certs.Crl(filler, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7)));
+            await world.Check.CheckAsync(Certs.Signer(filler, crl: addresses).RawData, filler.RawData, Ct);
         }
+        // The key to be watched holds the most: all but one of its lists name a certificate, and the last, at the dead address, gives nothing.
+        var named = Many(CrlRevocationCheck.MaxListsPerIssuer - 1, "named");
+        var namedSigner = Certs.Signer(newlyWatched, name: "Named DS", crl: named);
+        foreach (var address in named.Split(' ')) world.Web.Serve(address, Certs.Crl(newlyWatched, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7), namedSigner));
+        await world.StatusAsync(namedSigner, newlyWatched);
         var signer = Certs.Signer(newlyWatched, crl: dead);
         Assert.Equal(RevocationStatus.Unknown, await world.StatusAsync(signer, newlyWatched)); // The last place.
         await world.Check.RefreshAsync(Ct); // The dead address gives nothing, and nothing is watched, so its place is free.
@@ -569,6 +576,89 @@ public class RevocationTests
         Assert.Equal(1, world.Web.Asked.Count(a => a == fresh));
         Assert.Equal(CrlRevocationCheck.MaxEntries + 2, world.Web.Asked.Length);
         Assert.Equal(RevocationStatus.NotRevoked, await world.StatusAsync(signer, newlyWatched));
+        Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(namedSigner, newlyWatched));
+    }
+
+    /// <summary>
+    /// A watched certificate whose issuer must be fetched first gets its list's place during a refresh, after the refresh has marked which lists are
+    /// needed. Until a marking looks at it, it counts as needed, so it does not make room if that first fetch gives nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_list_made_during_a_refresh_does_not_make_room_before_it_is_marked()
+    {
+        const string at = "http://ca.example/issuer.cer";
+        const string dead = "http://crl.example/dead.crl";
+        var world = new World();
+        var fillers = Enumerable.Range(0, 4).Select(a => Certs.Authority($"Filler {a}")).ToArray();
+        foreach (var (a, authority) in fillers.Index())
+        {
+            var addresses = Many(CrlRevocationCheck.MaxListsPerIssuer - (a == 0 ? 1 : 0), $"full{a}"); // All but one place.
+            var list = Certs.Crl(authority, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7));
+            foreach (var address in addresses.Split(' ')) world.Web.Serve(address, list);
+            await world.Check.CheckAsync(Certs.Signer(authority, crl: addresses).RawData, authority.RawData, Ct);
+        }
+        // Watched, like a listed certificate that is not an authority. Its issuer is fetched first, and only then is its list asked for.
+        var listed = Certs.Signer(world.Authority, crl: dead, issuerAt: at);
+        world.Web.Serve(at, world.Authority.RawData);
+        world.Check.Watch([listed.RawData]);
+        await world.Check.RefreshAsync(Ct); // The issuer is fetched, the list takes the last place, and gives nothing.
+        Assert.Equal(CrlRevocationCheck.MaxEntries + 1, world.Web.Asked.Length);
+        Assert.Equal(1, world.Web.Asked.Count(a => a == dead));
+
+        // A newcomer needs a place. The list that gave nothing is needed, though no marking has looked at it yet, so a filler's list makes room.
+        const string newAddress = "http://crl.example/new.crl";
+        var newcomer = Certs.Authority("Newcomer");
+        world.Web.Serve(newAddress, Certs.Crl(newcomer, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7)));
+        Assert.Equal(RevocationStatus.Unknown, await world.StatusAsync(Certs.Signer(newcomer, crl: newAddress), newcomer));
+        world.Clock.Now = Lists.ReadAt.AddMinutes(6);
+        world.Web.Serve(dead, Certs.Crl(world.Authority, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7)));
+        await world.Check.RefreshAsync(Ct);
+        Assert.Equal(2, world.Web.Asked.Count(a => a == dead)); // Still there, so fetched again without being asked for again.
+        Assert.Equal(RevocationStatus.NotRevoked, await world.Check.CheckAsync(listed.RawData, null, Ct));
+    }
+
+    /// <summary>
+    /// A refresh takes each entry to fetch under the same gate that makes room, so one given up after the refresh came upon it is not fetched into a
+    /// place that is no longer in the table, where what it gave would be lost.
+    /// </summary>
+    [Fact]
+    public async Task A_list_given_up_as_the_refresh_reaches_it_is_not_fetched()
+    {
+        const string newAddress = "http://crl.example/new.crl";
+        var world = new World();
+        var fillers = Enumerable.Range(0, 4).Select(a => Certs.Authority($"Filler {a}")).ToArray();
+        foreach (var (a, authority) in fillers.Index())
+        {
+            var addresses = Many(CrlRevocationCheck.MaxListsPerIssuer - (a == 0 ? 1 : 0), $"full{a}"); // All but one place.
+            var list = Certs.Crl(authority, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7));
+            foreach (var address in addresses.Split(' ')) world.Web.Serve(address, list);
+            await world.Check.CheckAsync(Certs.Signer(authority, crl: addresses).RawData, authority.RawData, Ct);
+        }
+        var signer = world.Signer();
+        await world.StatusAsync(signer); // The last place.
+        await world.Check.RefreshAsync(Ct); // Its list is not there yet, so its place is free.
+        Assert.Equal(CrlRevocationCheck.MaxEntries, world.Web.Asked.Length);
+
+        // As the refresh is about to fetch it again, a newcomer takes its place.
+        world.Clock.Now = Lists.ReadAt.AddMinutes(6);
+        world.Serve(signer);
+        var newcomer = Certs.Authority("Newcomer");
+        world.Web.Serve(newAddress, Certs.Crl(newcomer, Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7)));
+        var taken = false;
+        world.Check.Fetching = () =>
+        {
+            if (taken) return;
+            taken = true;
+            Assert.Equal(RevocationStatus.Unknown, world.StatusAsync(Certs.Signer(newcomer, crl: newAddress), newcomer).Result);
+        };
+        await world.Check.RefreshAsync(Ct);
+        Assert.True(taken);
+        Assert.Equal(1, world.Web.Asked.Count(a => a == Address)); // Not fetched into a place that is gone.
+        world.Check.Fetching = null;
+
+        // Asked for again, it gets a place again, and is fetched then.
+        Assert.Equal((RevocationStatus.Unknown, RevocationStatus.Revoked), await world.CheckTwiceAsync(signer));
+        Assert.Equal(2, world.Web.Asked.Count(a => a == Address));
     }
 
     /// <summary>A list that gave nothing so far may give one any moment while it is fetched, so it does not make room until the fetch has ended.</summary>

@@ -67,12 +67,12 @@ Add `ZeroProofly.Redis` to share storage between servers and keep it through a r
 
 ## Supported wallets
 
-| Wallet | Collects from an issuer | Answers a verifier |
-|---|---|---|
-| **The EU's age verification app** | ✅ | ✅ |
-| **[Multipaz](https://github.com/openwallet-foundation/multipaz)** | ✅ | ✅ |
+| Wallet | Collects from an issuer | Answers a verifier | Ages | Facts of your own |
+|---|---|---|---|---|
+| **The EU's age verification app** | ✅ | ✅ | ✅ | ❌ |
+| **[Multipaz](https://github.com/openwallet-foundation/multipaz)** | ✅ | ✅ | ✅ | ✅ |
 
-Both work on a real Android phone with their released apps, from a link. Through the browser's own wallet prompt, they have worked only on an emulator so far. [What was tested, and how](https://magna-nz.github.io/zeroproofly/standards.html#wallets).
+With ages, both work on a real Android phone with their released apps, from a link. Through the browser's own wallet prompt, they have worked only on an emulator so far. Facts of your own work in a development build of Multipaz's app on an Android emulator, but have not been tried with its released app, which needs a real phone. [What was tested, and how](https://magna-nz.github.io/zeroproofly/standards.html#wallets).
 
 From a link, the EU's app sends the credential itself, not a proof. [What the verifier then sees](https://magna-nz.github.io/zeroproofly/start-eu-verifier.html#before).
 
@@ -158,6 +158,25 @@ var offer = await issuer.CreateOfferAsync(userId, "age_over_18");
 ```
 
 `offer.Link` opens their wallet. Also show them `offer.TransactionCode`, which the wallet asks for, so that nobody else can use the link. The offer is null if the fact is not true or not known. [The issuer guide](https://magna-nz.github.io/zeroproofly/start-issuer.html) has the rest.
+
+### Facts of your own
+
+A fact can be any yes/no question that your records answer. Give it a name, a version, a document type of your own, and a rule:
+
+```csharp
+public static readonly Fact Member = Fact.Define(
+    id: "member",
+    version: 1,
+    docType: "example.club.facts.1",
+    name: "Club member",
+    Rule.All(
+        Rule.IsTrue("has_paid"),
+        Rule.StillValid("membership_ends")));
+```
+
+> **For now, facts of your own work only with a wallet built with Multipaz.** The EU's age app is for ages only. Google Wallet holds only IDs from issuers that Google works with.
+
+It also needs [an issuer of its own](https://magna-nz.github.io/zeroproofly/facts.html#second-issuer), apart from one that gives ages. [Facts of your own](https://magna-nz.github.io/zeroproofly/facts.html) lists the rules.
 
 ## Built on existing standards
 

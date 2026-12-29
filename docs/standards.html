@@ -94,7 +94,7 @@
 <div class="prose">
 <div class="eyebrow">Who can use it</div>
 <h2>Wallets <a class="anchor" href="#wallets" aria-label="Link to this section">#</a></h2>
-<p><strong>ZeroProofly is not a wallet.</strong> It is a .NET library for the two server sides: issuers, which give credentials with OpenID4VCI, and verifiers, which ask for zero-knowledge proofs and check them, with OpenID4VP or the browser's Digital Credentials API. <code>ZeroProofly.Longfellow</code> checks the mathematics. Nothing in it runs on a phone. It is built on the same standards that the EU chose for age verification, and it is not only for age: an issuer can also give <a href="facts.html">facts of its own</a>.</p>
+<p><strong>ZeroProofly is not a wallet.</strong> It is a .NET library for the two server sides: issuers, which give credentials with OpenID4VCI, and verifiers, which ask for zero-knowledge proofs and check them, with OpenID4VP or the browser's Digital Credentials API. <code>ZeroProofly.Longfellow</code> checks the mathematics. Nothing in it runs on a phone. It is built on the same standards that the EU chose for age verification, and it is not only for age: an issuer can also give <a href="facts.html">facts of its own</a>. For now, those work only with a wallet built with Multipaz.</p>
 <h3>Who builds what</h3>
 <div class="table-wrap"><table><thead><tr><th>Role</th><th>Built with</th></tr></thead><tbody>
 <tr><td><strong>Issuer</strong></td><td>ZeroProofly (.NET)</td></tr>
@@ -128,14 +128,17 @@
 <li><strong>Its own wallet app works with ZeroProofly on a real Android phone.</strong> On 28 December 2026, version 2026.W51.1-186 collected from our issuer and proved to our verifier from a link. On an emulator, its development build also proved through Chrome's Digital Credentials API. We did this by hand.</li>
 <li><strong>Its library works with ZeroProofly in our tests.</strong> Multipaz 0.103.0, on desktop Java, collects from our issuers and proves to our verifiers in <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/README.md">the interop test</a>.</li>
 <li><strong>Our Android test app is built with it.</strong> <a href="https://github.com/magna-nz/zeroproofly/blob/main/interop/android/README.md">That app</a> passed 33 checks on an Android emulator. It is only for the test.</li>
+<li><strong>It is the only one that works with <a href="facts.html">facts of your own</a> so far.</strong> On 29 December 2026, the development build of its own app, version 2026.W51.1-186 on an Android emulator, collected a fact called <code>is_loyal_customer</code> and proved it from a link, alone and together with over 18. The app shows the element's name as it is, <code>is_loyal_customer_v1</code>, so choose one that people can read. It also warns that the request can identify the person, which it does not do for over 18 alone. Its library does the same on desktop Java and in our Android test app. We have not tried it with the released app, which refuses to run on an emulator.</li>
 <li><strong>A team can build a wallet with Multipaz.</strong> A real wallet still needs its own screens, consent, PIN or fingerprint, backup, a release in the app stores, and a security review.</li>
 </ul>
 <p>An issuer can also build a wallet into an app that its customers already have.</p>
 <h3>Not tried</h3>
 <ul>
 <li>the browser's Digital Credentials API on a phone where it works, and iPhones</li>
-<li>other wallets, such as the EU's reference wallet, wwWallet and Google Wallet. Google Wallet holds only IDs from issuers that Google works with.</li>
+<li>other wallets, such as the EU's reference wallet and wwWallet.</li>
 </ul>
+<h3>Google Wallet</h3>
+<p><strong>It does not work with ZeroProofly.</strong> It holds only IDs from <a href="https://developers.google.com/wallet/identity/verify/supported-issuers-iaca-certs">issuers that Google works with</a>, so it cannot collect from an issuer made with ZeroProofly, for ages or for facts of your own. Google says that it can make Longfellow proofs from those IDs, but a ZeroProofly verifier can trust only issuers made with ZeroProofly and the EU's age issuers.</p>
 </div>
 <div class="rail"><p class="rail-note">If you make a wallet and want to try it, <a href="https://github.com/magna-nz/zeroproofly/issues">open an issue</a>. We would like to help.</p></div>
 </div>

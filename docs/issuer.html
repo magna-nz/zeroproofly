@@ -62,7 +62,7 @@
 <p>Three things are yours: the <strong>facts</strong> you can state, a class that <strong>looks up a user</strong>, and a page where a signed-in user can <strong>ask for a credential</strong>. The library does the rest.</p>
 <p><code>MapZeroProoflyIssuer</code> adds the five addresses that wallets call. Give them a <a href="going-live.html#limits">rate limit</a>: here one called "wallets", which you set up with <code>AddRateLimiter</code>. The address you pass must be the public HTTPS address of the app, with no path.</p>
 <p><code>UseDevelopmentDefaults</code> gives you throwaway keys and storage in memory. In production you need <a href="going-live.html#keys">keys and storage</a> of your own.</p>
-<div class="note"><p><strong>All facts of one issuer must have the same document type.</strong> Ages, such as over 18 and over 65, go together. A fact of your own, such as "club member", needs <a href="facts.html#second-issuer">a second issuer with its own key</a>.</p></div>
+<div class="note"><p><strong>All facts of one issuer must have the same document type.</strong> Ages, such as over 18 and over 65, go together. A fact of your own, such as "club member", needs <a href="facts.html#second-issuer">a second issuer with its own key</a>, and for now works only with a wallet built with Multipaz.</p></div>
 </div>
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">An issuer</span><span class="cb-lang">C#</span></div><pre><code class="language-csharp" data-source="docs/code/Bank.cs">builder.Services.AddZeroProoflyIssuer&lt;UserRecords&gt;("https://id.example", issuer =&gt;
 {

@@ -256,11 +256,11 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     /// <summary>The issuer's name, as it is written, and key, which its lists are checked against.</summary>
     private static string IssuerId(BcCertificate issuer) => Convert.ToHexString(SHA256.HashData([.. issuer.SubjectDN.GetDerEncoded(), .. KeyBytes(issuer)]));
 
-    /// <summary>The issuer's key alone, so that one issuer cannot count as several by writing its name, or an elliptic curve key, in several ways.</summary>
+    /// <summary>The issuer's key alone, so that one issuer cannot count as several by writing its name, or a key on a prime-field curve such as P-256, in several ways.</summary>
     private static string IssuerKey(BcCertificate issuer) => Convert.ToHexString(SHA256.HashData(KeyBytes(issuer)));
 
     /// <summary>
-    /// What a signature is checked with, so that two issuers are the same only if the same private key signs for both. An elliptic curve key is the same
+    /// What a signature is checked with, so that two issuers are the same only if the same private key signs for both. A key on a prime-field curve is the same
     /// however its point and curve are written, but never by its point alone: anyone can make a curve on which they have a private key for another's
     /// point. Any other key is taken as it is written, with its algorithm and parameters.
     /// </summary>

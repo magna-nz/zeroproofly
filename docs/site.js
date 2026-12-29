@@ -1,4 +1,4 @@
-/* ZeroProofly docs: menu on phones, pausing the diagram, the proof animation, syntax highlighting, copy buttons, active-section nav.
+/* ZeroProofly docs: menu on phones, pausing the diagram, the proof animation, the message diagram, syntax highlighting, copy buttons, active-section nav.
    Everything here is progressive enhancement. With JavaScript off the page is
    still complete: code is plain text, the nav still links to every anchor. */
 (function () {
@@ -99,6 +99,103 @@
     anim.classList.add('zk-on');
     // It plays once by itself, unless the reader asked for less motion. Then it shows the whole picture, and waits.
     if (still.matches) { show(count, false); } else { show(1, false); start(); }
+  }
+
+  /* ---------------- the message diagram: one step open at a time ---------------- */
+
+  var seq = document.querySelector('.seq');
+  if (seq) {
+    var seqSteps = Array.prototype.slice.call(seq.querySelectorAll('.seq-step'));
+    var seqPanels = seqSteps.map(function (step) { return document.getElementById(step.hash.slice(1)); });
+    var seqAt = 3; // The bank's signature, which the rest depends on.
+    var seqBar = document.createElement('div');
+    seqBar.className = 'seq-controls';
+    var seqButton = function (label, by) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'play';
+      button.textContent = label;
+      button.addEventListener('click', function () { chooseStep(seqAt + by, 'replace', true); });
+      seqBar.appendChild(button);
+      return button;
+    };
+    var seqBack = seqButton('Back', -1);
+    var seqNext = seqButton('Next step', 1);
+
+    var openStep = function (index) {
+      seqAt = index;
+      var used = Array.prototype.map.call(seqPanels[index].querySelectorAll('a[href^="#step-"]'), function (link) { return link.hash; });
+      seqSteps.forEach(function (step, i) {
+        step.classList.toggle('seq-open', i === index);
+        step.classList.toggle('seq-used', used.indexOf(step.hash) >= 0);
+        step.setAttribute('aria-expanded', String(i === index));
+        step.setAttribute('aria-controls', seqPanels[i].id);
+        seqPanels[i].classList.toggle('seq-open', i === index);
+      });
+      seqBack.disabled = index === 0;
+      seqNext.disabled = index === seqSteps.length - 1;
+      seqPanels[index].appendChild(seqBar);
+      seqPanels[index].querySelectorAll('pre').forEach(function (pre) { if (pre.scrollWidth > pre.clientWidth) { pre.tabIndex = 0; } });
+    };
+
+    // The text is beside the step or under it. Either way its start must be on the screen, below the top bar.
+    var showText = function () {
+      var step = seqSteps[seqAt].getBoundingClientRect();
+      var text = seqPanels[seqAt].getBoundingClientRect();
+      var top = text.left < step.right ? step.top : text.top;
+      if (top < 64 || text.top > window.innerHeight - 200) { window.scrollBy(0, top - 72); }
+    };
+
+    // The address follows the open step, so that a reload or a shared link opens it again. A link in the text is a new entry, so that the
+    // browser's back button returns from it.
+    var setAddress = function (from, how) {
+      try {
+        if (how === 'push') {
+          window.history.replaceState(null, '', seqSteps[from].hash);
+          window.history.pushState(null, '', seqSteps[seqAt].hash);
+        } else {
+          window.history.replaceState(null, '', seqSteps[seqAt].hash);
+        }
+      } catch (err) {
+        /* Some browsers allow only so many changes in a short time. The step is open all the same. */
+      }
+    };
+
+    var chooseStep = function (index, how, moveFocus) {
+      var from = seqAt;
+      // The step stays where it is on the screen, although the text of another one above it closes.
+      var before = seqSteps[index].getBoundingClientRect().top;
+      openStep(index);
+      window.scrollBy(0, seqSteps[index].getBoundingClientRect().top - before);
+      showText();
+      if (moveFocus) {
+        var heading = seqPanels[index].querySelector('h3');
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }
+      if (how) { setAddress(from, how); }
+    };
+
+    var stepInAddress = function () { return seqSteps.findIndex(function (step) { return step.hash === window.location.hash; }); };
+    seq.addEventListener('click', function (e) {
+      var link = e.target.closest('a[href^="#step-"]');
+      if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) { return; }
+      e.preventDefault();
+      var isStep = link.classList.contains('seq-step');
+      chooseStep(seqSteps.findIndex(function (step) { return step.hash === link.hash; }), isStep ? 'replace' : 'push', !isStep);
+    });
+    // If the focus is in the text that now closes, it goes to the text that opens. Browsers clear the focus before this event, so remember
+    // where it last went. If the step is open already, the browser alone puts the page where it was.
+    var focusInside = false;
+    document.addEventListener('focusin', function (e) { focusInside = seq.contains(e.target); });
+    window.addEventListener('hashchange', function () {
+      var index = stepInAddress();
+      if (index >= 0 && index !== seqAt) { chooseStep(index, null, focusInside); }
+    });
+    seq.classList.add('seq-on');
+    openStep(seqAt);
+    // So that a link to a step, such as how-it-works.html#step-7, opens it.
+    if (stepInAddress() >= 0) { chooseStep(stepInAddress(), null, false); }
   }
 
   /* ---------------- syntax highlighting ---------------- */

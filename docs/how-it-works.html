@@ -24,7 +24,7 @@
 <nav class="sidebar" id="pages" aria-label="Pages">
 <div class="nav-group"><ul>
 <li><a href="index.html">Introduction</a></li>
-<li><a href="how-it-works.html" aria-current="page">How it works</a><ul class="sub-nav"><li><a href="#steps">The idea</a></li><li><a href="#collecting">1. Collecting</a></li><li><a href="#proving">2. Proving</a></li><li><a href="#checking">3. Checking</a></li><li><a href="#who-learns">Who learns what</a></li></ul></li>
+<li><a href="how-it-works.html" aria-current="page">How it works</a><ul class="sub-nav"><li><a href="#steps">The idea</a></li><li><a href="#collecting">1. Collecting</a></li><li><a href="#proving">2. Proving</a></li><li><a href="#checking">3. Checking</a></li><li><a href="#signatures">Who signs what</a></li><li><a href="#who-learns">Who learns what</a></li></ul></li>
 <li><a href="what-people-see.html">What people see</a></li>
 <li><a href="science.html">The science</a></li>
 </ul></div>
@@ -141,6 +141,191 @@ Time       the moment of the proof</code></pre></div><p class="rail-note">Nothin
     // The visitor is over 18. Remember it in your own session, then:
     return Results.Redirect("/wine");
 }).RequireRateLimiting("visitors");</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="signatures">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">In detail</div>
+<h2>Who signs what <a class="anchor" href="#signatures" aria-label="Link to this section">#</a></h2>
+<p>These are the same three steps, message by message, with the standard that each one follows. Choose one to see what is signed, and with which key. Every signature is ES256.</p>
+<p>The proof shows that signatures 4 and 7 are both right, and the shop never receives them.</p>
+<p>This is a check from a link, with the default settings and one of our own issuers. <a href="site.html#browser">Through the browser</a>, the messages in steps 6, 7 and 9 are different. With <a href="site.html#eu">the EU's issuers</a>, the wallet can send the credential itself, and then the shop does see both signatures. It always does so from the EU's own <code>av://</code> link, and through the browser if the phone cannot make a proof.</p>
+<div class="seq">
+<ol class="seq-steps">
+<li class="seq-lanes" role="presentation"><span><strong>Issuer</strong> the bank</span><span><strong>Wallet</strong> Alice's phone</span><span><strong>Verifier</strong> the shop</span></li>
+<li class="seq-phase" role="presentation"><span>Collecting, once in a while</span></li>
+<li>
+<a class="seq-step seq-from-bank-to-wallet" href="#step-1"><span class="seq-move"><span class="seq-name"><b>1</b> Offer</span><span class="seq-arrow"></span><span class="seq-chip seq-none">not signed</span></span><span class="seq-std"><span>OpenID4VCI</span></span></a>
+<div class="seq-panel" id="step-1">
+<h3>1. The bank offers a credential</h3>
+<p>The bank's page shows a link that opens Alice's wallet.</p>
+<p class="seq-card seq-spec"><span>Standard</span> <strong>OpenID4VCI 1.0</strong> The <a href="https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-3.5">pre-authorized code flow</a>, with a <a href="https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1">credential offer</a>.</p>
+<p class="seq-card seq-none"><span>Signature</span> <strong>Not signed.</strong> The code in the link works once, for 5 minutes. Alice also types a code of 8 digits, with 3 tries.</p>
+<div class="codeblock"><div class="cb-head"><span class="cb-title">What the link holds</span><span class="cb-lang">simplified</span></div><pre><code class="language-json">openid-credential-offer://?credential_offer=
+{
+  "credential_issuer": "https://id.example",
+  "credential_configuration_ids": ["..."],
+  "grants": { "...:pre-authorized_code": {
+    "pre-authorized_code": "...",
+    "tx_code": { "input_mode": "numeric",
+                 "length": 8 }
+  } }
+}</code></pre></div>
+</div>
+</li>
+<li>
+<a class="seq-step seq-from-wallet-to-bank" href="#step-2"><span class="seq-move"><span class="seq-name"><b>2</b> Token request</span><span class="seq-arrow"></span><span class="seq-chip seq-signed">signed</span></span><span class="seq-std"><span>OpenID4VCI + DPoP</span></span></a>
+<div class="seq-panel" id="step-2">
+<h3>2. The wallet swaps the code for a token</h3>
+<p>The wallet signs a short message to show that it holds a key. The bank ties the token to that key, so a stolen token does not work.</p>
+<p class="seq-card seq-spec"><span>Standard</span> <strong>OpenID4VCI 1.0 and DPoP</strong> The <a href="https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6">token endpoint</a>, with a message signed as <a href="https://www.rfc-editor.org/rfc/rfc9449">RFC 9449</a> says.</p>
+<p class="seq-card seq-signed"><span>Signed with</span> <strong>The wallet's DPoP key.</strong> Only for talking to this bank. It cannot also be a credential's key.</p>
+<div class="codeblock"><div class="cb-head"><span class="cb-title">What it signs</span><span class="cb-lang">simplified</span></div><pre><code class="language-json">header { "typ": "dpop+jwt", "alg": "ES256",
+         "jwk": the DPoP public key }
+claims { "htm": "POST",
+         "htu": "https://id.example/token",
+         "iat": now, "jti": used once }</code></pre></div>
+<p class="seq-card seq-check"><span>Checked by</span> <strong>The bank</strong> with the key in the header. The time must be within 5 minutes, and the <code>jti</code> new.</p>
+<p class="seq-extra">An <a href="start-eu-issuer.html#configure">issuer for the EU&#39;s age app</a> also asks for a wallet attestation: one message that the app's maker signed, and one that the wallet signed.</p>
+</div>
+</li>
+<li>
+<a class="seq-step seq-from-wallet-to-bank" href="#step-3"><span class="seq-move"><span class="seq-name"><b>3</b> Key proofs</span><span class="seq-arrow"></span><span class="seq-chip seq-signed">signed</span></span><span class="seq-std"><span>OpenID4VCI</span></span></a>
+<div class="seq-panel" id="step-3">
+<h3>3. The wallet proves that it holds each new key</h3>
+<p>The wallet makes a new device key for every credential that it wants, and gets a nonce from the bank. Each key signs a message of its own.</p>
+<p class="seq-card seq-spec"><span>Standard</span> <strong>OpenID4VCI 1.0</strong> The <a href="https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-7">nonce</a>, the <a href="https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2">credential request</a> and the <a href="https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-F.1"><code>jwt</code> key proof</a>.</p>
+<p class="seq-card seq-signed"><span>Signed with</span> <strong>Each new device key.</strong> One for each credential. The private keys stay in the wallet.</p>
+<div class="codeblock"><div class="cb-head"><span class="cb-title">What each key signs</span><span class="cb-lang">simplified</span></div><pre><code class="language-json">header { "typ": "openid4vci-proof+jwt",
+         "alg": "ES256",
+         "jwk": the device public key }
+claims { "aud": "https://id.example",
+         "iat": now,
+         "nonce": from the bank }</code></pre></div>
+<p class="seq-card seq-check"><span>Checked by</span> <strong>The bank</strong> with the key in each header. All the keys must differ, and the nonce works once, within 5 minutes.</p>
+<p class="seq-extra">The request also has a new DPoP message, which holds a hash of the token too (<code>ath</code>).</p>
+</div>
+</li>
+<li>
+<a class="seq-step seq-from-bank" href="#step-4"><span class="seq-move"><span class="seq-name"><b>4</b> Sign each credential</span><span class="seq-chip seq-signed">signed</span></span><span class="seq-std"><span>ISO 18013-5</span></span></a>
+<div class="seq-panel" id="step-4">
+<h3>4. The bank signs each credential</h3>
+<p>Everything later rests on this signature. It covers a hash of the fact, and names the device key from <a href="#step-3">step 3</a>.</p>
+<p class="seq-card seq-spec"><span>Standard</span> <strong>ISO/IEC 18013-5 (mdoc)</strong> The format of <a href="https://www.iso.org/standard/69084.html">mobile driving licences</a>. The signature is COSE_Sign1 (<a href="https://www.rfc-editor.org/rfc/rfc9052">RFC 9052</a>).</p>
+<p class="seq-card seq-signed"><span>Signed with</span> <strong>The bank's issuer key.</strong> It can live in a key service.</p>
+<div class="codeblock"><div class="cb-head"><span class="cb-title">What it signs</span><span class="cb-lang">simplified</span></div><pre><code class="language-json">{
+  "version": "1.0",
+  "digestAlgorithm": "SHA-256",
+  "docType": "eu.europa.ec.av.1",
+  "valueDigests": { "eu.europa.ec.av.1": {
+    0: hash of the salt and the fact } },
+  "deviceKeyInfo": the device key,
+  "validityInfo": signed, validFrom, validUntil
+}</code></pre></div>
+<p class="seq-card seq-check"><span>Checked by</span> <strong>The wallet</strong> now. The shop checks it later, but only through the proof.</p>
+<p class="seq-extra">The bank's certificate names its document type. <a href="standards.html#ours">That rule is ours</a>, not the standard's.</p>
+</div>
+</li>
+<li>
+<a class="seq-step seq-from-bank-to-wallet" href="#step-5"><span class="seq-move"><span class="seq-name"><b>5</b> Credentials</span><span class="seq-arrow"></span><span class="seq-chip seq-none">holds signature 4</span></span><span class="seq-std"><span>OpenID4VCI</span></span></a>
+<div class="seq-panel" id="step-5">
+<h3>5. The wallet gets its credentials</h3>
+<p>There is one for each key from <a href="#step-3">step 3</a>, in the same order.</p>
+<p class="seq-card seq-spec"><span>Standard</span> <strong>OpenID4VCI 1.0</strong> The <a href="https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.3">credential response</a>.</p>
+<p class="seq-card seq-none"><span>Signature</span> <strong>Nothing new is signed.</strong> The reply itself is not signed. Each credential in it has the bank's signature from <a href="#step-4">step 4</a>.</p>
+<div class="codeblock"><div class="cb-head"><span class="cb-title">What the reply holds</span><span class="cb-lang">simplified</span></div><pre><code class="language-json">{ "credentials": [
+  { "credential": base64url of {
+      nameSpaces: the fact and its salt,
+      issuerAuth: the bank's signature } },
+  ...
+] }</code></pre></div>
+<p class="seq-card seq-check"><span>Checked by</span> <strong>The wallet</strong> should check each signature and key, and refuse anything that could mark Alice, such as odd dates.</p>
+</div>
+</li>
+<li class="seq-phase" role="presentation"><span>Proving and checking, each time</span></li>
+<li>
+<a class="seq-step seq-from-shop-to-wallet" href="#step-6"><span class="seq-move"><span class="seq-name"><b>6</b> Request</span><span class="seq-arrow"></span><span class="seq-chip seq-signed">signed</span></span><span class="seq-std"><span>OpenID4VP</span></span></a>
+<div class="seq-panel" id="step-6">
+<h3>6. The shop asks for a proof</h3>
+<p>The shop's page opens the wallet with a link. The wallet fetches this request from the shop's server. It lasts 2 minutes.</p>
+<p class="seq-card seq-spec"><span>Standard</span> <strong>OpenID4VP 1.0</strong> The <a href="https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-5">request</a> and its <a href="https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-6">query</a>. It is signed as <a href="https://www.rfc-editor.org/rfc/rfc9101">RFC 9101</a> says.</p>
+<p class="seq-card seq-signed"><span>Signed with</span> <strong>The shop's key.</strong> Its certificate has the shop's web address, and is in the header.</p>
+<div class="codeblock"><div class="cb-head"><span class="cb-title">What it signs</span><span class="cb-lang">simplified</span></div><pre><code class="language-json">header { "typ": "oauth-authz-req+jwt",
+         "alg": "ES256", "x5c": certificate }
+claims { "client_id": "x509_san_dns:shop.example",
+         "response_uri": where to answer,
+         "response_mode": "direct_post.jwt",
+         "nonce": random, "state": random,
+         "dcql_query": a proof of age_over_18,
+         "client_metadata": key to encrypt to }</code></pre></div>
+<p class="seq-card seq-check"><span>Checked by</span> <strong>The wallet</strong> with the certificate, whose address must match the <code>client_id</code>.</p>
+<p class="seq-extra">The names that ask for a proof, <code>mso_mdoc_zk</code> and <code>zk_system_type</code>, <a href="standards.html#ours">are not standard yet</a>.</p>
+</div>
+</li>
+<li>
+<a class="seq-step seq-from-wallet" href="#step-7"><span class="seq-move"><span class="seq-name"><b>7</b> Sign this session</span><span class="seq-chip seq-signed">signed</span></span><span class="seq-std"><span>ISO 18013-5 + OpenID4VP</span></span></a>
+<div class="seq-panel" id="step-7">
+<h3>7. The wallet signs the shop's request</h3>
+<p>The device key signs a short structure that names this one request, by a SHA-256 hash of values from <a href="#step-6">step 6</a>. So a copied proof fails at another shop, or for another request.</p>
+<p class="seq-card seq-spec"><span>Standard</span> <strong>ISO/IEC 18013-5 and OpenID4VP 1.0</strong> Device authentication is <a href="https://www.iso.org/standard/69084.html">ISO&#39;s</a>. What goes in the hash is in <a href="https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#appendix-B.2.6.1">OpenID4VP</a>.</p>
+<p class="seq-card seq-signed"><span>Signed with</span> <strong>The credential's device key.</strong> The one that the bank named in <a href="#step-4">step 4</a>.</p>
+<div class="codeblock"><div class="cb-head"><span class="cb-title">What it signs</span><span class="cb-lang">simplified</span></div><pre><code class="language-json">[ "DeviceAuthentication",
+  [ null, null, [ "OpenID4VPHandover",
+    hash of [ client_id, nonce,
+              thumbprint of the encryption key,
+              response_uri ] ] ],
+  "eu.europa.ec.av.1",
+  {} ]</code></pre></div>
+<p class="seq-card seq-check"><span>Seen by</span> <strong>Nobody outside the wallet.</strong> It goes into the proof as a secret, because it could be used to recognise Alice.</p>
+</div>
+</li>
+<li>
+<a class="seq-step seq-from-wallet" href="#step-8"><span class="seq-move"><span class="seq-name"><b>8</b> Make the proof</span><span class="seq-chip seq-none">hides 4 and 7</span></span><span class="seq-std"><span>Longfellow draft</span></span></a>
+<div class="seq-panel" id="step-8">
+<h3>8. The wallet makes the proof</h3>
+<p>The proof says that the signatures from <a href="#step-4">step 4</a> and <a href="#step-7">step 7</a> are both right, without showing either.</p>
+<p class="seq-card seq-spec"><span>Standard</span> <strong>Longfellow, <code>longfellow-libzk-v1</code></strong> An <a href="https://datatracker.ietf.org/doc/draft-irtf-cfrg-longfellow/">Internet-Draft</a>, not a finished standard. <a href="science.html#longfellow">How it works</a>.</p>
+<p class="seq-card seq-none"><span>Signature</span> <strong>Nothing new is signed.</strong> The two signatures go in as secrets.</p>
+<div class="codeblock"><div class="cb-head"><span class="cb-title">What the proof is made from</span><span class="cb-lang">simplified</span></div><pre><code class="language-text">Hidden     both signatures
+           the device key
+           the salt, the hashes and the dates
+
+Public     the fact: age_over_18 is true
+           the bank's public key
+           the time of the proof
+           the session, as in step 7</code></pre></div>
+</div>
+</li>
+<li>
+<a class="seq-step seq-from-wallet-to-shop" href="#step-9"><span class="seq-move"><span class="seq-name"><b>9</b> Answer</span><span class="seq-arrow"></span><span class="seq-chip seq-enc">encrypted</span></span><span class="seq-std"><span>OpenID4VP</span></span></a>
+<div class="seq-panel" id="step-9">
+<h3>9. The wallet sends the answer</h3>
+<p>It goes straight to the shop's server, not through the page.</p>
+<p class="seq-card seq-spec"><span>Standard</span> <strong>OpenID4VP 1.0</strong> Response mode <a href="https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-8.3.1"><code>direct_post.jwt</code></a>, encrypted as JWE (<a href="https://www.rfc-editor.org/rfc/rfc7516">RFC 7516</a>).</p>
+<p class="seq-card seq-enc"><span>Protection</span> <strong>Encrypted, not signed.</strong> To the key in <a href="#step-6">step 6</a>, which is new for each request. The proof is what ties the answer to the request.</p>
+<div class="codeblock"><div class="cb-head"><span class="cb-title">What it sends</span><span class="cb-lang">simplified</span></div><pre><code class="language-json">header { "alg": "ECDH-ES", "enc": "A256GCM",
+         "kid": "...", "epk": one-time key }
+inside { "state": from the request,
+         "vp_token": { "proof": [ base64url of {
+           proof, zkSystemId, docType, timestamp,
+           msoX5chain: the bank's certificate,
+           age_over_18: true } ] } }</code></pre></div>
+<p class="seq-card seq-check"><span>Opened by</span> <strong>The shop</strong> decrypts it with the key that it saved for this request.</p>
+</div>
+</li>
+<li>
+<a class="seq-step seq-from-shop" href="#step-10"><span class="seq-move"><span class="seq-name"><b>10</b> Check the answer</span><span class="seq-chip seq-none">proves 4 and 7</span></span><span class="seq-std"><span>Longfellow + our rules</span></span></a>
+<div class="seq-panel" id="step-10">
+<h3>10. The shop checks the answer</h3>
+<p>The shop does not have the signatures from <a href="#step-4">step 4</a> and <a href="#step-7">step 7</a>. It checks the proof with the bank's public key, and that shows that both are right.</p>
+<p class="seq-card seq-spec"><span>Standard</span> <strong>Longfellow, and our own rules</strong> The mathematics is <a href="https://datatracker.ietf.org/doc/draft-irtf-cfrg-longfellow/">Longfellow</a>. The <a href="#checking">order of the checks</a> and <a href="trust.html">how a shop trusts an issuer</a> are ours.</p>
+<p class="seq-card seq-none"><span>Signature</span> <strong>Nothing new is signed.</strong> The bank's public key comes from its certificate in the answer, which the shop must already trust.</p>
+</div>
+</li>
+</ol>
+</div>
+</div>
 </div>
 </section>
 <section class="section" id="who-learns">

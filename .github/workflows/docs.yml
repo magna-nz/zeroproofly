@@ -5,7 +5,7 @@ name: docs
 on:
   push:
     branches: [main]
-    paths: [docs/**, README.md, SPEC.md, src/**, samples/**, tests/ZeroProofly.Core.Tests/Rules/DocsRuleTests.cs, interop/**, STATUS.md, SECURITY.md, LICENSE, Directory.Build.props, .github/workflows/docs.yml, .github/scripts/check-docs.py]
+    paths: [docs/**, README.md, SPEC.md, src/**, samples/**, tests/ZeroProofly.Core.Tests/Rules/DocsRuleTests.cs, interop/**, STATUS.md, SECURITY.md, LICENSE, Directory.Build.props, .github/workflows/docs.yml, .github/scripts/check-docs.py, .github/scripts/test-site.mjs]
   pull_request:
   workflow_dispatch:
 
@@ -25,6 +25,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 .github/scripts/check-docs.py
+      - run: node .github/scripts/test-site.mjs
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: docs

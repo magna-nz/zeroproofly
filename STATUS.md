@@ -1,6 +1,6 @@
 # Where ZeroProofly is at
 
-Last updated 28 December 2026. Every pull request that changes something here updates this page. [SPEC.md](SPEC.md) says how it works, and [OPEN.md](OPEN.md) lists open questions and loose ends.
+Last updated 30 December 2026. Every pull request that changes something here updates this page. [SPEC.md](SPEC.md) says how it works, and [OPEN.md](OPEN.md) lists open questions and loose ends.
 
 **In short:** ZeroProofly is a .NET library for issuers and verifiers. It is not a wallet, and nothing in it runs on a phone. The issuer, the verifier and their tests work, also with real proofs from two real wallet apps: Multipaz's, and the EU's age verification app. Their released apps work from a link on one real Android phone, and test builds also work through Chrome on an emulator. It is a preview: nobody outside the project has reviewed it.
 
@@ -23,7 +23,7 @@ Last updated 28 December 2026. Every pull request that changes something here up
 | EU issuers: giving the EU's age credentials to the EU's age verification app, with `ZeroProofly.EuAge.Issuer`: a document signing certificate from an authority, wallet attestation, batches of 30, and `age_over_18` in every credential. [Its README](src/ZeroProofly.EuAge.Issuer/README.md). Needs registration by a member state before verifiers on the EU's list trust it | Tests, and a debug build of the EU's app on an Android emulator. It collected 30 credentials from a test issuer with a made-up authority, and verifiers accepted them with and without a proof. The EU's released reference app collected too, on a real phone. Not tried with a real authority or a country's own app |
 | Storage shared by several servers, with Redis | Tests with a real Redis |
 | Signed trust lists | Unit and web server tests |
-| [Documentation site](https://magna-nz.github.io/zeroproofly/), from [docs](docs), and the C# that it shows | [A script](.github/scripts/check-docs.py), and [an app](docs/code) that runs most of the C# |
+| [Documentation site](https://magna-nz.github.io/zeroproofly/), from [docs](docs), and the C# that it shows | [A script](.github/scripts/check-docs.py), [a test](.github/scripts/test-site.mjs) of the diagram on How it works, and [an app](docs/code) that runs most of the C# |
 | Packages on NuGet | [The release workflow](.github/workflows/release.yml), which tests and checks them before it publishes |
 | Testing an app without a phone, with a pretend wallet and pretend proofs | Its own tests, and the samples |
 

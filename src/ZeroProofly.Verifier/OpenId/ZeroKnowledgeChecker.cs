@@ -172,20 +172,19 @@ internal static class ZeroKnowledgeChecker
                 else others++;
             }
 
-            if (!counted && others >= limit)
-            {
-                Warn(checks, $"{issuer.IssuerId} used more than {limit} new certificates in {checks.NewCertificateWindow.TotalDays:0} days, which could mark people{(checks.BlockAboveLimit ? ", so its proof was refused" : "")}. The SHA-256 of the new one's signed part: {Hash(signer)}.");
-                // Not counted, and refused again, until a slot ends.
-                if (checks.BlockAboveLimit) throw new FailedException(ProofFailure.UntrustedIssuer);
-            }
             if (!counted)
             {
+                if (others >= limit) ReportAboveLimit();
                 var expiresAt = NextDay(now + checks.NewCertificateWindow);
                 // An entry is never dropped for its owner's limit, which is the number of slots. With every slot taken, the count stays above the limit.
                 foreach (var key in free)
+                {
                     if (await checks.Store.TryAddAsync(owner, key, certificate, expiresAt, slots, ct).ConfigureAwait(false)
                         || (await checks.Store.GetAsync(key, ct).ConfigureAwait(false))?.AsSpan().SequenceEqual(certificate) == true) // Another server, at the same moment.
                         break;
+                    // Another certificate took it after the slots were read, so it counts too. Otherwise several at the same moment could all pass the limit.
+                    if (++others == limit) ReportAboveLimit();
+                }
             }
             // Kept for a day after the certificate ends, as it is still valid at its last second.
             await checks.Store.TryAddAsync(known, known, [1], KnownUntil(signer.NotAfter), ownerLimit: 1, ct).ConfigureAwait(false);
@@ -194,6 +193,13 @@ internal static class ZeroKnowledgeChecker
         {
             Warn(checks, $"New certificates of {issuer.IssuerId} could not be counted{(checks.BlockAboveLimit ? ", so its proof was refused" : "")}: {e.GetType().Name}.");
             if (checks.BlockAboveLimit) throw new FailedException(ProofFailure.TrustUnavailable);
+        }
+
+        void ReportAboveLimit()
+        {
+            Warn(checks, $"{issuer.IssuerId} used more than {checks.NewCertificateLimit} new certificates in {checks.NewCertificateWindow.TotalDays:0} days, which could mark people{(checks.BlockAboveLimit ? ", so its proof was refused" : "")}. The SHA-256 of the new one's signed part: {Hash(signer)}.");
+            // Not counted, and refused again, until a slot ends.
+            if (checks.BlockAboveLimit) throw new FailedException(ProofFailure.UntrustedIssuer);
         }
     }
 

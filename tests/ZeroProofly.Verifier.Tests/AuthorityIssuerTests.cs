@@ -59,6 +59,8 @@ public class AuthorityIssuerTests
         public int FailingKnownWrites { get; set; }
         /// <summary>The next slot is taken by "another server" with the same certificate, just before this one tries.</summary>
         public bool LoseNextSlot { get; set; }
+        /// <summary>Runs once, after the slots were read and just before the next one is taken, such as another server's whole check.</summary>
+        public Func<Task>? BeforeNextSlot { get; set; }
 
         /// <summary>Slots that hold a certificate now, read from the store itself.</summary>
         public List<byte[]> SlotKeys { get; } = [];
@@ -70,6 +72,11 @@ public class AuthorityIssuerTests
             {
                 FailingKnownWrites--;
                 throw new StoreFullException();
+            }
+            if (ownerLimit > 1 && BeforeNextSlot is { } before)
+            {
+                BeforeNextSlot = null;
+                await before();
             }
             if (ownerLimit > 1 && LoseNextSlot)
             {
@@ -561,6 +568,74 @@ public class AuthorityIssuerTests
         foreach (var signer in Enumerable.Range(0, 2).Select(i => TestAuthority.Signer(Ca, $"DS {i}")))
             Accepted(await setup.CheckAsync(signer.Der(), Eu(Ca)), setup, signer);
         Assert.Empty(setup.Warnings);
+    }
+
+    /// <summary>Two servers read the slots at the same moment, and each sees room for one more. Only one of the two certificates fits.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task Notices_a_certificate_above_the_limit_when_another_server_takes_the_last_slot_at_the_same_moment(bool block)
+    {
+        var setup = new Setup();
+        setup.Checks = setup.Checks with { BlockAboveLimit = block };
+        var signers = Enumerable.Range(0, 4).Select(i => TestAuthority.Signer(Ca, $"DS {i}")).ToArray();
+        foreach (var signer in signers[..2]) Accepted(await setup.CheckAsync(signer.Der(), Eu(Ca)), setup, signer);
+
+        setup.Store.BeforeNextSlot = async () =>
+        {
+            Accepted(await setup.CheckAsync(signers[2].Der(), Eu(Ca)), setup, signers[2]);
+            Assert.Empty(setup.Warnings); // (control) The third fits.
+        };
+        var fourth = await setup.CheckAsync(signers[3].Der(), Eu(Ca));
+
+        Assert.Equal(block ? ProofFailure.UntrustedIssuer : ProofFailure.None, fourth.Failure);
+        Assert.Contains($"{EuId} used more than 3 new certificates in 30 days", Assert.Single(setup.Warnings), StringComparison.Ordinal);
+        Assert.Contains(Convert.ToHexStringLower(Counted(signers[3].Der())), setup.Warnings[0], StringComparison.Ordinal);
+        // Counted above the limit, unless it was refused. Then it is not known either, so it is refused again.
+        Assert.Equal(block ? 0 : 1, await setup.Store.CountSlotsAsync(Counted(signers[3].Der())));
+        Assert.Equal(fourth.Failure, (await setup.CheckAsync(signers[3].Der(), Eu(Ca))).Failure);
+        Assert.Equal(block ? 2 : 1, setup.Warnings.Count);
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task Two_servers_that_take_slots_at_the_same_moment_are_not_reported_within_the_limit(bool block)
+    {
+        var setup = new Setup();
+        setup.Checks = setup.Checks with { BlockAboveLimit = block };
+        var signers = Enumerable.Range(0, 3).Select(i => TestAuthority.Signer(Ca, $"DS {i}")).ToArray();
+        Accepted(await setup.CheckAsync(signers[0].Der(), Eu(Ca)), setup, signers[0]);
+        setup.Store.BeforeNextSlot = async () => Accepted(await setup.CheckAsync(signers[1].Der(), Eu(Ca)), setup, signers[1]);
+        Assert.Equal(ProofFailure.None, (await setup.CheckAsync(signers[2].Der(), Eu(Ca))).Failure);
+        Assert.Empty(setup.Warnings);
+        Assert.Equal(3, setup.Store.SlotKeys.Count);
+    }
+
+    /// <summary>Its warning was given before it took a slot, so losing one to another server gives no second warning.</summary>
+    [Fact]
+    public async Task Warns_once_about_a_certificate_above_the_limit_that_also_loses_a_slot()
+    {
+        var setup = new Setup();
+        var signers = Enumerable.Range(0, 5).Select(i => TestAuthority.Signer(Ca, $"DS {i}")).ToArray();
+        foreach (var signer in signers[..3]) Accepted(await setup.CheckAsync(signer.Der(), Eu(Ca)), setup, signer);
+        setup.Store.BeforeNextSlot = async () => Accepted(await setup.CheckAsync(signers[3].Der(), Eu(Ca)), setup, signers[3]);
+        Assert.Equal(ProofFailure.None, (await setup.CheckAsync(signers[4].Der(), Eu(Ca))).Failure);
+        Assert.Equal(2, setup.Warnings.Count);
+        foreach (var signer in signers[3..]) Assert.Single(setup.Warnings, w => w.Contains(Convert.ToHexStringLower(Counted(signer.Der())), StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A broken entry of our own issuers cannot say that it lists a certificate, but its key is still never taken for an authority's. A proof's path; for a
+    /// credential without a proof, see <see cref="PlainCredentialTests"/>.
+    /// </summary>
+    [Fact]
+    public async Task Refuses_the_certificate_of_a_broken_entry_of_our_own_issuers_even_if_an_authority_lists_it()
+    {
+        var setup = new Setup();
+        var authority = Issuer(EuId, TestKeys.IssuerCertificate);
+        // (control) The certificate itself could pass as an anchor.
+        Assert.Equal(ProofFailure.None, (await setup.CheckAsync(new OwnSource(setup.Trust(authority)), TestKeys.IssuerCertificate)).Failure);
+        setup.Proofs.Keys.Clear();
+        var own = TestVerifier.Issuer(TestVerifier.IssuerId, [TestKeys.IssuerCertificate], MdocClaim.AgeOver18);
+        foreach (var broken in new[] { own with { AllowedClaims = null! }, own with { Issuer = own.Issuer with { IssuerId = null! } } })
+            Refused(await setup.CheckAsync(new OwnSource(setup.Trust(authority) with { Issuers = [broken] }), TestKeys.IssuerCertificate), setup, ProofFailure.TrustUnavailable);
     }
 
     [Fact]

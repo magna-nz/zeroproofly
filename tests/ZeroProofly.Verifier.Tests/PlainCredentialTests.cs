@@ -28,17 +28,26 @@ public class PlainCredentialTests
     private sealed class MarkStore(ITransactionStore inner, bool fails = false) : ITransactionStore
     {
         public List<(byte[] Key, DateTimeOffset ExpiresAt)> Marks { get; } = [];
+        /// <summary>Each runs once, just before a mark, in this order. For what another server does at the same moment.</summary>
+        public Queue<Func<Task>> BeforeMarks { get; } = [];
         public Task<bool> TryAddAsync(byte[] owner, byte[] key, byte[] value, DateTimeOffset expiresAt, int ownerLimit = 5, CancellationToken ct = default) => inner.TryAddAsync(owner, key, value, expiresAt, ownerLimit, ct);
         public Task RemoveOwnerAsync(byte[] owner, CancellationToken ct = default) => inner.RemoveOwnerAsync(owner, ct);
         public Task<byte[]?> GetAsync(byte[] key, CancellationToken ct = default) => inner.GetAsync(key, ct);
         public Task<byte[]?> TakeAsync(byte[] key, CancellationToken ct = default) => inner.TakeAsync(key, ct);
 
-        public Task<bool> TryMarkUsedAsync(byte[] key, DateTimeOffset expiresAt, CancellationToken ct = default)
+        public async Task<bool> TryMarkUsedAsync(byte[] key, DateTimeOffset expiresAt, CancellationToken ct = default)
         {
             if (fails) throw new StoreFullException();
+            if (BeforeMarks.TryDequeue(out var before)) await before();
             Marks.Add((key, expiresAt));
-            return inner.TryMarkUsedAsync(key, expiresAt, ct);
+            return await inner.TryMarkUsedAsync(key, expiresAt, ct);
         }
+    }
+
+    /// <summary>An app's own trust source, which nothing checks before an answer.</summary>
+    private sealed class OwnSource(TrustSnapshot snapshot) : ITrustSource
+    {
+        public ValueTask<TrustSnapshot> GetAsync(CancellationToken ct = default) => ValueTask.FromResult(snapshot);
     }
 
     private sealed class Revocation(RevocationStatus status) : IRevocationCheck
@@ -53,6 +62,8 @@ public class PlainCredentialTests
         public List<string> Warnings { get; } = [];
         public TrustSnapshot Trust { get; set; }
         public bool WithStore { get; init; } = true;
+        /// <summary>Gives <see cref="Trust"/> as an app's own source would, without the checks of <see cref="StaticTrustSource"/>.</summary>
+        public bool Unchecked { get; set; }
         public IZeroKnowledgeProofs Proofs { get; init; } = new PretendProofs();
 
         public Setup(bool storeFails = false, RevocationStatus revocation = RevocationStatus.NotRevoked)
@@ -66,7 +77,7 @@ public class PlainCredentialTests
         }
 
         public Task<ProofResult> CheckAsync(byte[] response, ProofPolicy? policy = null, byte[]? transcript = null, bool allowPlain = true) =>
-            new AnswerChecker(new StaticTrustSource(Trust), Clock, Proofs, WithStore ? new UsedCredentials(Used, "shop.example") : null)
+            new AnswerChecker(Unchecked ? new OwnSource(Trust) : new StaticTrustSource(Trust), Clock, Proofs, WithStore ? new UsedCredentials(Used, "shop.example") : null)
                 .CheckIsoAsync(policy ?? TestVerifier.Over18, transcript ?? Transcript, response, relayProtected: true, TestContext.Current.CancellationToken, allowPlain);
     }
 
@@ -231,6 +242,27 @@ public class PlainCredentialTests
         Accepted(await setup.CheckAsync(await ValidAsync())); // (control) Another credential of the same batch.
     }
 
+    /// <summary>Anyone can write an ECDSA signature again as (r, n - s). It still holds, so the credential's bytes differ, but it is the same credential.</summary>
+    [Fact]
+    public async Task Refuses_a_second_use_with_the_issuers_signature_written_again()
+    {
+        var device = NewDevice();
+        var credential = Eu.CreateCredential(MdocClaim.AgeOver18, device.PublicKey, Dates);
+        var signature = IssuerSignature(credential);
+        var n = System.Numerics.BigInteger.Parse("0FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", System.Globalization.NumberStyles.HexNumber);
+        var s = (n - new System.Numerics.BigInteger(signature.AsSpan(32), isUnsigned: true, isBigEndian: true)).ToByteArray(isUnsigned: true, isBigEndian: true);
+        var again = credential.ToArray();
+        var at = credential.AsSpan().IndexOf(signature) + 32;
+        again.AsSpan(at, 32).Clear();
+        s.CopyTo(again, at + 32 - s.Length);
+        Assert.NotEqual(credential, again);
+
+        Accepted(await new Setup().CheckAsync(await ShowAsync(again, device))); // (control) It holds.
+        var setup = new Setup();
+        Accepted(await setup.CheckAsync(await ShowAsync(credential, device)));
+        Assert.Equal(ProofFailure.AlreadyUsed, (await setup.CheckAsync(await ShowAsync(again, device))).Failure);
+    }
+
     [Fact]
     public async Task Remembers_a_credential_only_as_a_hash_until_it_ends()
     {
@@ -254,6 +286,74 @@ public class PlainCredentialTests
         setup.Trust = TestVerifier.Trusting(TestKeys.IssuerCertificate, MdocClaim.AgeOver18);
         Assert.Equal(ProofFailure.ProfileViolation, (await setup.CheckAsync(await ShowAsync(credential, device))).Failure);
         Assert.Empty(setup.Used.Marks);
+    }
+
+    /// <summary>
+    /// Also where our own issuer's entry is broken, so that it cannot say that it lists the certificate, and an authority's issuer lists the same one. The key
+    /// is still ours.
+    /// </summary>
+    [Fact]
+    public async Task Never_takes_a_credential_from_a_broken_entry_of_our_own_issuers()
+    {
+        var device = NewDevice();
+        var response = await ShowAsync(await IssuerSigned.CreateAsync(TestKeys.CertifiedIssuer, MdocClaim.AgeOver18, device.PublicKey, ValidityPeriod.For(TestKeys.Now, 2)), device);
+        var own = TestVerifier.Issuer(TestVerifier.IssuerId, [TestKeys.IssuerCertificate], MdocClaim.AgeOver18);
+        var authority = new AuthorityIssuer(Eu.IssuerId, new HashSet<MdocClaim> { MdocClaim.AgeOver18 }, [TestKeys.IssuerCertificate]);
+        foreach (var broken in new[] { own with { AllowedClaims = null! }, own with { Issuer = own.Issuer with { IssuerId = null! } } })
+        {
+            var setup = new Setup { Unchecked = true };
+            setup.Trust = setup.Trust with { Issuers = [broken], AuthorityIssuers = [authority] };
+            Assert.Equal(ProofFailure.TrustUnavailable, (await setup.CheckAsync(response)).Failure);
+            Assert.Empty(setup.Used.Marks);
+            setup.Trust = setup.Trust with { Issuers = [] }; // (control) Nothing else refuses it.
+            Accepted(await setup.CheckAsync(response));
+        }
+    }
+
+    /// <summary>A certificate that an app's own trust source left empty is not the wallet's fault, and stops nobody else.</summary>
+    [Fact]
+    public async Task A_missing_certificate_of_our_own_issuers_changes_nothing()
+    {
+        var setup = new Setup { Unchecked = true };
+        setup.Trust = setup.Trust with { Issuers = [TestVerifier.Issuer(TestVerifier.IssuerId, [null!], MdocClaim.AgeOver18)] };
+        Accepted(await setup.CheckAsync(await ValidAsync()));
+    }
+
+    /// <summary>Both answers look before either marks. The mark itself is atomic, so exactly one is accepted.</summary>
+    [Fact]
+    public async Task Accepts_a_credential_once_when_two_answers_show_it_at_the_same_moment()
+    {
+        var setup = new Setup();
+        var response = await ValidAsync();
+        ProofResult? other = null;
+        setup.Used.BeforeMarks.Enqueue(async () => other = await setup.CheckAsync(response));
+        Assert.Equal(ProofFailure.AlreadyUsed, (await setup.CheckAsync(response)).Failure);
+        Accepted(other!);
+    }
+
+    /// <summary>What SPEC.md section 7 says of the store, which is atomic for one key only: each uses one up, so both are refused, and neither is accepted twice.</summary>
+    [Fact]
+    public async Task Refuses_both_of_two_answers_that_mark_the_same_two_credentials_in_another_order_at_the_same_moment()
+    {
+        var setup = new Setup();
+        var used = new UsedCredentials(setup.Used, "shop.example");
+        var (a, b) = (new UsedMark("AB", TestKeys.Now.AddDays(1)), new UsedMark("CD", TestKeys.Now.AddDays(1)));
+        var (halfWay, goOn) = (new TaskCompletionSource(), new TaskCompletionSource());
+        Task? second = null;
+        setup.Used.BeforeMarks.Enqueue(() => // The first answer has looked for both, and marks neither yet.
+        {
+            second = PlainChecker.MarkUsedAsync(used, [b, a], default);
+            return halfWay.Task;
+        });
+        setup.Used.BeforeMarks.Enqueue(() => Task.CompletedTask); // The second marks its first,
+        setup.Used.BeforeMarks.Enqueue(() => // and waits before its other.
+        {
+            halfWay.SetResult();
+            return goOn.Task;
+        });
+        var first = await Assert.ThrowsAsync<FailedException>(() => PlainChecker.MarkUsedAsync(used, [a, b], default));
+        goOn.SetResult();
+        Assert.Equal((ProofFailure.AlreadyUsed, ProofFailure.AlreadyUsed), (first.Failure, (await Assert.ThrowsAsync<FailedException>(() => second!)).Failure));
     }
 
     [Fact]

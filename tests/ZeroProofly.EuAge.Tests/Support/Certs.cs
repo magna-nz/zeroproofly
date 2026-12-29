@@ -11,7 +11,8 @@ internal static class Certs
     public static readonly DateTimeOffset NotAfter = Lists.ReadAt.AddYears(2);
 
     /// <summary>A self-signed authority (CA=true) with a P-256 key.</summary>
-    public static X509Certificate2 Authority(string name = "Test CA", string? crl = null, X509Certificate2? signedBy = null, string? issuerAt = null)
+    /// <param name="extra">An extension of any content.</param>
+    public static X509Certificate2 Authority(string name = "Test CA", string? crl = null, X509Certificate2? signedBy = null, string? issuerAt = null, X509Extension? extra = null)
     {
         var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest($"CN={name}", key, HashAlgorithmName.SHA256);
@@ -19,16 +20,18 @@ internal static class Certs
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
         Add(request, crl, issuerAt);
+        if (extra is not null) request.CertificateExtensions.Add(extra);
         return signedBy is null ? request.CreateSelfSigned(NotBefore, NotAfter) : Issue(request, signedBy).CopyWithPrivateKey(key);
     }
 
     /// <summary>The same self-signed authority, renewed: the same name and key, in another certificate.</summary>
-    public static X509Certificate2 Renewed(X509Certificate2 authority, string? crl = null)
+    /// <param name="name">Its name written in another way, such as in capitals. The same if not given.</param>
+    public static X509Certificate2 Renewed(X509Certificate2 authority, string? crl = null, string? name = null)
     {
         // A copy of the key, as the platform's key in the certificate cannot always sign again and again.
         var key = ECDsa.Create();
         key.ImportPkcs8PrivateKey(authority.GetECDsaPrivateKey()!.ExportPkcs8PrivateKey(), out _);
-        var request = new CertificateRequest(authority.SubjectName, key, HashAlgorithmName.SHA256);
+        var request = new CertificateRequest(name is null ? authority.SubjectName : new X500DistinguishedName($"CN={name}"), key, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
@@ -114,6 +117,18 @@ internal static class Certs
             new Org.BouncyCastle.Asn1.X509.IssuingDistributionPoint(name, false, onlyAuthorities, null, false, false));
         var key = Org.BouncyCastle.Security.PrivateKeyFactory.CreateKey(issuer.GetECDsaPrivateKey()!.ExportPkcs8PrivateKey());
         return generator.Generate(new Org.BouncyCastle.Crypto.Operators.Asn1SignatureFactory("SHA256WITHECDSA", key)).GetEncoded();
+    }
+
+    /// <summary>A revocation list with an entry that has no date, rightly signed. It is read only when a certificate is looked for.</summary>
+    public static byte[] DamagedCrl(X509Certificate2 issuer, DateTimeOffset thisUpdate, DateTimeOffset nextUpdate)
+    {
+        var good = Org.BouncyCastle.Asn1.X509.CertificateList.GetInstance(Crl(issuer, thisUpdate, nextUpdate, issuer));
+        var parts = Org.BouncyCastle.Asn1.Asn1Sequence.GetInstance(good.TbsCertList.ToAsn1Object()).ToArray();
+        var entries = Array.FindIndex(parts, p => p is Org.BouncyCastle.Asn1.Asn1Sequence { Count: > 0 } s && s[0] is Org.BouncyCastle.Asn1.Asn1Sequence { Count: >= 2 } e && e[0] is Org.BouncyCastle.Asn1.DerInteger);
+        parts[entries] = new Org.BouncyCastle.Asn1.DerSequence(new Org.BouncyCastle.Asn1.DerSequence(Org.BouncyCastle.Asn1.DerInteger.One));
+        var signed = new Org.BouncyCastle.Asn1.DerSequence(parts);
+        var signature = issuer.GetECDsaPrivateKey()!.SignData(signed.GetDerEncoded(), HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        return new Org.BouncyCastle.Asn1.DerSequence(signed, good.SignatureAlgorithm, new Org.BouncyCastle.Asn1.DerBitString(signature)).GetDerEncoded();
     }
 
     /// <summary>The addresses of its lists, as text.</summary>

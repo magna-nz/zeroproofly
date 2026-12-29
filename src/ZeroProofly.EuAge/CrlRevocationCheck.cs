@@ -36,9 +36,9 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     /// <summary>
     /// Lists, and issuers' certificates, held at most. When full, one whose fetch ended without ever giving anything usable, and that no watched
     /// certificate needs, makes room: it holds nothing, so any key may take its place. If there is none, a list that names no certificate is given up,
-    /// from the issuer's key that holds the most lists among those that can give one up, if it holds at least two more than the key that asks
-    /// (<see cref="MostHeld"/>). A list that names a certificate is never given up, so a full table can refuse a new list, but making room never
-    /// forgets that a certificate is revoked.
+    /// from the keys that hold at least two more lists than the key that asks: first one that no watched certificate needs, then from the key that
+    /// holds the most (<see cref="MostHeld"/>). A list that names a certificate is never given up, so a full table can refuse a new list, but making
+    /// room never forgets that a certificate is revoked.
     /// </summary>
     internal const int MaxEntries = 200; // With lists of up to 5 MB, about 1 GB at most.
     /// <summary>Lists held at most for one issuer's key, so that one issuer, whose certificates can name any number of addresses, cannot fill the table.</summary>
@@ -57,7 +57,10 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _oneAtATime = new(1, 1);
     private int _added;
-    /// <summary>Held while an entry is asked for, and while the cleanup removes one, so that it never removes one just asked for.</summary>
+    /// <summary>
+    /// Held while an entry is asked for, while the cleanup removes one, and while a refresh takes one to fetch (<see cref="Claim"/>), so that none is
+    /// removed just as it is asked for or fetched.
+    /// </summary>
     private readonly Lock _gate = new();
     /// <summary>One marking of <see cref="ListEntry.Needed"/> at a time, so that an older one cannot overwrite what a newer one found.</summary>
     private readonly Lock _marking = new();
@@ -377,9 +380,10 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
                     // By the marks of the last refresh or Watch, so that no signature is checked here. Such an entry holds nothing, so any key may take
                     // its place, whatever it holds itself.
                     var room = entries.Where(e => e.Value.Tried && !e.Value.HasGiven && IsFree(e.Value)).OrderBy(e => e.Value.LastAsked).FirstOrDefault();
-                    // Every one gave something, or is needed: a list that names no certificate is given up, from the key with the most lists among
-                    // those that can give one up, if it holds at least two more than the key that asks. So several keys cannot fill the table together
-                    // with lists that name nothing, two keys do not pass one list back and forth, and no revocation is forgotten.
+                    // Every one gave something, or is needed: a list that names no certificate is given up, from the keys that hold at least two more
+                    // lists than the key that asks, one that no watched certificate needs first, then from the key with the most. So several keys
+                    // cannot fill the table together with lists that name nothing, two keys do not pass one list back and forth, and no revocation
+                    // is forgotten.
                     if (room.Value is null && sameIssuer is not null) room = MostHeld(entries, mine);
                     if (room.Value is null || !entries.TryRemove(room)) return null;
                 }

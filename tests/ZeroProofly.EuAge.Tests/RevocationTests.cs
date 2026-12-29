@@ -1161,6 +1161,7 @@ public class RevocationTests
         var world = new World();
         var others = await FillAsync(world);
         world.Check.Watch(others.Select(a => a.RawData)); // All of them are then needed.
+        await world.Check.RefreshAsync(Ct); // Every one is tried and gives nothing, so one of them, needed, must give up its place below.
         CrlRevocationCheck.Verified = 0;
         Assert.Equal(RevocationStatus.Unknown, await world.StatusAsync(world.Signer(crl: "http://crl.example/new.crl")));
         Assert.True(CrlRevocationCheck.Verified < 5, $"{CrlRevocationCheck.Verified} signatures were checked.");

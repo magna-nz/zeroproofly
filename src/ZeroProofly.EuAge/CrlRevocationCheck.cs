@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Org.BouncyCastle.Asn1;
 using Org.BouncyCastle.Asn1.X509;
 using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Math.EC;
 using Org.BouncyCastle.X509;
 using Org.BouncyCastle.X509.Extension;
 using ZeroProofly.Core.Trust;
@@ -255,21 +256,27 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     /// <summary>The issuer's name, as it is written, and key, which its lists are checked against.</summary>
     private static string IssuerId(BcCertificate issuer) => Convert.ToHexString(SHA256.HashData([.. issuer.SubjectDN.GetDerEncoded(), .. KeyBytes(issuer)]));
 
-    /// <summary>The issuer's key alone, so that one issuer cannot count as several by writing its name, or its key's point, in several ways.</summary>
+    /// <summary>The issuer's key alone, so that one issuer cannot count as several by writing its name, or an elliptic curve key, in several ways.</summary>
     private static string IssuerKey(BcCertificate issuer) => Convert.ToHexString(SHA256.HashData(KeyBytes(issuer)));
 
-    /// <summary>An elliptic curve key's point in full, also if it is written compressed. Any other key as it is written, without its algorithm.</summary>
+    /// <summary>
+    /// What a signature is checked with, so that two issuers are the same only if the same private key signs for both. An elliptic curve key is the same
+    /// however its point and curve are written, but never by its point alone: anyone can make a curve on which they have a private key for another's
+    /// point. Any other key is taken as it is written, with its algorithm and parameters.
+    /// </summary>
     private static byte[] KeyBytes(BcCertificate issuer)
     {
         try
         {
-            if (issuer.GetPublicKey() is ECPublicKeyParameters key) return key.Q.GetEncoded(compressed: false);
+            if (issuer.GetPublicKey() is ECPublicKeyParameters { Parameters: { } on } key && ECAlgorithms.IsFpCurve(on.Curve))
+                return new DerSequence(new DerInteger(on.Curve.Field.Characteristic), new DerInteger(on.Curve.A.ToBigInteger()), new DerInteger(on.Curve.B.ToBigInteger()),
+                    new DerOctetString(on.G.GetEncoded(compressed: false)), new DerInteger(on.N), new DerOctetString(key.Q.GetEncoded(compressed: false))).GetDerEncoded();
         }
         catch (Exception)
         {
             // It cannot be read, so it verifies nothing. One such certificate must not stop others from being watched.
         }
-        return issuer.CertificateStructure.SubjectPublicKeyInfo.PublicKey.GetBytes();
+        return issuer.CertificateStructure.SubjectPublicKeyInfo.GetDerEncoded();
     }
 
     /// <summary>The entries for the certificate's lists, from this issuer. Each is added if it is new and there is room.</summary>

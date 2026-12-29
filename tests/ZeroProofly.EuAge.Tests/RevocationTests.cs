@@ -626,6 +626,33 @@ public class RevocationTests
         Assert.Equal(RevocationStatus.NotRevoked, await world.StatusAsync(same, stranger));
     }
 
+    /// <summary>
+    /// Anyone can make a key with another's point, by choosing the curve's generator (as in CVE-2020-0601). A listed certificate can name such an issuer
+    /// by its address. It is another issuer, so it neither revokes the real one's certificates, nor takes the places of its lists.
+    /// </summary>
+    [Theory]
+    [InlineData(false)] // Its own list names the real one's certificate.
+    [InlineData(true)] // It asks for the real one's list first, and for as many others as an issuer may have.
+    public async Task An_issuer_with_anothers_name_and_point_on_another_curve_is_another_issuer(bool takesPlaces)
+    {
+        const string at = "http://ca.example/copy.cer", list = "http://crl.example/copy.crl";
+        var world = new World();
+        var copy = new Certs.SamePoint(world.Authority);
+        var (revoked, fine) = (world.Signer(), world.Signer());
+        world.Web.Serve(at, copy.Certificate());
+        world.Web.Serve(list, copy.Crl(Lists.ReadAt.AddHours(-1), Lists.ReadAt.AddDays(7), fine));
+        world.Serve(revoked);
+        var listed = copy.Signer(takesPlaces ? $"{Address} {Many(CrlRevocationCheck.MaxListsPerIssuer, "copy")}" : list, at);
+        await world.Check.CheckAsync(listed, null, Ct);
+        await world.Check.RefreshAsync(Ct);
+        Assert.Contains(takesPlaces ? Address : list, world.Web.Asked); // The copy's certificate was accepted as the issuer of what it signed.
+        Assert.Equal(takesPlaces ? RevocationStatus.Unknown : RevocationStatus.NotRevoked, await world.Check.CheckAsync(listed, null, Ct));
+
+        await world.CheckTwiceAsync(revoked);
+        Assert.Equal(RevocationStatus.Revoked, await world.StatusAsync(revoked));
+        Assert.Equal(RevocationStatus.NotRevoked, await world.StatusAsync(fine));
+    }
+
     /// <summary>With as many lists as it may have, so that none is fetched for the other way of writing its key.</summary>
     [Fact]
     public async Task A_list_held_from_an_issuer_counts_when_its_key_is_written_in_another_way()

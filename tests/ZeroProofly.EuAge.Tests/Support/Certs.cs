@@ -136,6 +136,62 @@ internal static class Certs
         }
     }
 
+    /// <summary>
+    /// An authority with the name and the point of another's key, but whose curve has that point as its generator, so that its private key is 1. Its
+    /// certificate and lists verify with its own key only.
+    /// </summary>
+    public sealed class SamePoint
+    {
+        private readonly Org.BouncyCastle.X509.X509Certificate _copied;
+        private readonly Org.BouncyCastle.Crypto.Operators.Asn1SignatureFactory _signer;
+        private readonly Org.BouncyCastle.Crypto.Parameters.ECPublicKeyParameters _key;
+
+        public SamePoint(X509Certificate2 copied)
+        {
+            _copied = new Org.BouncyCastle.X509.X509CertificateParser().ReadCertificate(copied.RawData);
+            var real = (Org.BouncyCastle.Crypto.Parameters.ECPublicKeyParameters)_copied.GetPublicKey();
+            var domain = new Org.BouncyCastle.Crypto.Parameters.ECDomainParameters(real.Parameters.Curve, real.Q, real.Parameters.N, real.Parameters.H);
+            _key = new(real.Q, domain);
+            _signer = new("SHA256WITHECDSA", new Org.BouncyCastle.Crypto.Parameters.ECPrivateKeyParameters(Org.BouncyCastle.Math.BigInteger.One, domain));
+        }
+
+        public byte[] Certificate() => Make(_copied.SubjectDN, _key, null, null);
+
+        /// <summary>A certificate that it signed.</summary>
+        public byte[] Signer(string crl, string issuerAt)
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            return Make(new Org.BouncyCastle.Asn1.X509.X509Name("CN=Its signer"), Org.BouncyCastle.Security.PublicKeyFactory.CreateKey(key.ExportSubjectPublicKeyInfo()), crl, issuerAt);
+        }
+
+        public byte[] Crl(DateTimeOffset thisUpdate, DateTimeOffset nextUpdate, params X509Certificate2[] revoked)
+        {
+            var generator = new Org.BouncyCastle.X509.X509V2CrlGenerator();
+            generator.SetIssuerDN(_copied.SubjectDN);
+            generator.SetThisUpdate(thisUpdate.UtcDateTime);
+            generator.SetNextUpdate(nextUpdate.UtcDateTime);
+            foreach (var certificate in revoked)
+                generator.AddCrlEntry(new Org.BouncyCastle.Math.BigInteger(1, certificate.SerialNumberBytes.ToArray()), thisUpdate.UtcDateTime, 0);
+            return generator.Generate(_signer).GetEncoded();
+        }
+
+        private byte[] Make(Org.BouncyCastle.Asn1.X509.X509Name subject, Org.BouncyCastle.Crypto.AsymmetricKeyParameter key, string? crl, string? issuerAt)
+        {
+            var generator = new Org.BouncyCastle.X509.X509V3CertificateGenerator();
+            generator.SetSerialNumber(Org.BouncyCastle.Math.BigInteger.ValueOf(7));
+            generator.SetIssuerDN(_copied.SubjectDN);
+            generator.SetSubjectDN(subject);
+            generator.SetNotBefore(NotBefore.UtcDateTime);
+            generator.SetNotAfter(NotAfter.UtcDateTime);
+            generator.SetPublicKey(key);
+            if (crl is not null) Copy(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension(crl.Split(' ')));
+            if (issuerAt is not null) Copy(new X509AuthorityInformationAccessExtension(null, [issuerAt]));
+            return generator.Generate(_signer).GetEncoded();
+
+            void Copy(X509Extension e) => generator.AddExtension(new Org.BouncyCastle.Asn1.DerObjectIdentifier(e.Oid!.Value!), false, Org.BouncyCastle.Asn1.Asn1Object.FromByteArray(e.RawData));
+        }
+    }
+
     /// <summary>A revocation list with an entry that has no date, rightly signed.</summary>
     public static byte[] DamagedCrl(X509Certificate2 issuer, DateTimeOffset thisUpdate, DateTimeOffset nextUpdate)
     {

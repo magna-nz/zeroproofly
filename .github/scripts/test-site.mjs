@@ -16,6 +16,7 @@ assert.deepEqual(found.map(panel => panel.id), numbers);
 assert.deepEqual([...html.matchAll(/<a class="seq-step [^"]*" href="#([^"]+)">/g)].map(m => m[1]), numbers);
 assert.equal(html.split('<div class="seq">').length, 2);
 assert.ok(html.indexOf('<script src="site.js"></script>') > html.indexOf('id="step-10"'));
+assert.ok(readFileSync(new URL("site.css", docs), "utf8").includes("\n.seq-on .seq-panel:not(.seq-open) { display: none; }\n"));
 
 const Row = 60, Top = 1000; // Pixels. The diagram starts 1000 down the page, and is 600 high.
 
@@ -33,7 +34,11 @@ function openPage({ wide = false, hash = "", historyFails = false, screen = 700,
     removeAttribute(name) { delete this.attributes[name]; }
     addEventListener(name, listener) { this.listeners[name] = listener; }
     appendChild(child) { child.parent = this; }
-    focus() { if (this.names.has("seq-step") || "tabIndex" in this) page.focused = this; }
+    focus() {
+      if (!this.names.has("seq-step") && !("tabIndex" in this)) return;
+      page.focused = this;
+      listeners.focusin?.({ target: this });
+    }
     closest() { return this; }
     getBoundingClientRect() { return this.place(); }
   }
@@ -68,7 +73,8 @@ function openPage({ wide = false, hash = "", historyFails = false, screen = 700,
     matchMedia: () => ({ matches: true }),
   };
   const document = {
-    querySelector: selector => selector === ".seq" ? seq : null, querySelectorAll: () => [], addEventListener() {},
+    querySelector: selector => selector === ".seq" ? seq : null, querySelectorAll: () => [],
+    addEventListener: (name, listener) => { listeners[name] = listener; },
     getElementById: id => panels.find(p => p.id === id),
     get activeElement() { return page.focused; },
     createElement: name => { const made = new Element(); if (name === "button") buttons.push(made); return made; },
@@ -83,8 +89,15 @@ function openPage({ wide = false, hash = "", historyFails = false, screen = 700,
     seq, steps, panels, buttons, click,
     step: n => steps[n - 1], panel: n => panels[n - 1],
     press: label => { const button = buttons.find(b => b.textContent === label); assert.ok(!button.disabled); button.listeners.click(); },
-    // In the order that Chrome does it.
-    goBack: () => { page.entries.pop(); listeners.popstate?.(); page.focused = null; listeners.hashchange(); },
+    // Chrome clears the focus after popstate, and Safari before it.
+    goBack: ({ safari = false } = {}) => {
+      page.entries.pop();
+      if (safari) page.focused = null;
+      listeners.popstate?.();
+      page.focused = null;
+      listeners.hashchange();
+    },
+    focusOutside: () => Object.assign(new Element(), { tabIndex: 0 }).focus(),
     // Exactly one step is open, and everything that says so agrees.
     open() {
       const which = list => list.flatMap((yes, i) => yes ? [i + 1] : []);
@@ -148,24 +161,40 @@ const tests = {
     assert.deepEqual([back.disabled, next.disabled], [false, true]);
   },
   "the browser's back button returns from a link in the text"() {
-    const page = openPage();
-    page.click(page.link(4, 3));
-    assert.deepEqual([page.open(), page.entries], [3, ["#step-4", "#step-3"]]);
-    page.goBack();
-    assert.equal(page.open(), 4);
-    page.click(page.step(8));
-    page.click(page.link(8, 7));
-    assert.deepEqual([page.open(), page.entries], [7, ["#step-8", "#step-7"]]);
-    assert.equal(page.focused, page.panel(7).heading);
-    page.goBack();
-    assert.equal(page.open(), 8);
-    assert.equal(page.focused, page.panel(8).heading); // Not in the text that closed.
+    for (const safari of [false, true]) {
+      const page = openPage();
+      page.click(page.link(4, 3));
+      assert.deepEqual([page.open(), page.entries], [3, ["#step-4", "#step-3"]]);
+      page.goBack({ safari });
+      assert.equal(page.open(), 4);
+      page.click(page.step(8));
+      page.click(page.link(8, 7));
+      assert.deepEqual([page.open(), page.entries], [7, ["#step-8", "#step-7"]]);
+      assert.equal(page.focused, page.panel(7).heading);
+      page.goBack({ safari });
+      assert.equal(page.open(), 8);
+      assert.equal(page.focused, page.panel(8).heading); // Not in the text that closed.
+    }
   },
   "the focus stays where it is if it was not in the diagram"() {
     const page = openPage({ hash: "#step-2" });
     page.entries.push("#step-3", "");
     page.goBack();
     assert.deepEqual([page.open(), page.focused], [3, null]);
+    // Nor if it was there once.
+    page.click(page.step(4));
+    page.click(page.link(4, 3));
+    page.focusOutside();
+    page.goBack();
+    assert.deepEqual([page.open(), page.focused], [4, null]);
+  },
+  "going back to a step that is still open does not move the page"() {
+    const page = openPage();
+    page.click(page.step(8));
+    page.entries.push("#checking");
+    page.scroll = 5000;
+    page.goBack();
+    assert.deepEqual([page.open(), page.scroll], [8, 5000]);
   },
   "a step opens even if the address cannot change"() {
     const page = openPage({ historyFails: true });

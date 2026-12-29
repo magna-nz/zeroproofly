@@ -176,11 +176,7 @@
       if (how) { setAddress(from, how); }
     };
 
-    // So that a link to a step, such as how-it-works.html#step-7, opens it.
-    var openFromAddress = function (moveFocus) {
-      var index = seqSteps.findIndex(function (step) { return step.hash === window.location.hash; });
-      if (index >= 0) { chooseStep(index, null, moveFocus); }
-    };
+    var stepInAddress = function () { return seqSteps.findIndex(function (step) { return step.hash === window.location.hash; }); };
     seq.addEventListener('click', function (e) {
       var link = e.target.closest('a[href^="#step-"]');
       if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) { return; }
@@ -188,14 +184,18 @@
       var isStep = link.classList.contains('seq-step');
       chooseStep(seqSteps.findIndex(function (step) { return step.hash === link.hash; }), isStep ? 'replace' : 'push', !isStep);
     });
-    // If the focus is in the text that now closes, it goes to the text that opens. Ask at popstate, because browsers then clear the focus
-    // before hashchange.
-    var hadFocus = false;
-    window.addEventListener('popstate', function () { hadFocus = seq.contains(document.activeElement); });
-    window.addEventListener('hashchange', function () { openFromAddress(hadFocus); });
+    // If the focus is in the text that now closes, it goes to the text that opens. Browsers clear the focus before this event, so remember
+    // where it last went. If the step is open already, the browser alone puts the page where it was.
+    var focusInside = false;
+    document.addEventListener('focusin', function (e) { focusInside = seq.contains(e.target); });
+    window.addEventListener('hashchange', function () {
+      var index = stepInAddress();
+      if (index >= 0 && index !== seqAt) { chooseStep(index, null, focusInside); }
+    });
     seq.classList.add('seq-on');
     openStep(seqAt);
-    openFromAddress(false);
+    // So that a link to a step, such as how-it-works.html#step-7, opens it.
+    if (stepInAddress() >= 0) { chooseStep(stepInAddress(), null, false); }
   }
 
   /* ---------------- syntax highlighting ---------------- */

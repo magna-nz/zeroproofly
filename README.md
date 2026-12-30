@@ -7,6 +7,7 @@
     <a href="https://www.nuget.org/packages/ZeroProofly.Verifier.AspNetCore"><img src="https://img.shields.io/nuget/vpre/ZeroProofly.Verifier.AspNetCore?color=14264a" alt="Newest version on NuGet" /></a>
     <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-14264a" alt="MIT licence" /></a>
+    <a href="https://magna-nz.github.io/zeroproofly/what-people-see.html"><img src="https://img.shields.io/badge/wallets-EU%20age%20app%20%C2%B7%20Multipaz-14264a" alt="Works with the EU's age verification app and Multipaz's wallet" /></a>
   </p>
   <p><a href="https://magna-nz.github.io/zeroproofly/">Documentation</a> · <a href="STATUS.md">Status</a> · <a href="SPEC.md">Specification</a></p>
   <img src="docs/how-it-works.gif" alt="Animation in five steps. A bank checks its own records and gives Alice's wallet a signed credential that says over 18. A wine shop asks if she is over 18. She agrees, and her wallet makes a new proof. The shop learns only that the answer is yes and that her bank signed it. Another site gets a different proof, and nothing in the two proofs shows that both came from Alice." width="820" />

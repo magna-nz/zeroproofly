@@ -2,7 +2,7 @@
 
 A site in any language can ask a visitor's wallet for a proof, such as a proof of being over 18, without writing any .NET. The verifier runs beside the site as a program of its own, in a container. The site adds a form to a page, and one route.
 
-**Preview, and not in a release.** The first release that has the service publishes its image as `ghcr.io/magna-nz/zeroproofly-verifier`. Until then you build it from this folder. Our own test wallet app answers it with real proofs, on an Android emulator, in [the Android test](../interop/android/README.md). Multipaz's own wallet app and the EU's app have answered it through Chrome, [by hand](../design/verifier-service.md#with-two-wallet-apps-and-chrome-by-hand-30-december-2026), in test builds on an emulator. No real phone has. No outside security expert has reviewed it. [SPEC.md section 14](../SPEC.md#14-a-verifier-that-runs-beside-the-app) has the rules, and [the design note](../design/verifier-service.md) the reasons.
+**Preview.** Each release publishes its image as `ghcr.io/magna-nz/zeroproofly-verifier`, from 0.4.0. Our own test wallet app answers it with real proofs, on an Android emulator, in [the Android test](../interop/android/README.md). Multipaz's own wallet app and the EU's app have answered it through Chrome, [by hand](../design/verifier-service.md#with-two-wallet-apps-and-chrome-by-hand-30-december-2026), in test builds on an emulator. No real phone has. No outside security expert has reviewed it. [SPEC.md section 14](../SPEC.md#14-a-verifier-that-runs-beside-the-app) has the rules, and [the design note](../design/verifier-service.md) the reasons.
 
 ## How it fits
 
@@ -141,7 +141,7 @@ Each release publishes the image, with the release's version as its tag, and `la
 docker pull ghcr.io/magna-nz/zeroproofly-verifier:latest
 ```
 
-Name a version in place of `latest` where you run it, so that an update is a step of your own. No release has the service yet. Until one has, build the image from the top of the repository:
+Name a version in place of `latest` where you run it, so that an update is a step of your own. The first release with the image is 0.4.0. You can also build it yourself, from the top of the repository:
 
 ```sh
 docker build --platform linux/amd64 -f service/Dockerfile -t zeroproofly-verifier .

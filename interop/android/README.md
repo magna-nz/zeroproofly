@@ -94,5 +94,5 @@ The test build of the app is 16 MB. It holds the proof code for two kinds of pro
 - A button in a real browser that opens the app, and the way back to the site. The test opens the links with `adb`, and reads the address that the app would go back to.
 - Android closing the app while it makes a proof, a full phone, a bad network, and refills.
 - The app's release build, which nobody needs.
-- The verifier service through a browser's Digital Credentials API, or with more than one check.
+- The verifier service through a browser's Digital Credentials API, or with more than one check. Chrome and two wallet apps of others were tried with the service [by hand](../../design/verifier-service.md#with-two-wallet-apps-and-chrome-by-hand-30-december-2026).
 - iPhones, and wallet apps that people use. Two were tried [by hand](../../design/eu-age-trust.md#both-wallets-on-an-emulator-28-december-2026), in test builds on an emulator, and their released apps [on a real phone](../../design/eu-age-trust.md#both-wallets-on-a-real-phone-28-december-2026).

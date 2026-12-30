@@ -302,4 +302,39 @@ The owner asked for a test on emulators. Until then only the pretend wallet had 
 - **The service's part runs after the measurements,** so the numbers in the Android test's README stay those of the app and our own checker.
 - **`interop/android/run` builds the image each time,** as `zeroproofly-verifier:interop`. So it tests the source as it is.
 - **The `android` workflow now also runs when `service/` changes.** It has not run with the service yet.
-- **Not done: Multipaz's own app, the EU's app and Chrome.** Those apps trust only public certificates, so the service would have to be at a public HTTPS address. That needs a tunnel, which the owner decides.
+- **Multipaz's own app, the EU's app and Chrome are not in this test.** Those apps trust only public certificates, so the service has to be at a public HTTPS address. They were tried by hand, as below.
+
+### With two wallet apps and Chrome, by hand, 30 December 2026
+
+The owner asked for this too. It was done once, by hand. No test repeats it.
+
+The service ran as in the Android test: the built image, not in development, with a key from its own `new-key`, a Redis, the example's `nginx.conf` and the example's shop in PHP. It trusted one test issuer of ours for `age_over_18`, and `EuAgeList` was `test`. A temporary tunnel gave the shop a public HTTPS address. It is closed now.
+
+The phone was a copy of the Android 17 emulator [of 28 December](eu-age-trust.md#both-wallets-on-an-emulator-28-december-2026), with Google Play. Chrome updated itself before the first press, to 159.0.8154.112. Play services was 26.49.34.
+
+**Multipaz's own wallet app**, the development build "Multipaz Wallet Dev" `2026.W51.1-186`:
+
+| Step | Result |
+|---|---|
+| Collect "over 18" from a test issuer of ours, at a public address | **Passed** |
+| Press the shop's button in Chrome. The page's script asks through the Digital Credentials API | **Passed**, twice. Chrome asks "Do you trust this site with your data?", Android offers the credential, and the app names the shop's address. The shop says "You have shown that you are over 18." |
+| Press again after closing Chrome's question, so that the form is sent as usual and the service answers with an `openid4vp://` link | **Passed.** Chrome asks the same question before it opens the app. The app says "Unknown website", sends its answer to the service, and opens the service's return page in a new tab of Chrome. The shop says yes |
+
+**The EU's app**, the debug build of `2026.11-1`, through the Digital Credentials API:
+
+| Step | Result |
+|---|---|
+| Answer with a credential from an issuer that is on no list | **Refused, as it should be:** `UntrustedIssuer` in the service's log, and the shop says "That did not show that you are over 18." |
+| Answer with a credential from the EU's test issuer, which is on the EU's test list | **Passed**, twice |
+
+What it showed besides:
+
+- **An answer is about 480 KB.** Multipaz's was 482,767 bytes as a request, and the EU app's 482,537. That is the size of a zero-knowledge proof, so both apps sent one. The example's nginx file allows 2 MB.
+- **A slow proxy changes which way a check goes.** One tunnel held each request for about 3 seconds. The page's script waits 4 seconds for the service before it gives up on the browser's API. So the form was sent as usual, and the visitor went by the link. That is what the script is for.
+- **A proxy that slows large requests breaks the answer.** That tunnel cut Multipaz's answer off after 90 seconds, and the app showed nothing. Another tunnel carried the tests.
+- **Multipaz's development build still crashes when Android has to start it for the browser's API:** `lateinit property presentmentSource has not been initialized`. The browser tells the page nothing, and the page stays as it is. With the app running, it works.
+- **The service's log stayed clean:** one line for the refused proof, warnings that a certificate and a revocation list of issuers on the EU's test list could not be fetched, and nothing else. The service used 378 MB of memory at the end.
+
+Not seen: the results themselves. The shop read each one, and a result can be read only once. So we do not know which of the two protocols Chrome used, or what a result said about relay.
+
+Not tested: a real phone, the apps' released builds, a country's own app, any browser but Chrome, and an iPhone.

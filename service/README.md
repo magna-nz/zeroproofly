@@ -2,7 +2,7 @@
 
 A site in any language can ask a visitor's wallet for a proof, such as a proof of being over 18, without writing any .NET. The verifier runs beside the site as a program of its own, in a container. The site adds a form to a page, and one route.
 
-**Preview, and not in a release.** The image is not published anywhere: you build it from this folder. Our own test wallet app has answered it with real proofs, on an Android emulator, in [the Android test](../interop/android/README.md). No wallet app that people use has, and no real phone or browser. No outside security expert has reviewed it. [SPEC.md section 14](../SPEC.md#14-a-verifier-that-runs-beside-the-app) has the rules, and [the design note](../design/verifier-service.md) the reasons.
+**Preview, and not in a release.** The image is not published anywhere: you build it from this folder. Our own test wallet app answers it with real proofs, on an Android emulator, in [the Android test](../interop/android/README.md). Multipaz's own wallet app and the EU's app have answered it through Chrome, [by hand](../design/verifier-service.md#with-two-wallet-apps-and-chrome-by-hand-30-december-2026), in test builds on an emulator. No real phone has. No outside security expert has reviewed it. [SPEC.md section 14](../SPEC.md#14-a-verifier-that-runs-beside-the-app) has the rules, and [the design note](../design/verifier-service.md) the reasons.
 
 ## How it fits
 

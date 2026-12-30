@@ -29,7 +29,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
-      - run: dotnet test --solution ZeroProofly.slnx --minimum-expected-tests 3374
+      - run: dotnet test --solution ZeroProofly.slnx --minimum-expected-tests 3393
       - name: Sample
         run: dotnet run --project samples/Over18
 
@@ -111,7 +111,7 @@ jobs:
   # The verifier service with the real things around it: a Redis as its store, and an nginx in front.
   service:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     services:
       redis:
         image: redis:7.4-alpine
@@ -123,14 +123,22 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
-      - name: Fetch nginx
+      - name: Fetch what runs beside the service
         run: |
-          # Docker Hub sometimes refuses a download. If every try fails, the next step fails the job.
-          for wait in 5 15 30; do docker pull --quiet nginx:stable-alpine && break; sleep $wait; done
-      - run: dotnet test --project tests/ZeroProofly.Service.Tests --minimum-expected-tests 193 --fail-skips on
+          # nginx for the proxy tests, and what the example in service/examples starts. Docker Hub sometimes refuses a download. If every try fails,
+          # the tests fail the job.
+          for image in nginx:stable-alpine caddy:2.10-alpine php:8.4-cli-alpine redis:7.4-alpine; do
+            for wait in 5 15 30; do docker pull --quiet $image && break; sleep $wait; done
+          done
+      - name: Build the image
+        # From this checkout alone, as anyone would build it.
+        run: docker build --platform linux/amd64 -f service/Dockerfile -t zeroproofly-verifier:ci .
+      # With the image: the example is started with Compose and driven to a yes, and the image is started as for real visitors.
+      - run: dotnet test --project tests/ZeroProofly.Service.Tests --minimum-expected-tests 212 --fail-skips on
         env:
           ZEROPROOFLY_REDIS: localhost:6379
           ZEROPROOFLY_NGINX: nginx:stable-alpine
+          ZEROPROOFLY_IMAGE: zeroproofly-verifier:ci
 
   checks:
     runs-on: ubuntu-latest

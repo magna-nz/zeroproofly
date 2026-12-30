@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text;
 using ZeroProofly.Service.Tests.Support;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -14,7 +13,8 @@ namespace ZeroProofly.Service.Tests;
 
 /// <summary>
 /// The service behind a real nginx, beside a shop, as it runs for real: nginx answers HTTPS for the shop's one address, and passes the service's paths to
-/// the service's public port. Needs Docker, and the name of an nginx image in ZEROPROOFLY_NGINX. Without it these tests are skipped.
+/// the service's public port. What nginx is told is the example in service/examples/nginx.conf. Needs Docker, and the name of an nginx image in
+/// ZEROPROOFLY_NGINX. Without it these tests are skipped.
 /// </summary>
 public class ProxyTests
 {
@@ -164,34 +164,28 @@ public class ProxyTests
 
         public int[] Ports => ports;
 
-        /// <summary>The paths of one service, as a site's own nginx would have them.</summary>
+        /// <summary>
+        /// The example's nginx.conf as it is, but for what differs in a test: the port, the certificate, where the service and the shop are, the header
+        /// above, and a second check beside the first.
+        /// </summary>
         private static string Server(string listen, int port, string upstream, int servicePort, int shopPort)
         {
-            var config = new StringBuilder($$"""
-                server {
-                    listen {{listen}}:{{port}} ssl;
-                    server_name shop.example;
-                    ssl_certificate /tmp/tls.pem;
-                    ssl_certificate_key /tmp/tls.pem;
-                    set_real_ip_from 0.0.0.0/0;
-                    real_ip_header {{VisitorHeader}};
-
-                    # A wallet's answer is larger than nginx allows by default.
-                    client_max_body_size 2m;
-                    proxy_set_header Host $host;
-                    # The visitor's address, after anything that the visitor sent.
-                    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-
-                    location /zeroproofly/ { proxy_pass http://{{upstream}}:{{servicePort}}; }
-
-                """);
-            // Each check and what is under it. Not every path that starts with the same letters: /age-checked is the shop's.
-            foreach (var check in new[] { Check, Discount })
+            var config = File.ReadAllText(Path.Combine(Repo.Examples, "nginx.conf")).ReplaceLineEndings("\n");
+            void Change(string from, string to)
             {
-                config.AppendLine($"    location = {check} {{ proxy_pass http://{upstream}:{servicePort}; }}");
-                config.AppendLine($"    location {check}/ {{ proxy_pass http://{upstream}:{servicePort}; }}");
+                Assert.Contains(from, config);
+                config = config.Replace(from, to);
             }
-            return config.AppendLine($"    location / {{ proxy_pass http://{upstream}:{shopPort}; }}").AppendLine("}").ToString();
+            Change("listen 443 ssl;", $"listen {listen}:{port} ssl;\n    set_real_ip_from 0.0.0.0/0;\n    real_ip_header {VisitorHeader};");
+            Change("ssl_certificate /etc/nginx/tls/shop.example.pem;", "ssl_certificate /tmp/tls.pem;");
+            Change("ssl_certificate_key /etc/nginx/tls/shop.example.key;", "ssl_certificate_key /tmp/tls.pem;");
+            // The example has one check. The other gets the same two lines.
+            string[] lines = [.. config.Split('\n').Where(line => line.Contains($"location = {Check} ") || line.Contains($"location {Check}/ "))];
+            Assert.Equal(2, lines.Length);
+            Change(lines[1], $"{lines[1]}\n{string.Join('\n', lines).Replace(Check, Discount)}");
+            Change("http://verifier:8080", $"http://{upstream}:{servicePort}");
+            Change("http://shop:8000", $"http://{upstream}:{shopPort}");
+            return config;
         }
 
         public static async Task<Nginx> StartAsync(int shopPort, params int[] servicePorts)

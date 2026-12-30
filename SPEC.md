@@ -406,7 +406,7 @@ The same day, the debug build also answered the `av://` link, with a credential 
 
 ## 14. A verifier that runs beside the app
 
-> **Built, and not in a release.** The hand-over is built in `ZeroProofly.Verifier.AspNetCore`, and the service in `service/ZeroProofly.Service`. Each rule here that is put on the service has a test: `HandOverTests` and `HandOverAttackTests` for a check and the hand-over, and `ServiceTests`, `ServiceAttackTests`, `SettingsTests`, `RedisTests` and `ProxyTests` for the two listeners, the settings, the rate limit and the proxy's header. The container image that the service is to run in is not built yet. Nothing in this section is in a release.
+> **Built, and not in a release.** The hand-over is built in `ZeroProofly.Verifier.AspNetCore`, and the service in `service/ZeroProofly.Service`. Each rule here that is put on the service has a test: `HandOverTests` and `HandOverAttackTests` for a check and the hand-over, and `ServiceTests`, `ServiceAttackTests`, `SettingsTests`, `RedisTests` and `ProxyTests` for the two listeners, the settings, the rate limit and the proxy's header. `service/Dockerfile` builds the container image that the service runs in. `ImageTests` start that image as for real visitors, and `ExampleTests` start the example in `service/examples`, where a shop in PHP follows the rules for the app below. Nothing in this section is in a release, and the image is not published.
 
 A site in any language can use a verifier that runs as a program of its own, for example in a container. Here the **service** is that program, and the **app** is the site that needs the fact. What a wallet or a browser sees stays as sections 7 and 13 say. This section adds only how the result gets from the service to the app. **This part is ours**, not a standard.
 
@@ -472,7 +472,7 @@ The app **must**:
 
 - Ask from its server, never from a page. The secret never goes to a browser.
 - Name the check that this return path is for. The name comes from the app's own code, not from the request. Otherwise a proof of one fact could pass for another.
-- Send the cookie's value as the browser sent it. The name is exactly `__Host-zeroproofly`. One in other letters, such as `__host-zeroproofly`, is another cookie, which a subdomain could have set.
+- Send the cookie's value as the browser sent it. The name is exactly `__Host-zeroproofly`. One in other letters, such as `__host-zeroproofly`, is another cookie, which a subdomain could have set. Some languages give an app its cookies with the letter case ignored or with characters in a name changed. Such an app **must** read the `Cookie` header itself.
 - Take only `"valid":true` as a yes. Any other reply, an error or no reply is a no.
 - Keep what it decides in its own session. The result cannot be read again.
 - Reach the private listener over a network that only it and the service use, or over TLS that it checks.

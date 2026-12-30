@@ -46,8 +46,9 @@ internal static class Tls
         return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), null); // Windows needs it loaded this way.
     }
 
-    /// <summary>Takes each host name to its port on this computer. Still checks the certificate, unless told not to.</summary>
-    public static SocketsHttpHandler Handler(Func<string, int> port, bool checkName = true) => new()
+    /// <summary>Takes each host name to its port on this computer. Still checks the certificate, unless told not to check the name in it.</summary>
+    /// <param name="authority">A real proxy's own authority. A certificate that it signed is accepted too.</param>
+    public static SocketsHttpHandler Handler(Func<string, int> port, bool checkName = true, X509Certificate2? authority = null) => new()
     {
         AllowAutoRedirect = false,
         MaxConnectionsPerServer = 20, // A small test machine cannot open hundreds at the same moment.
@@ -59,10 +60,23 @@ internal static class Tls
         },
         SslOptions = new SslClientAuthenticationOptions
         {
-            RemoteCertificateValidationCallback = (_, shown, _, errors) =>
-                (!checkName || (errors & SslPolicyErrors.RemoteCertificateNameMismatch) == 0) && shown?.GetCertHashString() == Certificate.GetCertHashString(),
+            RemoteCertificateValidationCallback = (_, shown, sent, errors) => (!checkName || (errors & SslPolicyErrors.RemoteCertificateNameMismatch) == 0)
+                && shown is not null && (shown.GetCertHashString() == Certificate.GetCertHashString() || IsFrom(authority, shown, sent)),
         },
     };
+
+    /// <summary>Whether the authority signed the certificate, itself or through the certificates that the server sent with it.</summary>
+    private static bool IsFrom(X509Certificate2? authority, X509Certificate shown, X509Chain? sent)
+    {
+        if (authority is null) return false;
+        using var chain = new X509Chain();
+        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        chain.ChainPolicy.CustomTrustStore.Add(authority);
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        if (sent is not null) foreach (var element in sent.ChainElements) chain.ChainPolicy.ExtraStore.Add(element.Certificate);
+        using var leaf = new X509Certificate2(shown);
+        return chain.Build(leaf);
+    }
 }
 
 /// <summary>What the service and the bank write to their logs.</summary>
@@ -180,20 +194,35 @@ internal sealed class TlsFront : IAsyncDisposable
 /// <summary>A browser with its cookies.</summary>
 internal sealed class Visitor : HttpClient
 {
-    private static readonly Uri Site = new(World.Origin);
     private readonly SocketsHttpHandler _handler;
+    private readonly Uri _site;
 
     /// <param name="cookies">Another browser window's cookies, to be the same visitor through another way in.</param>
-    public Visitor(SocketsHttpHandler handler, CookieContainer? cookies = null) : base(handler)
+    /// <param name="site">The site's address, if it is not the usual one of these tests.</param>
+    public Visitor(SocketsHttpHandler handler, CookieContainer? cookies = null, string site = World.Origin) : base(handler)
     {
         if (cookies is not null) handler.CookieContainer = cookies;
-        (_handler, BaseAddress) = (handler, Site);
+        (_handler, BaseAddress) = (handler, _site = new Uri(site));
     }
 
     public CookieContainer Cookies => _handler.CookieContainer;
 
     /// <summary>The value of the session cookie, as the site's server would read it from the visitor's request. Null if there is none.</summary>
-    public string? Session => _handler.CookieContainer.GetCookies(Site)[BrowserProofs.CookieName]?.Value;
+    public string? Session => _handler.CookieContainer.GetCookies(_site)[BrowserProofs.CookieName]?.Value;
+}
+
+/// <summary>Where the files of this repository are, for the tests that use the examples as they are.</summary>
+internal static class Repo
+{
+    public static readonly string Root = Find();
+    public static string Examples => Path.Combine(Root, "service", "examples");
+
+    private static string Find()
+    {
+        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+            if (File.Exists(Path.Combine(folder.FullName, "ZeroProofly.slnx"))) return folder.FullName;
+        throw new InvalidOperationException("These tests run from inside the repository.");
+    }
 }
 
 /// <summary>
@@ -299,10 +328,15 @@ internal sealed class World : IAsyncDisposable
     public HttpClient SiteServer() => new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = new($"http://127.0.0.1:{PrivatePort}") };
 
     /// <summary>A wallet that holds proofs from the bank: of being over 18, or for a pensioner of being over 65.</summary>
-    public async Task<TestWallet> WalletAsync(int credentials = 1, string user = "adult", Bank? from = null)
+    public Task<TestWallet> WalletAsync(int credentials = 1, string user = "adult", Bank? from = null)
     {
         from ??= Bank;
-        var handler = Tls.Handler(host => host == new Uri(from.Address).Host ? from.Port : TlsPort);
+        return CollectAsync(from, Tls.Handler(host => host == new Uri(from.Address).Host ? from.Port : TlsPort), credentials, user);
+    }
+
+    /// <summary>A wallet that collects from a bank, and reaches the bank and the shop through the handler.</summary>
+    public static async Task<TestWallet> CollectAsync(Bank from, HttpMessageHandler handler, int credentials = 1, string user = "adult")
+    {
         var facts = new HashSet<MdocClaim> { MdocClaim.AgeOver18, MdocClaim.AgeOver18 with { Element = "age_over_65" } };
         var wallet = new TestWallet(handler, new StaticTrustSource(new([new TrustedIssuer(IssuerDescription.Parse(from.Text), facts)], [])));
         var offer = (await from.App.Services.GetRequiredService<OpenIdIssuer>().CreateOfferAsync(user, user == "pensioner" ? "age_over_65" : "age_over_18"))!;
@@ -336,11 +370,11 @@ internal sealed class World : IAsyncDisposable
     }
 
     /// <summary>A visit through the browser's Digital Credentials API, as the page's script does it. Gives where the service sends the browser.</summary>
-    public static async Task<string> VisitThroughBrowserAsync(HttpClient browser, TestWallet wallet, string check = Check, string? protocol = null)
+    public static async Task<string> VisitThroughBrowserAsync(HttpClient browser, TestWallet wallet, string check = Check, string? protocol = null, string origin = Origin)
     {
         using var started = await browser.SendAsync(FromOwnPage($"{check}/browser", "{}"));
         Assert.Equal(HttpStatusCode.OK, started.StatusCode);
-        var answer = (await wallet.AnswerBrowserAsync(await started.Content.ReadAsStringAsync(), Origin, _ => true, protocol))!;
+        var answer = (await wallet.AnswerBrowserAsync(await started.Content.ReadAsStringAsync(), origin, _ => true, protocol))!;
         using var reply = await browser.SendAsync(FromOwnPage($"{check}/browser/answer", answer));
         Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
         var responseCode = JsonElement.Parse(await reply.Content.ReadAsStringAsync()).GetProperty("response_code").GetString()!;

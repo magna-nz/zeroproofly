@@ -236,3 +236,40 @@ Where this note or the SPEC left a choice, this is what was chosen, and why.
 - **`RedisTests` need `ZEROPROOFLY_REDIS`, and `ProxyTests` need Docker and `ZEROPROOFLY_NGINX`**, as the library's own tests of that kind do. Without them they are skipped. The new CI job `service` sets both and fails if a test was skipped.
 - **In the nginx tests a header stands in for the visitor's address.** Every call there comes from one computer, so nginx's `realip` module is told to take the address from `X-Test-Visitor`. What nginx then puts into `X-Forwarded-For` is its own doing.
 - **Each rule was broken on purpose once**, to see that a test fails. The list is in the report of this stage, not in the repository.
+
+### Stage 3: the container
+
+**The image**
+
+- **It is built in two parts.** The first runs on the platform of the computer that builds, and publishes for Linux x64. The second is `mcr.microsoft.com/dotnet/aspnet:10.0-noble`. Both base images are named by digest. So nothing is compiled under emulation, and the build takes about half a minute on an Apple computer.
+- **A build for another platform stops with a message.** On a computer that is not x64, `docker build` needs `--platform linux/amd64`. Writing the platform into the Dockerfile instead made an image that Docker on an Apple computer then could not find by that platform.
+- **The program needs .NET from the base image.** It is not trimmed and not compiled ahead of time, because the libraries are not tested that way.
+- **It runs as the base image's user `app`, not root, and needs nothing that it can write to.** `ImageTests` start it on a read-only file system, with every capability dropped and `no-new-privileges`, and it becomes healthy with the real proof checker. That answers the first question under "Not known yet".
+- **The health check is in the image:** the `health` command, every 30 seconds, and every 3 seconds in the first 90, which do not count against it. It gives up after 25 seconds, and the command itself after 20.
+- **Nothing in the image says development.** It holds the pretend proofs of `ZeroProofly.Testing`, because the example needs them, and they work only when the site sets `ASPNETCORE_ENVIRONMENT` to `Development`. A test starts the image with too little for real visitors, and it does not start.
+- **`ASPNETCORE_HTTP_PORTS` is empty.** The base image sets it to 8080, and the service has two ports of its own, so ASP.NET Core would warn at each start.
+- **The licences are in `/app/licenses`:** ours, a list of every NuGet package inside with its licence, and each package's own licence and notice files where it has them. The proof checker's are among them. .NET itself comes with the base image.
+- **What is sent to the build is in `service/Dockerfile.dockerignore`**, beside the Dockerfile, so that the repository needs no such file at its top.
+- **No name, tag or label for publishing yet.** That is stage 6.
+
+**The example**
+
+- **It runs in development**, at `https://localhost:8443`, with Caddy's own certificate. The proofs are pretend and the key is a throwaway one, so it starts with nothing but a secret. No wallet on a phone can answer it. It shows how the parts fit, and a test drives it.
+- **It trusts the EU's test issuers**, because a check needs someone to trust, and that is the one choice that needs no text from an issuer. So it fetches the EU's list when it starts. The test gives it a bank of its own instead, and needs no network.
+- **The secret is not in any file.** Compose stops with a line that says how to make one. So nobody runs it with a secret that everyone knows.
+- **The network has a fixed range, and Caddy a fixed address in it,** because `Proxies` takes addresses. The other containers get theirs from the upper half, after a first run in which the shop took Caddy's.
+- **Caddy sends on `/zeroproofly/*`, `/age-check` and `/age-check/*`.** Not `/age-check*`, which would take the shop's `/age-checked`. It has no body limit: Caddy has none of its own, and one of 2 MB never came first in a test, as the service refuses a larger body by the size that it is told.
+- **`nginx.conf` is one `server` block.** The nginx tests of stage 2 now read this file, and change only where things are. Here the body limit is needed: nginx allows a megabyte unless told.
+- **The shop is one file of PHP,** run by PHP's own web server as the user `nobody`. It reads the session cookie from the `Cookie` header by its exact name, not from PHP's own list, which decodes values and has changed characters in names. It keeps a yes in its own session and takes a new session id for it. A yes that it has is not asked for again, so the same address opened twice does not turn it into a no.
+- **Redis has no password and keeps nothing on disk here.** Only the example's network reaches it. The README of stage 4 says what a real one needs.
+- **The service may use 1 GiB.** The proof checker works out from the limit how many proofs it checks at once.
+
+**Tests**
+
+- **`ExampleTests` start the example with Compose, with its files as they are.** A second Compose file changes three things: the image is the one that was built, the port is a free one, and a bank of the test's own is trusted in place of the EU's list. A pretend wallet then takes a visitor to a yes through the shop, with a link and through the browser's API. The test believes only Caddy's own authority, which it reads from the container.
+- **The rate limit behind Caddy is tested from inside the example's network.** Every call from the test's computer comes from one address. So containers with addresses of their own make the calls.
+- **`ImageTests` start the image by itself, not in development,** with a key from its own `new-key`, a real Redis and a bank's text. It becomes healthy, which needs the real proof checker to check a stored proof. Its `check` command accepts the same settings.
+- **No test shows a yes outside development.** That needs a real proof, and so a real wallet. The pretend wallet reads the signed request, checks it, and then stops, because the request does not allow pretend proofs. The test asserts that.
+- **Both need Docker and `ZEROPROOFLY_IMAGE`**, the name of the built image, and are skipped without it. The CI job `service` builds the image from its checkout and sets it. Containers that a stopped run left behind are removed by the next run, by their label or their Compose name.
+- **The example and its test cannot run at the same time.** They use one network range.
+- **Each rule was broken on purpose once** here too: in the shop, the Compose file, both proxies and the Dockerfile.

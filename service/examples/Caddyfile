@@ -1,0 +1,25 @@
+# Caddy answers HTTPS for the site, and sends the service's paths to the service. Everything else is the site's.
+{
+	# For an example on one computer: no port 80, and nothing to manage Caddy with.
+	auto_https disable_redirects
+	admin off
+}
+
+https://localhost:8443 {
+	# Caddy's own certificate. A real site names its host here instead, and Caddy fetches a certificate for it.
+	tls internal
+
+	# Caddy has no limit of its own on the size of a request, so a wallet's answer, which can be larger than a megabyte, needs nothing here. The
+	# service refuses what is too large for it. A limit that the site sets for its own pages must leave the service's paths at least 2 MB.
+
+	# /zeroproofly, and each check with what is under it. Not every path that starts with the same letters: /age-checked is the site's.
+	@verifier path /zeroproofly/* /age-check /age-check/*
+	handle @verifier {
+		# Caddy puts the visitor's address into X-Forwarded-For, and drops what a visitor wrote there.
+		reverse_proxy verifier:8080
+	}
+
+	handle {
+		reverse_proxy shop:8000
+	}
+}

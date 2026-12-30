@@ -136,7 +136,7 @@ public class NginxTests
             // On Linux a container can share this computer's network. Elsewhere Docker runs in a virtual machine, which has a name for this computer.
             var isLinux = OperatingSystem.IsLinux();
             var (site, address) = isLinux ? ("127.0.0.1", "127.0.0.1") : ("host.docker.internal", "0.0.0.0");
-            int[] ports = [.. settings.Select(_ => FreePort())];
+            var ports = FreePorts(settings.Length);
             var config = string.Concat(settings.Zip(ports, (setting, port) => $$"""
                 server {
                     listen {{address}}:{{port}} ssl;
@@ -191,11 +191,24 @@ public class NginxTests
             }
         }
 
-        private static int FreePort()
+        /// <summary>Free ports that all differ. Each listener is kept until all are found, because the system can give a port again once it is free.</summary>
+        private static int[] FreePorts(int count)
         {
-            using var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            return ((IPEndPoint)listener.LocalEndpoint).Port;
+            var listeners = new List<TcpListener>();
+            try
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    var listener = new TcpListener(IPAddress.Loopback, 0);
+                    listeners.Add(listener);
+                    listener.Start();
+                }
+                return [.. listeners.Select(l => ((IPEndPoint)l.LocalEndpoint).Port)];
+            }
+            finally
+            {
+                foreach (var listener in listeners) listener.Dispose();
+            }
         }
 
         private static async Task<string> DockerAsync(string[] arguments, params (string Name, string Value)[] variables)

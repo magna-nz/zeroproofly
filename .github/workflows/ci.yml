@@ -142,7 +142,7 @@ jobs:
           docker build --platform linux/amd64 -f service/Dockerfile -t zeroproofly-verifier:ci \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.version=$version" .
       # With the image: the example is started with Compose and driven to a yes, and the image is started as for real visitors.
-      - run: dotnet test --project tests/ZeroProofly.Service.Tests --minimum-expected-tests 347 --fail-skips on
+      - run: dotnet test --project tests/ZeroProofly.Service.Tests --minimum-expected-tests 348 --fail-skips on
         env:
           ZEROPROOFLY_REDIS: localhost:6379
           ZEROPROOFLY_NGINX: nginx:stable-alpine

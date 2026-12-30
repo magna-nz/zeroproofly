@@ -267,26 +267,46 @@ internal sealed class World : IAsyncDisposable
     /// A port that is free on the address that will listen, which is this computer's own over IPv4 unless another is given.
     /// On Linux a port that is free on one address can be taken on another, and a listener on every address cannot have that one.
     /// </summary>
-    public static int FreePort(IPAddress? address = null)
+    public static int FreePort(IPAddress? address = null) => FreePorts(1, address)[0];
+
+    /// <summary>Free ports, as <see cref="FreePort"/> finds one, that all differ. Asked for one at a time, the system can give the same port twice.</summary>
+    public static int[] FreePorts(int count, IPAddress? address = null)
     {
         address ??= IPAddress.Loopback;
-        // Bound as the service binds its own, so that the system gives a port that the service can have.
-        using var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
-        if (address.Equals(IPAddress.IPv6Any)) socket.DualMode = true;
-        socket.Bind(new IPEndPoint(address, 0));
-        return ((IPEndPoint)socket.LocalEndPoint!).Port;
+        var sockets = new List<Socket>();
+        try
+        {
+            // Each is kept until all are found, so that the system cannot give its port again.
+            for (var i = 0; i < count; i++)
+            {
+                // Bound as the service binds its own, so that the system gives a port that the service can have.
+                var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+                sockets.Add(socket);
+                if (address.Equals(IPAddress.IPv6Any)) socket.DualMode = true;
+                socket.Bind(new IPEndPoint(address, 0));
+            }
+            return [.. sockets.Select(s => ((IPEndPoint)s.LocalEndPoint!).Port)];
+        }
+        finally
+        {
+            foreach (var socket in sockets) socket.Dispose();
+        }
     }
 
     /// <summary>Every setting that the service needs, as it would be given for real, for a shop with two checks.</summary>
     /// <param name="listen">The address that the service will listen on, so that its two ports are free there.</param>
-    public static Dictionary<string, string?> Settings(string bankText, IPAddress? listen = null) => new()
+    public static Dictionary<string, string?> Settings(string bankText, IPAddress? listen = null)
     {
-        ["ZeroProofly:Verifier:Key"] = ShopKey.Key, ["ZeroProofly:Verifier:Certificate"] = ShopKey.Certificate, ["ZeroProofly:Verifier:Issuers:Bank"] = bankText,
-        ["ZeroProofly:Service:Address"] = Origin, ["ZeroProofly:Service:Secret"] = NewSecret(), ["ZeroProofly:Service:Trust:Bank"] = "age_over_18 age_over_65",
-        ["ZeroProofly:Service:Checks:age:Path"] = Check, ["ZeroProofly:Service:Checks:age:Return"] = Return, ["ZeroProofly:Service:Checks:age:Fact"] = "age_over_18",
-        ["ZeroProofly:Service:Checks:discount:Path"] = Discount, ["ZeroProofly:Service:Checks:discount:Return"] = DiscountReturn, ["ZeroProofly:Service:Checks:discount:Fact"] = "age_over_65",
-        ["ZeroProofly:Service:PublicPort"] = $"{FreePort(listen)}", ["ZeroProofly:Service:PrivatePort"] = $"{FreePort(listen)}",
-    };
+        var ports = FreePorts(2, listen);
+        return new()
+        {
+            ["ZeroProofly:Verifier:Key"] = ShopKey.Key, ["ZeroProofly:Verifier:Certificate"] = ShopKey.Certificate, ["ZeroProofly:Verifier:Issuers:Bank"] = bankText,
+            ["ZeroProofly:Service:Address"] = Origin, ["ZeroProofly:Service:Secret"] = NewSecret(), ["ZeroProofly:Service:Trust:Bank"] = "age_over_18 age_over_65",
+            ["ZeroProofly:Service:Checks:age:Path"] = Check, ["ZeroProofly:Service:Checks:age:Return"] = Return, ["ZeroProofly:Service:Checks:age:Fact"] = "age_over_18",
+            ["ZeroProofly:Service:Checks:discount:Path"] = Discount, ["ZeroProofly:Service:Checks:discount:Return"] = DiscountReturn, ["ZeroProofly:Service:Checks:discount:Fact"] = "age_over_65",
+            ["ZeroProofly:Service:PublicPort"] = $"{ports[0]}", ["ZeroProofly:Service:PrivatePort"] = $"{ports[1]}",
+        };
+    }
 
     /// <summary>Settings as the program is given them: on the command line. One that is null is left out.</summary>
     public static string[] Args(Dictionary<string, string?> settings, string environment = "Development") =>

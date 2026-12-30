@@ -1,6 +1,6 @@
 # Design: a verifier service in a container
 
-Status: **being built, and not in a release.** Stages 1 to 4 of [the order below](#the-order-to-build-it-in) are done: the hand-over, in `ZeroProofly.Verifier.AspNetCore`, the program, in `service/ZeroProofly.Service`, the container with its example, and the API file. Stages 5 and 6 are not: the docs, the README, and publishing the image. [service/README.md](../service/README.md) says how to use what is built. What was decided on the way is under [Decisions made while building](#decisions-made-while-building). Written 30 December 2026. [SPEC.md section 14](../SPEC.md#14-a-verifier-that-runs-beside-the-app) has the rules for handing a result to the site. This note has everything else: the image, its settings, how to host it, and the order to build it in. Where the two differ, the SPEC is right.
+Status: **being built, and not in a release.** Stages 1 to 4 of [the order below](#the-order-to-build-it-in) are done: the hand-over, in `ZeroProofly.Verifier.AspNetCore`, the program, in `service/ZeroProofly.Service`, the container with its example, and the API file. After them came a starter for real visitors, six pages of docs, the README's part, and a job that publishes the image at a release. That job has not run, so the image is not published. They are under [the last heading](#the-starter-the-images-release-and-the-docs-pages-30-december-2026). [service/README.md](../service/README.md) says how to use what is built. What was decided on the way is under [Decisions made while building](#decisions-made-while-building). Written 30 December 2026. [SPEC.md section 14](../SPEC.md#14-a-verifier-that-runs-beside-the-app) has the rules for handing a result to the site. This note has everything else: the image, its settings, how to host it, and the order to build it in. Where the two differ, the SPEC is right.
 
 ## In short
 
@@ -389,3 +389,45 @@ What it showed besides:
 Not seen: the results themselves. The shop read each one, and a result can be read only once. So we do not know which of the two protocols Chrome used, or what a result said about relay.
 
 Not tested: a real phone, the apps' released builds, a country's own app, any browser but Chrome, and an iPhone.
+
+### The starter, the image's release, and the docs pages, 30 December 2026
+
+The owner asked for all three, and for the README's link. They take the place of stages 5 and 6 as planned above.
+
+**The starter**, in `service/starter`
+
+- **It is a folder to copy to one server:** a Compose file with Caddy, Redis and the service, a settings file, a Caddyfile, and a script. The site's developer fills in two files, runs the script once, and starts it.
+- **The settings are in `appsettings.json`.** The program read one from `/app` already, so nothing in the program changed. The file is mounted read-only.
+- **What is secret is in `.env`,** which `new-secrets.sh` writes once, for its owner only: the secret for the result, the store's password, and the service's key with its certificate, from the image's own `new-key`. The script refuses to write over one that is there. It makes everything first, and writes under another name that it then renames, so a step that fails leaves no `.env`. A review found that one could leave an empty or half-written file and still say that all was well. Compose refuses to start without each of the four, and says where to look.
+- **A setting from the environment is used, and not the same one in the file.** So the four secrets and the store's address are in `compose.yaml`, and everything else is in the file.
+- **Nothing in it says development,** and it trusts the EU's live list. A test checks both.
+- **Caddy has a fixed address,** in a network of the three containers alone, so that `Proxies` can name it. The network is `172.30.15.0/24`. A server that has this network already must change it in both files.
+- **Only Caddy has ports that the server publishes.** Port 8081 and Redis are on that network only.
+- **Redis gets its password from a file that only Redis can read,** which its start command writes from the environment. The password is not in the command that Docker shows. Redis has no TLS here, because nothing else is on the network.
+- **The image is `ZEROPROOFLY_IMAGE`, or `ghcr.io/magna-nz/zeroproofly-verifier:latest`.** Until a release has published the image, only the first works.
+- **Not tested: visitors over IPv6.** Where the server has an IPv6 address and Docker's network has none, Docker may hand Caddy all of them from one address of its own. They would then share one rate limit.
+- **Not tested: the service started with the EU's live list.** The tests give it a bank of their own, so that they need no network.
+- **`StarterTests` copy the folder, change `shop.example` to `localhost`, and do the steps:** the script, the `check` command, and `up`. Then the service is healthy, Caddy sends it `/zeroproofly/...` and the check's paths and nothing else, and Redis asks for its password. Three of the seven tests need no Docker: the settings file passes `check` once it has a secret, the Caddyfile, the settings and the Compose file agree on the paths and on the proxy's address, and the script writes nothing when a step of it fails.
+
+**The image's release**, in `.github/workflows/release.yml`
+
+- **A job `image` pushes the image after the packages are published.** It needs the `publish` job, so the one approval of a release is for both.
+- **It pushes the image that the tests ran,** not a second build. `ci.yml` keeps that image as a file when the release workflow calls it, in two steps with no pipe, so that an image that cannot be saved fails there and not after the packages are out. The job refuses an image whose labels name another commit or another version than the tag.
+- **The tags are the version, and `latest` for a version with no dash.** A preview does not become what people get who name no version. `latest` is the last one pushed, not the highest: a fix to an older version would move it back.
+- **It logs in with the run's own token,** and only that job may write packages. No key is stored anywhere.
+- **The first push makes a private package.** The owner makes it public once, in the package's settings on GitHub.
+- **Not run.** A workflow for tags cannot run before a tag. Its steps were run by hand on one computer, without the login and the push: the image with its labels, the file, the two refusals, and which tags a version gets.
+- **Not done:** a rebuild on a schedule for security fixes in the base image, which [Decisions](#decisions) names as the cost of publishing, and a signature or a record of where the image was built.
+
+**The docs pages**, `docs/service*.html`
+
+- **Six pages, under "Verifier as a service" in the Guides, after "Checking the proofs".** The owner chose the heading and the pages' names, and asked for each to be short. They are not the four that [Docs and README](#docs-and-readme) planned:
+  - **Overview:** what the service is, and where it runs.
+  - **Set up for Local:** the example, on one computer.
+  - **Set up for Production:** the starter's five steps, and the image.
+  - **Add to your site:** the form, the return page, and the rules.
+  - **Endpoints:** every address of the two ports, and what a proxy sends.
+  - **API:** what a site's server calls, with each reply.
+- **The API is written by hand on its page, from `service/openapi.yaml`.** No Swagger UI: the site's pages load nothing from another site, and it is one address with a body. The docs check fails if the page does not name an address, a reply, an error or a failure that the file has.
+- **No PHP or YAML is on the pages,** so the docs check knows the same languages as before.
+- **The docs workflow now runs for a change under `service/` too,** because the API file is there.

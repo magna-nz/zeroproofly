@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up for Production · Verifier as a service · ZeroProofly</title>
+<meta name="description" content="Run the ZeroProofly verifier service on your server: the starter folder, its five steps, and the image.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#need">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+<li><a href="what-people-see.html">What people see</a></li>
+<li><a href="science.html">The science</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><span class="nav-sub-label">Where to start</span><ul class="start-nav">
+<li><a href="start-eu-issuer.html">Issuing to the EU's age app</a></li>
+<li><a href="start-issuer.html">Issuing to a Multipaz wallet</a></li>
+<li><a href="start-eu-verifier.html">Accepting the EU's age app</a></li>
+<li><a href="start-verifier.html">Accepting a Multipaz wallet</a></li>
+</ul></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><span class="nav-sub-label">Verifier as a service</span><ul class="start-nav">
+<li><a href="service.html">Overview</a></li>
+<li><a href="service-local.html">Set up for Local</a></li>
+<li><a href="service-production.html" aria-current="page">Set up for Production</a><ul class="sub-nav"><li><a href="#need">What you need</a></li><li><a href="#steps">Steps</a></li><li><a href="#after">Then</a></li><li><a href="#image">The image</a></li></ul></li>
+<li><a href="service-site.html">Add to your site</a></li>
+<li><a href="service-endpoints.html">Endpoints</a></li>
+<li><a href="service-api.html">API</a></li>
+</ul></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="need">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Verifier as a service</div>
+<h1>Set up for Production <a class="anchor" href="#need" aria-label="Link to this section">#</a></h1>
+<p class="lede">Copy the starter folder to your server, fill in two files, and start it.</p>
+<p>You need:</p>
+<ul>
+<li>A Linux x64 server with Docker, and 1 GiB of memory for the service.</li>
+<li>Your site's host, such as <code>shop.example</code>, pointing at the server. Ports 80 and 443 must be open.</li>
+<li>The image. <a href="#image">No release has it yet</a>, so build it first.</li>
+</ul>
+<p>The starter is in <a href="https://github.com/magna-nz/zeroproofly/tree/main/service/starter">service/starter</a>. It runs the service, Redis and Caddy with Docker Compose. Caddy gets the HTTPS certificate for your host by itself.</p>
+</div>
+</div>
+</section>
+<section class="section" id="steps">
+<div class="row">
+<div class="prose">
+<h2>Steps <a class="anchor" href="#steps" aria-label="Link to this section">#</a></h2>
+<ol>
+<li><strong>Fill in <code>appsettings.json</code>:</strong> your site's address and your checks. As it comes, it has one check, for over 18, and trusts the issuers on <a href="trust.html">the EU's list</a>.</li>
+<li><strong>Fill in <code>Caddyfile</code>:</strong> your host, and where your site is.<br>Caddy is the proxy in front: it gets the HTTPS certificate for your host, and sends the service's paths to the service and everything else to your site.</li>
+<li><strong>Run <code>./new-secrets.sh</code> with your host,</strong> once. It writes <code>.env</code>.<br>The script makes the secret that your site's server sends to read a result, Redis's password, and the key that the service signs each request with, so that a wallet can tell which site is asking.</li>
+<li><strong>Run the <code>check</code> command.</strong> It names a setting that is wrong.</li>
+<li><strong>Start it.</strong></li>
+</ol>
+<p>Only you can read <code>.env</code>. Keep it out of source control.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">On your server</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">cp -r service/starter shop &amp;&amp; cd shop
+# Fill in appsettings.json and Caddyfile. Then:
+./new-secrets.sh shop.example
+docker compose run --rm --no-deps verifier check
+docker compose up -d</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">appsettings.json</span><span class="cb-lang">json</span></div><pre><code class="language-json">{
+  "ZeroProofly": {
+    "Service": {
+      "Address": "https://shop.example",
+      "Proxies": "172.30.15.2",
+      "EuAgeList": "live",
+      "Checks": {
+        "age": {
+          "Path": "/age-check",
+          "Return": "/age-checked",
+          "Fact": "age_over_18"
+        }
+      }
+    }
+  }
+}</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Caddyfile</span><span class="cb-lang">text</span></div><pre><code class="language-text">shop.example {
+    @verifier path /zeroproofly/* /age-check /age-check/*
+    handle @verifier {
+        reverse_proxy verifier:8080
+    }
+    handle {
+        reverse_proxy site:8000
+    }
+}</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">.env, as the script writes it</span><span class="cb-lang">text</span></div><pre><code class="language-text">ZEROPROOFLY_SECRET=...
+ZEROPROOFLY_REDIS_PASSWORD=...
+ZEROPROOFLY_KEY=...
+ZEROPROOFLY_CERTIFICATE=...</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="after">
+<div class="row">
+<div class="prose">
+<h2>Then <a class="anchor" href="#after" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong>Check its health.</strong> It says <code>Healthy</code> once it has started. Give it up to a minute.</li>
+<li><strong>Connect your site.</strong> Its server reads results at <code>http://verifier:8081</code>, and sends <code>ZEROPROOFLY_SECRET</code> from <code>.env</code>. <a href="service-site.html">Add to your site</a> has the form and the route.</li>
+<li><strong>Renew the key each year.</strong> Its certificate lasts one year. <a href="https://github.com/magna-nz/zeroproofly/blob/main/service/README.md#the-starter">The README</a> says how.</li>
+</ul>
+<p>From outside, only Caddy can be reached. Port 8081 and Redis are on a network of their own.</p>
+<p>Not using the starter? <a href="https://github.com/magna-nz/zeroproofly/blob/main/service/README.md#by-hand">The README</a> lists what the service needs, and every setting.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Is it healthy?</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">docker compose exec verifier \
+  /app/zeroproofly-verifier health</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="image">
+<div class="row">
+<div class="prose">
+<h2>The image <a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
+<p>Each release publishes it as <code>ghcr.io/magna-nz/zeroproofly-verifier</code>, with the release's version as its tag. The starter uses it unless you name another.</p>
+<p><strong>No release has the service yet.</strong> Until one has, build the image from the top of the repository, and name it in <code>ZEROPROOFLY_IMAGE</code> before step 3.</p>
+<p>It is for Linux x64 only, because <a href="checking.html">the proof checker</a> is.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Build it</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">docker build --platform linux/amd64 \
+  -f service/Dockerfile -t zeroproofly-verifier .
+export ZEROPROOFLY_IMAGE=zeroproofly-verifier</code></pre></div></div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="service-local.html"><span>Previous</span>Set up for Local</a><a class="next" href="service-site.html"><span>Next</span>Add to your site</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

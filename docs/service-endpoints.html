@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Endpoints · Verifier as a service · ZeroProofly</title>
+<meta name="description" content="Every address on the two ports of the ZeroProofly verifier service, and what a proxy sends to it.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#ports">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+<li><a href="what-people-see.html">What people see</a></li>
+<li><a href="science.html">The science</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><span class="nav-sub-label">Where to start</span><ul class="start-nav">
+<li><a href="start-eu-issuer.html">Issuing to the EU's age app</a></li>
+<li><a href="start-issuer.html">Issuing to a Multipaz wallet</a></li>
+<li><a href="start-eu-verifier.html">Accepting the EU's age app</a></li>
+<li><a href="start-verifier.html">Accepting a Multipaz wallet</a></li>
+</ul></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><span class="nav-sub-label">Verifier as a service</span><ul class="start-nav">
+<li><a href="service.html">Overview</a></li>
+<li><a href="service-local.html">Set up for Local</a></li>
+<li><a href="service-production.html">Set up for Production</a></li>
+<li><a href="service-site.html">Add to your site</a></li>
+<li><a href="service-endpoints.html" aria-current="page">Endpoints</a><ul class="sub-nav"><li><a href="#ports">Two ports</a></li><li><a href="#public">Port 8080</a></li><li><a href="#proxy">Your proxy</a></li><li><a href="#private">Port 8081</a></li></ul></li>
+<li><a href="service-api.html">API</a></li>
+</ul></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="ports">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Verifier as a service</div>
+<h1>Endpoints <a class="anchor" href="#ports" aria-label="Link to this section">#</a></h1>
+<p class="lede">The service has two ports, and each has its own addresses only. An address of one port answers <code>404</code> on the other.</p>
+<p>The examples here are for a check whose path is <code>/age-check</code> and whose return page is <code>/age-checked</code>. Yours are the ones in your settings.</p>
+</div>
+</div>
+</section>
+<section class="section" id="public">
+<div class="row row-wide">
+<div class="prose">
+<h2>Port 8080, through your proxy <a class="anchor" href="#public" aria-label="Link to this section">#</a></h2>
+<p>Browsers and wallets call these, under your site's own address. Your site's server calls none of them.</p>
+<div class="table-wrap"><table><thead><tr><th>Address</th><th>Who calls it</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>POST /age-check</code>, and each other check's path</td><td>The form on your page</td><td>Starts a check. It gives the browser the cookie <code>__Host-zeroproofly</code>, and sends it on to the wallet</td></tr>
+<tr><td><code>POST /age-check/browser</code><br><code>POST /age-check/browser/answer</code></td><td>The page's script</td><td>The same check through the browser's own way of asking a wallet, where the browser has one</td></tr>
+<tr><td><code>POST /age-check/finish</code></td><td>The page's script, or the script of the return page below</td><td>Ends the check. It sends the browser to your page, with a code if the wallet answered</td></tr>
+<tr><td><code>GET /zeroproofly/check.js</code></td><td>Your page</td><td>The script for the form</td></tr>
+<tr><td><code>GET /zeroproofly/request/{id}</code></td><td>The wallet</td><td>Fetches the request, which the service signed with its key</td></tr>
+<tr><td><code>POST /zeroproofly/response/{id}</code></td><td>The wallet</td><td>Sends its answer</td></tr>
+<tr><td><code>GET /zeroproofly/return</code></td><td>The browser, when it comes back from the wallet</td><td>A small page of the service's own, which ends the check</td></tr>
+</tbody></table></div>
+</div>
+</div>
+</section>
+<section class="section" id="proxy">
+<div class="row">
+<div class="prose">
+<h2>What your proxy does <a class="anchor" href="#proxy" aria-label="Link to this section">#</a></h2>
+<p>Send these to port 8080, and everything else to your site:</p>
+<ul>
+<li><code>/zeroproofly/...</code></li>
+<li>Each check's path, such as <code>/age-check</code>, and everything under it.</li>
+</ul>
+<ul>
+<li><strong>Match a check's path exactly, and what is under it.</strong> Not every path that starts with the same letters: <code>/age-checked</code> is your site's.</li>
+<li><strong>Allow a body of 2 MB on these paths.</strong> A wallet's answer is larger than the megabyte that nginx allows unless told.</li>
+<li><strong>Put the visitor's address into <code>X-Forwarded-For</code></strong>, and tell the service your proxy's address in the setting <code>Proxies</code>. Without that, all visitors share one rate limit.</li>
+<li><strong>Send nothing to port 8081.</strong></li>
+</ul>
+<p>The repository has a <a href="https://github.com/magna-nz/zeroproofly/blob/main/service/examples/Caddyfile">Caddyfile</a> and an <a href="https://github.com/magna-nz/zeroproofly/blob/main/service/examples/nginx.conf">nginx.conf</a> that do this, and tests run them.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">In a Caddyfile</span><span class="cb-lang">text</span></div><pre><code class="language-text">shop.example {
+    @verifier path /zeroproofly/* /age-check /age-check/*
+    handle @verifier {
+        reverse_proxy verifier:8080
+    }
+    handle {
+        reverse_proxy site:8000
+    }
+}</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="private">
+<div class="row row-wide">
+<div class="prose">
+<h2>Port 8081, for your site's server only <a class="anchor" href="#private" aria-label="Link to this section">#</a></h2>
+<p>Never let the internet reach this port. What each address takes and gives is in <a href="service-api.html">API</a>.</p>
+<div class="table-wrap"><table><thead><tr><th>Address</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>POST /zeroproofly/result</code></td><td>Gives the result of a check, once. It needs the secret</td></tr>
+<tr><td><code>GET /health</code></td><td>Says whether the service can check proofs now. It needs no secret</td></tr>
+<tr><td><code>GET /openapi.yaml</code></td><td>The description of these three addresses, as the service was built with it. It needs no secret</td></tr>
+</tbody></table></div>
+</div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="service-site.html"><span>Previous</span>Add to your site</a><a class="next" href="service-api.html"><span>Next</span>API</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

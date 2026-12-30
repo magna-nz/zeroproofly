@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add to your site · Verifier as a service · ZeroProofly</title>
+<meta name="description" content="The form, the one route and the rules for a site that uses the ZeroProofly verifier service.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#form">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+<li><a href="what-people-see.html">What people see</a></li>
+<li><a href="science.html">The science</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><span class="nav-sub-label">Where to start</span><ul class="start-nav">
+<li><a href="start-eu-issuer.html">Issuing to the EU's age app</a></li>
+<li><a href="start-issuer.html">Issuing to a Multipaz wallet</a></li>
+<li><a href="start-eu-verifier.html">Accepting the EU's age app</a></li>
+<li><a href="start-verifier.html">Accepting a Multipaz wallet</a></li>
+</ul></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><span class="nav-sub-label">Verifier as a service</span><ul class="start-nav">
+<li><a href="service.html">Overview</a></li>
+<li><a href="service-local.html">Set up for Local</a></li>
+<li><a href="service-production.html">Set up for Production</a></li>
+<li><a href="service-site.html" aria-current="page">Add to your site</a><ul class="sub-nav"><li><a href="#form">The form</a></li><li><a href="#route">The return page</a></li><li><a href="#rules">The rules</a></li></ul></li>
+<li><a href="service-endpoints.html">Endpoints</a></li>
+<li><a href="service-api.html">API</a></li>
+</ul></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="form">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Verifier as a service</div>
+<h1>Add to your site <a class="anchor" href="#form" aria-label="Link to this section">#</a></h1>
+<p class="lede">A form on a page, and one route: the page that the visitor comes back to.</p>
+<p><strong>The form</strong> posts to the check's path. With the script, a browser that can ask a wallet itself does so, and any other opens the wallet with a link.</p>
+<p>The path is the one in the service's settings, such as <code>/age-check</code>. Your proxy sends it to the service, so your site has no code for it.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">On your page</span><span class="cb-lang">html</span></div><pre><code class="language-html">&lt;form method="post" action="/age-check" data-zeroproofly&gt;
+  &lt;button&gt;Show that you are over 18&lt;/button&gt;
+&lt;/form&gt;
+&lt;script src="/zeroproofly/check.js" defer&gt;&lt;/script&gt;</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="route">
+<div class="row">
+<div class="prose">
+<h2>The page that the visitor comes back to <a class="anchor" href="#route" aria-label="Link to this section">#</a></h2>
+<p>The service sends the browser there with a code, such as <code>/age-checked?code=...</code>.</p>
+<p>A visitor whose wallet gave no answer comes back with no code, and so does one who opens the page by hand. That is a no, and there is nothing to ask.</p>
+<p>With a code, your site's server asks the service what the result was. It sends the check's path, the code, and the value of the visitor's cookie <code>__Host-zeroproofly</code>. Every reply is in <a href="service-api.html#result">API</a>.</p>
+<p><a href="https://github.com/magna-nz/zeroproofly/blob/main/service/examples/shop/index.php">The example's shop</a> does all of this in one file of PHP.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Your server asks for the result</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">curl http://verifier:8081/zeroproofly/result \
+  -H "Authorization: Bearer $ZEROPROOFLY_SECRET" \
+  -H "Content-Type: application/json" \
+  -d '{"check":"/age-check","code":"&lt;the code&gt;","session":"&lt;the cookie&gt;"}'</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">A yes</span><span class="cb-lang">json</span></div><pre><code class="language-json">{
+  "valid": true,
+  "failure": null,
+  "relay_protected": true,
+  "facts": [
+    {
+      "doctype": "eu.europa.ec.av.1",
+      "namespace": "eu.europa.ec.av.1",
+      "element": "age_over_18",
+      "issuer_id": "https://bank.example"
+    }
+  ]
+}</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="rules">
+<div class="row">
+<div class="prose">
+<h2>What your site must do <a class="anchor" href="#rules" aria-label="Link to this section">#</a></h2>
+<ul>
+<li>Ask from its server, never from a page. The secret never goes to a browser.</li>
+<li>Name the check in its own code, not from the request. Otherwise a proof of one fact could pass for another.</li>
+<li>Send the cookie's value as the browser sent it, by the exact name <code>__Host-zeroproofly</code>. PHP's <code>$_COOKIE</code> and ASP.NET Core's <code>Request.Cookies</code> do not keep names exact, so read the <code>Cookie</code> header.</li>
+<li>Take only <code>"valid": true</code> as a yes. Any other reply, an error or no reply is a no.</li>
+<li>Keep what it decides in its own session. A result can be read once, within 2 minutes.</li>
+<li>Not set or change a cookie whose name starts with <code>__Host-zeroproofly</code>.</li>
+</ul>
+<p>Two things more are worth doing:</p>
+<ul>
+<li><strong>Ask with a client that follows no redirect.</strong> The service never sends one, and a client that follows them by itself sends the secret along to wherever one points.</li>
+<li><strong>Give the service a few seconds to answer.</strong> A result that the service has taken from its store is gone if your site stops waiting for it, and the visitor has to do the check again.</li>
+</ul>
+<p>You cannot tell "under 18" from "has no wallet". A visitor who cannot prove the fact simply does not, so always offer another way.</p>
+</div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="service-production.html"><span>Previous</span>Set up for Production</a><a class="next" href="service-endpoints.html"><span>Next</span>Endpoints</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

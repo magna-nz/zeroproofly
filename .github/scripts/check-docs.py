@@ -6,7 +6,8 @@ It fails if
 - a stylesheet hides anything but the menu whenever scripts are allowed, even if site.js did not load and so cannot show it
 - a link to this repository on GitHub names a file or heading that is not there
 - a C# example is not in the file that it names, line for line, except for how far it is indented. A line "// ..." marks something left out
-- a C# example in README.md is not in docs/code, samples or tests."""
+- a C# example in README.md is not in docs/code, samples or tests
+- docs/service-api.html does not name an address, a reply, an error or a failure that service/openapi.yaml has."""
 import pathlib
 import re
 import sys
@@ -253,9 +254,25 @@ def check_readme(pages):
     return errors
 
 
+def check_service(pages):
+    """The page describes the verifier service's API by hand. So it must name all that the API's own file has, or it has fallen behind."""
+    page = pages.get(DOCS / "service-api.html")
+    if page is None:
+        return ["service-api.html: the page is missing"]
+    api = (ROOT / "service" / "openapi.yaml").read_text(encoding="utf-8")
+    paths = api[api.index("\npaths:"):api.index("\ncomponents:")]
+    names = [f"{method.upper()} {path}" for path, method in re.findall(r"(?m)^  (/\S+):\n    (\w+):$", paths)]  # Each address, with its method.
+    names += re.findall(r"(?m)^        '(\d{3})':$", paths)  # Each reply's status.
+    names += re.findall(r"(?m)^                error: (\w+)$", paths)  # Each error's name.
+    names += re.findall(r"(?m)^            - ([A-Z]\w+)$", api)  # Each failure.
+    if len(names) < 20:
+        return ["service/openapi.yaml: its addresses, replies and failures were not found. Change check_service with the file."]
+    return [f"service-api.html: does not name {name}, which service/openapi.yaml has" for name in dict.fromkeys(names) if f"<code>{name}</code>" not in page.text]
+
+
 def main():
     pages, errors = check_pages()
-    errors += check_loads() + check_readme(pages)
+    errors += check_loads() + check_readme(pages) + check_service(pages)
     print("\n".join(errors) or f"{len(pages)} pages and README.md OK")
     sys.exit(bool(errors))
 

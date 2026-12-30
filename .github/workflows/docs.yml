@@ -5,7 +5,7 @@ name: docs
 on:
   push:
     branches: [main]
-    paths: [docs/**, README.md, SPEC.md, src/**, samples/**, tests/ZeroProofly.Core.Tests/Rules/DocsRuleTests.cs, interop/**, STATUS.md, SECURITY.md, LICENSE, Directory.Build.props, .github/workflows/docs.yml, .github/scripts/check-docs.py, .github/scripts/test-site.mjs]
+    paths: [docs/**, README.md, SPEC.md, src/**, samples/**, service/**, tests/ZeroProofly.Core.Tests/Rules/DocsRuleTests.cs, interop/**, STATUS.md, SECURITY.md, LICENSE, Directory.Build.props, .github/workflows/docs.yml, .github/scripts/check-docs.py, .github/scripts/test-site.mjs]
   pull_request:
   workflow_dispatch:
 

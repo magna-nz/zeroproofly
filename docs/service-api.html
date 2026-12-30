@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API · Verifier as a service · ZeroProofly</title>
+<meta name="description" content="What a site's server calls on the ZeroProofly verifier service: the result of a check, and health, with every reply.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#about">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+<li><a href="what-people-see.html">What people see</a></li>
+<li><a href="science.html">The science</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><span class="nav-sub-label">Where to start</span><ul class="start-nav">
+<li><a href="start-eu-issuer.html">Issuing to the EU's age app</a></li>
+<li><a href="start-issuer.html">Issuing to a Multipaz wallet</a></li>
+<li><a href="start-eu-verifier.html">Accepting the EU's age app</a></li>
+<li><a href="start-verifier.html">Accepting a Multipaz wallet</a></li>
+</ul></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><span class="nav-sub-label">Verifier as a service</span><ul class="start-nav">
+<li><a href="service.html">Overview</a></li>
+<li><a href="service-local.html">Set up for Local</a></li>
+<li><a href="service-production.html">Set up for Production</a></li>
+<li><a href="service-site.html">Add to your site</a></li>
+<li><a href="service-endpoints.html">Endpoints</a></li>
+<li><a href="service-api.html" aria-current="page">API</a><ul class="sub-nav"><li><a href="#about">About</a></li><li><a href="#result">The result</a></li><li><a href="#health">Health</a></li><li><a href="#file">The API file</a></li></ul></li>
+</ul></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="about">
+<div class="row row-wide">
+<div class="prose">
+<div class="eyebrow">Verifier as a service</div>
+<h1>API <a class="anchor" href="#about" aria-label="Link to this section">#</a></h1>
+<p class="lede">What your site's server calls, on port 8081: the result of a check, the service's health, and the description of both.</p>
+<p>An address that is not here answers <code>404</code> on this port. One that is here answers <code>405</code> to any other method, with the right one in <code>Allow</code>. Nothing here is for a browser.</p>
+<p>The service has the same in <a href="https://github.com/magna-nz/zeroproofly/blob/main/service/openapi.yaml">service/openapi.yaml</a>, as OpenAPI 3.1, for a tool that reads such a file. A test checks the service's real replies against that file, and a check keeps this page in step with it.</p>
+</div>
+</div>
+</section>
+<section class="section" id="result">
+<div class="row row-wide">
+<div class="prose">
+<h2><code>POST /zeroproofly/result</code> <a class="anchor" href="#result" aria-label="Link to this section">#</a></h2>
+<p>Reads the result of a check, once. Call it when a visitor comes back to a check's return page with a code.</p>
+<p>Send the secret in the header <code>Authorization</code>, as <code>Bearer</code> and the secret. Send a JSON object of at most 1 KiB, with the content type <code>application/json</code>:</p>
+<div class="table-wrap"><table><thead><tr><th>Name</th><th>What it is</th></tr></thead><tbody>
+<tr><td><code>check</code></td><td>The path of the check that this return page is for, exactly as the settings have it, such as <code>/age-check</code>. It comes from your site's own code, never from the request</td></tr>
+<tr><td><code>code</code></td><td>The <code>code</code> from the address that the visitor came back to</td></tr>
+<tr><td><code>session</code></td><td>The value of the cookie <code>__Host-zeroproofly</code>, as the browser sent it</td></tr>
+</tbody></table></div>
+<div class="codeblock"><div class="cb-head"><span class="cb-title">The call</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">curl http://verifier:8081/zeroproofly/result \
+  -H "Authorization: Bearer $ZEROPROOFLY_SECRET" \
+  -H "Content-Type: application/json" \
+  -d '{"check":"/age-check","code":"&lt;the code&gt;","session":"&lt;the cookie&gt;"}'</code></pre></div>
+<h3>Replies</h3>
+<div class="table-wrap"><table><thead><tr><th>Reply</th><th>When</th><th>Body</th></tr></thead><tbody>
+<tr><td><code>200</code></td><td>Always, once the call itself is in order: for a yes, for a result that failed, for one that was read before, and for a code that the service does not know</td><td>The result, below</td></tr>
+<tr><td><code>400</code></td><td>The body is larger than 1 KiB, cannot be read, is not JSON, has another content type, or lacks one of the three names. No result is used up</td><td><code>{"error":"invalid_request"}</code></td></tr>
+<tr><td><code>401</code></td><td>The secret is missing or wrong. The body was not read</td><td><code>{"error":"invalid_token"}</code></td></tr>
+<tr><td><code>503</code></td><td>The service cannot reach its store at the moment. Ask again shortly. The result is still there, unless the store had taken it and its reply was lost: then the next call says <code>NotAnswered</code></td><td><code>{"error":"temporarily_unavailable"}</code></td></tr>
+</tbody></table></div>
+<p>In an error's body, <code>error</code> is one of <code>invalid_request</code>, <code>invalid_token</code> and <code>temporarily_unavailable</code>.</p>
+<h3>The result</h3>
+<div class="table-wrap"><table><thead><tr><th>Name</th><th>What it is</th></tr></thead><tbody>
+<tr><td><code>valid</code></td><td>True only if the visitor proved what the check asks for</td></tr>
+<tr><td><code>failure</code></td><td>Null for a yes. Otherwise why there is no yes: <code>NotAnswered</code>, <code>Declined</code>, <code>Malformed</code>, <code>ProfileViolation</code>, <code>WrongClaim</code>, <code>TrustUnavailable</code>, <code>UntrustedIssuer</code>, <code>NotValidNow</code>, <code>InvalidProof</code>, <code>CheckUnavailable</code>, <code>AlreadyUsed</code> or <code>SeveralCredentials</code>. <a href="site.html#failures">When it fails</a> says what most of them mean. Log it, and show visitors one general message. A later version may add names, so take any name as a no</td></tr>
+<tr><td><code>relay_protected</code></td><td>True in every yes, so your site need not read it. It says that the wallet was on the visitor's own device</td></tr>
+<tr><td><code>facts</code></td><td>What was proved, each with <code>doctype</code>, <code>namespace</code>, <code>element</code> and <code>issuer_id</code>. Empty unless <code>valid</code> is true</td></tr>
+</tbody></table></div>
+<p>A result can be read once, within 2 minutes of the visitor's return. A wrong code, session or check gives the same reply as a result that was read before, and leaves an unread result in place.</p>
+<div class="codeblock"><div class="cb-head"><span class="cb-title">A yes</span><span class="cb-lang">json</span></div><pre><code class="language-json">{"valid":true,"failure":null,"relay_protected":true,
+ "facts":[{"doctype":"eu.europa.ec.av.1","namespace":"eu.europa.ec.av.1",
+           "element":"age_over_18","issuer_id":"https://bank.example"}]}</code></pre></div>
+<div class="codeblock"><div class="cb-head"><span class="cb-title">A visitor who said no in the wallet</span><span class="cb-lang">json</span></div><pre><code class="language-json">{"valid":false,"failure":"Declined","relay_protected":true,"facts":[]}</code></pre></div>
+<div class="codeblock"><div class="cb-head"><span class="cb-title">No result for this code, session and check, or it was read before</span><span class="cb-lang">json</span></div><pre><code class="language-json">{"valid":false,"failure":"NotAnswered","relay_protected":false,"facts":[]}</code></pre></div>
+</div>
+</div>
+</section>
+<section class="section" id="health">
+<div class="row row-wide">
+<div class="prose">
+<h2><code>GET /health</code> <a class="anchor" href="#health" aria-label="Link to this section">#</a></h2>
+<p>Says whether the service can check proofs now. It is for your own monitoring, and for whatever restarts containers. The image's own health check asks here. It needs no secret.</p>
+<div class="table-wrap"><table><thead><tr><th>Reply</th><th>When</th></tr></thead><tbody>
+<tr><td><code>200</code></td><td>The service can check proofs. <code>Degraded</code> means that it has more proofs than it can check in time, and is otherwise well</td></tr>
+<tr><td><code>503</code></td><td>A part is not healthy, so no check can end in a yes</td></tr>
+</tbody></table></div>
+<p>It gives no reason, as a reason could hold an address.</p>
+<div class="codeblock"><div class="cb-head"><span class="cb-title">Healthy</span><span class="cb-lang">json</span></div><pre><code class="language-json">{"status":"Healthy","checks":{"zeroproofly-verifier":"Healthy","zeroproofly-longfellow":"Healthy"}}</code></pre></div>
+</div>
+</div>
+</section>
+<section class="section" id="file">
+<div class="row row-wide">
+<div class="prose">
+<h2><code>GET /openapi.yaml</code> <a class="anchor" href="#file" aria-label="Link to this section">#</a></h2>
+<p>Gives the description of this API, as the service was built with it. It needs no secret.</p>
+<p>The image has no page that shows it. To look at it in a viewer such as Swagger UI, fetch it from the service on port 8081, or take it from the repository.</p>
+</div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="service-endpoints.html"><span>Previous</span>Endpoints</a><a class="next" href="facts.html"><span>Next</span>Facts of your own</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

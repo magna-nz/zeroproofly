@@ -263,21 +263,29 @@ internal sealed class World : IAsyncDisposable
 
     public static string NewSecret() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
-    public static int FreePort()
+    /// <summary>
+    /// A port that is free on the address that will listen, which is this computer's own over IPv4 unless another is given.
+    /// On Linux a port that is free on one address can be taken on another, and a listener on every address cannot have that one.
+    /// </summary>
+    public static int FreePort(IPAddress? address = null)
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        address ??= IPAddress.Loopback;
+        // Bound as the service binds its own, so that the system gives a port that the service can have.
+        using var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+        if (address.Equals(IPAddress.IPv6Any)) socket.DualMode = true;
+        socket.Bind(new IPEndPoint(address, 0));
+        return ((IPEndPoint)socket.LocalEndPoint!).Port;
     }
 
     /// <summary>Every setting that the service needs, as it would be given for real, for a shop with two checks.</summary>
-    public static Dictionary<string, string?> Settings(string bankText) => new()
+    /// <param name="listen">The address that the service will listen on, so that its two ports are free there.</param>
+    public static Dictionary<string, string?> Settings(string bankText, IPAddress? listen = null) => new()
     {
         ["ZeroProofly:Verifier:Key"] = ShopKey.Key, ["ZeroProofly:Verifier:Certificate"] = ShopKey.Certificate, ["ZeroProofly:Verifier:Issuers:Bank"] = bankText,
         ["ZeroProofly:Service:Address"] = Origin, ["ZeroProofly:Service:Secret"] = NewSecret(), ["ZeroProofly:Service:Trust:Bank"] = "age_over_18 age_over_65",
         ["ZeroProofly:Service:Checks:age:Path"] = Check, ["ZeroProofly:Service:Checks:age:Return"] = Return, ["ZeroProofly:Service:Checks:age:Fact"] = "age_over_18",
         ["ZeroProofly:Service:Checks:discount:Path"] = Discount, ["ZeroProofly:Service:Checks:discount:Return"] = DiscountReturn, ["ZeroProofly:Service:Checks:discount:Fact"] = "age_over_65",
-        ["ZeroProofly:Service:PublicPort"] = $"{FreePort()}", ["ZeroProofly:Service:PrivatePort"] = $"{FreePort()}",
+        ["ZeroProofly:Service:PublicPort"] = $"{FreePort(listen)}", ["ZeroProofly:Service:PrivatePort"] = $"{FreePort(listen)}",
     };
 
     /// <summary>Settings as the program is given them: on the command line. One that is null is left out.</summary>
@@ -291,7 +299,7 @@ internal sealed class World : IAsyncDisposable
     {
         var ownBank = bank is null ? await Bank.StartAsync() : null;
         bank ??= ownBank!;
-        var settings = Settings(bank.Text);
+        var settings = Settings(bank.Text, listen);
         change?.Invoke(settings);
         var logs = new Logs();
         var app = ServiceApp.Build(Args(settings), new BuildOptions

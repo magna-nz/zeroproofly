@@ -14,7 +14,7 @@ With `KEEP_PROOFS=<folder>`, it writes one real proof for each circuit there, to
 |---|---|
 | `multipaz` | The wallet, on desktop Java |
 | `dotnet` | Our issuers and verifiers in real web servers, and the checks |
-| `android` | A small wallet app for Android, and [its own test](android/README.md) on an emulator |
+| `android` | A small wallet app for Android, and [its own test](android/README.md) on an emulator, which also answers [the verifier service](../service/README.md) |
 | `checker` | A small program that asks `ZeroProofly.Longfellow`. It runs in a Linux x64 container, because real proofs can be checked only there |
 
 ## What it shows

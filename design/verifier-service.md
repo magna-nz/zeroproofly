@@ -287,3 +287,19 @@ Where this note or the SPEC left a choice, this is what was chosen, and why.
 - **The private port's addresses are asked of the service's own list of routes,** so one that is added later is found. Every other route must answer `404` on the private port, and be under `/zeroproofly` or a check's path, which is what the site's proxy is told to send on.
 - **`service/README.md` is for someone who runs the service.** It has the table of what the proxy sends on, which this note planned for the docs. The pages on the documentation site are stage 5.
 - **STATUS.md and OPEN.md say what is left:** a real wallet, the docs, the README's part, and publishing the image.
+
+### After stage 4: the service in the Android test
+
+The owner asked for a test on emulators. Until then only the pretend wallet had answered the service.
+
+- **The service joined the Android test in `interop/android`,** and got no test of its own. That test already has the emulator, a wallet app that makes real proofs, an issuer, and an authority that the app trusts for names under `.example`.
+- **It runs as `service/README.md` says to run it for real visitors:** the built image, not in development, on a read-only file system, with a key from its own `new-key`, a Redis, and the example's `nginx.conf` and shop in PHP as they are. So the image's own proof checker checks what the app sends. A check asserts that the test's own checker was not asked.
+- **The shop is `phpshop.example`,** and nginx shows a certificate for it from the test authority. Only nginx can be reached from outside the containers' network, on a free port that `adb reverse` gives to the phone.
+- **The network is `172.30.15.0/24`, with nginx at `.2`,** because `Proxies` takes addresses. It is not the example's range, so both can run at once.
+- **The test is the visitor's browser,** as in the rest of the Android test: it posts the shop's form, opens the link on the phone, and goes back with what the app would give the browser.
+- **For one visit the test asks for the result in the shop's place,** to see all of it. It asks from inside the shop's container, with the shop's secret, so the private port stays unpublished.
+- **For the last check the service starts anew with trust in another issuer,** and must refuse the app's proof. The service has a fixed address for this, so that nginx finds it again.
+- **The service's part runs after the measurements,** so the numbers in the Android test's README stay those of the app and our own checker.
+- **`interop/android/run` builds the image each time,** as `zeroproofly-verifier:interop`. So it tests the source as it is.
+- **The `android` workflow now also runs when `service/` changes.** It has not run with the service yet.
+- **Not done: Multipaz's own app, the EU's app and Chrome.** Those apps trust only public certificates, so the service would have to be at a public HTTPS address. That needs a tunnel, which the owner decides.

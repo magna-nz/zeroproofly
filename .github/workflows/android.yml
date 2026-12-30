@@ -7,6 +7,7 @@ on:
     paths: &paths
       - .github/workflows/android.yml
       - interop/**
+      - service/**
       - src/ZeroProofly.Core/**
       - src/ZeroProofly.Issuer*/**
       - src/ZeroProofly.Longfellow/**
@@ -26,7 +27,7 @@ concurrency:
 jobs:
   emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,10 +47,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Fetch the emulator, Android 15 and the .NET image
+      - name: Fetch the emulator, Android 15 and the images
         run: |
-          # The registry sometimes refuses a download. If every try fails, the test fails the job.
-          (for wait in 5 15 30; do docker pull --quiet mcr.microsoft.com/dotnet/aspnet:10.0-noble && break; sleep $wait; done) &
+          # The registry sometimes refuses a download. If every try fails, the test fails the job. The last three are what the verifier service runs beside.
+          (for image in mcr.microsoft.com/dotnet/aspnet:10.0-noble redis:7.4-alpine php:8.4-cli-alpine nginx:stable-alpine; do
+            for wait in 5 15 30; do docker pull --quiet "$image" && break; sleep $wait; done
+          done) &
           sdk=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
           (yes || true) | "$sdk" --licenses >/dev/null
           for wait in 5 15 30; do "$sdk" --install emulator "system-images;android-35;google_apis;x86_64" >/dev/null && break; sleep $wait; done

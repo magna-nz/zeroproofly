@@ -243,8 +243,35 @@ public class BrowserTests
         var body = await old.AnswerAsync(protocol);
         var oldProof = Response(await old.ProveAsync(old.Transcript(protocol)));
         var current = await AskAsync();
-        if (encrypts) AssertRefused(await old.PostAsync(body));
+        if (encrypts) AssertRefused(await old.PostAsync(body)); // Without encryption it can be read, which the next test is about.
         Assert.Equal(ProofFailure.InvalidProof, (await current.ResultAsync(protocol == Iso ? current.IsoBody(oldProof) : current.OpenIdBody(Asked.Token(("proof", oldProof))))).Failure);
+    }
+
+    /// <summary>
+    /// The page gets no ID for its request, so an answer that needs no key cannot say which request it is for. It counts as an answer to the session's newest
+    /// one. With encryption on, that is only a decline that was not encrypted. A visitor with two tabs then starts again in one of them.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)] // A proof for the earlier request, which holds for that one.
+    public async Task A_readable_answer_to_an_earlier_request_uses_up_the_new_one(bool encrypts, bool declines)
+    {
+        _site.Options = _site.Options with { EncryptAnswers = encrypts };
+        var old = await AskAsync();
+        var error = new JsonObject { ["error"] = "access_denied" };
+        var body = declines ? Body(Signed, error) : await old.AnswerAsync(Signed);
+        var hidden = encrypts ? EncryptedBody(error.DeepClone().AsObject(), old.Key!.Value) : null;
+        var current = await AskAsync();
+
+        // The same decline, encrypted for the earlier request, cannot be read and uses up nothing.
+        if (hidden is not null) AssertRefused(await old.PostAsync(hidden));
+        var code = Code(await old.PostAsync(body));
+        foreach (var protocol in Both) AssertRefused(await current.PostAsync(await current.AnswerAsync(protocol))); // Used up.
+
+        // Never a proof: the earlier request's nonce is not this one's.
+        var result = await _site.CompleteAsync(code);
+        Assert.Equal((declines ? ProofFailure.Declined : ProofFailure.InvalidProof, 0), (result.Failure, result.Facts.Count));
     }
 
     [Fact]

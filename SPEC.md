@@ -365,7 +365,7 @@ The decrypted answer is one `DeviceResponse` as in section 7, with one `zkDocume
 - The request is stored under the browser's session, and the page gets no ID for it. An answer is checked only against that session's own request. This is looked up before the body is read.
 - The answer names its protocol. It **must** be one that was offered, and is checked only with that protocol's own key and transcript. A link's answer cannot be used here, or the other way round.
 - A readable answer uses the request up, whatever it proves. One that cannot be decrypted does not.
-- A new request of any kind replaces the session's earlier one.
+- A new request of any kind replaces the session's earlier one. An answer to the earlier one that can still be read then counts as an answer to the new one, and uses it up. With encryption on, that is only a decline, which the standard lets a wallet send without encryption. It never passes as a proof, because the earlier request's nonce is not the new one's. A visitor with two tabs then starts again in one of them.
 - The page that posts the answer **must** be on the same origin: `Sec-Fetch-Site` has to be `same-origin`, and the body JSON. Every browser with this API sends that header.
 - The reply holds a response code, which finishes the check as a link's does.
 - A credential that is shown instead of a proof is refused, and nothing in it is kept, unless the request allowed one. Even then, one from our own issuers is refused.

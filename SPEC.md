@@ -406,16 +406,17 @@ The same day, the debug build also answered the `av://` link, with a credential 
 
 ## 14. A verifier that runs beside the app
 
-> **Partly built, and not in a release.** The hand-over is built in `ZeroProofly.Verifier.AspNetCore`: the rules under "A check" and "Handing over the result" that are put on the service each have a test (`HandOverTests`, `HandOverAttackTests`). The service itself is not built yet, so the rules under "One origin, two listeners" about its settings, its rate limit and the proxy's header have no test. Nothing in this section is in a release.
+> **Built, and not in a release.** The hand-over is built in `ZeroProofly.Verifier.AspNetCore`, and the service in `service/ZeroProofly.Service`. Each rule here that is put on the service has a test: `HandOverTests` and `HandOverAttackTests` for a check and the hand-over, and `ServiceTests`, `ServiceAttackTests`, `SettingsTests`, `RedisTests` and `ProxyTests` for the two listeners, the settings, the rate limit and the proxy's header. The container image that the service is to run in is not built yet. Nothing in this section is in a release.
 
 A site in any language can use a verifier that runs as a program of its own, for example in a container. Here the **service** is that program, and the **app** is the site that needs the fact. What a wallet or a browser sees stays as sections 7 and 13 say. This section adds only how the result gets from the service to the app. **This part is ours**, not a standard.
 
 ### One origin, two listeners
 
 - The service **must** be served under the app's own origin. The app's proxy sends it `/zeroproofly/...` and each check's path with everything under it, and sends everything else to the app. A subdomain or another address does not work, because the session cookie, the `Sec-Fetch-Site` checks and the origin in the transcripts (section 13) all need one origin.
-- The origin, the checks and their return paths **must** come from the service's settings, never from a request.
-- The service has a **public** listener, which the proxy calls, and a **private** one, which only the app's server calls. The private one **must not** be reachable from the internet.
-- The service **must** limit how often each visitor may call it, as section 10 asks of an app. It takes a visitor's address from the proxy's header only when the call comes from a proxy that its settings name.
+- The origin, the checks and their return paths **must** come from the service's settings, never from a request. A setting that is missing or not allowed **must** stop the service from starting.
+- The service has a **public** listener, which the proxy calls, and a **private** one, which only the app's server calls. The private one **must not** be reachable from the internet. It also says whether the service is healthy, at `GET /health`.
+- What one listener answers **must not** exist on the other. An address for browsers and wallets answers `404` on the private listener, as the private addresses do on the public one. The private listener has no rate limit, so nothing that a visitor can call may be there.
+- The service **must** limit how often each visitor may call it, as section 10 asks of an app. It takes a visitor's address from the proxy's header only when the call comes from a proxy that its settings name. The header is `X-Forwarded-For`, and the visitor is the last address in it that is not a named proxy's. So an address that a visitor writes into the header changes nothing. With no proxy named, the header is not read. Settings that name every address as a proxy **must** stop the service from starting.
 - The app **must not** set or change a cookie whose name starts with `__Host-zeroproofly`.
 
 ### A check

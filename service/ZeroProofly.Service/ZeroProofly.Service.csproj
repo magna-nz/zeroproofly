@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <!-- A program, and later a container image. Not a NuGet package. -->
+    <IsPackable>false</IsPackable>
+    <AssemblyName>zeroproofly-verifier</AssemblyName>
+    <RootNamespace>ZeroProofly.Service</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/ZeroProofly.Verifier.AspNetCore/ZeroProofly.Verifier.AspNetCore.csproj" />
+    <ProjectReference Include="../../src/ZeroProofly.Longfellow/ZeroProofly.Longfellow.csproj" />
+    <ProjectReference Include="../../src/ZeroProofly.Redis/ZeroProofly.Redis.csproj" />
+    <ProjectReference Include="../../src/ZeroProofly.EuAge/ZeroProofly.EuAge.csproj" />
+    <!-- For the pretend proofs in development. -->
+    <ProjectReference Include="../../src/ZeroProofly.Testing/ZeroProofly.Testing.csproj" />
+    <InternalsVisibleTo Include="ZeroProofly.Service.Tests" />
+  </ItemGroup>
+</Project>

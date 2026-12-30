@@ -1,0 +1,254 @@
+using System.Globalization;
+using System.Net;
+using System.Text.RegularExpressions;
+using StackExchange.Redis;
+using ZeroProofly.Core;
+using ZeroProofly.EuAge;
+
+namespace ZeroProofly.Service;
+
+/// <summary>A setting is missing or wrong. The message names the setting, and never holds a secret.</summary>
+public sealed class SettingException(string message) : Exception(message);
+
+/// <summary>One check: where it starts, what it asks for, and the page of the site that the visitor goes back to.</summary>
+public sealed record CheckSetting(string Name, string Path, string Return, MdocClaim Fact);
+
+/// <summary>
+/// The service's own settings, under <c>ZeroProofly:Service</c>. As an environment variable, each colon is two underscores. Not a record, so that nothing
+/// prints a secret by accident.
+/// </summary>
+public sealed partial class ServiceSettings
+{
+    public const string Section = "ZeroProofly:Service";
+    public const int DefaultPublicPort = 8080, DefaultPrivatePort = 8081;
+    private const string Verifier = "ZeroProofly:Verifier";
+    private const string AgeDocType = "eu.europa.ec.av.1";
+    private const int MaxNameLength = 128;
+    private static readonly char[] Separators = [' ', ',', '\t', '\r', '\n'];
+    private static readonly string[] Names = ["Address", "Secret", "SecretsFolder", "Redis", "Proxies", "Checks", "Trust", "EuAgeList", "ChecksAtOnce", "Limits", "PublicPort", "PrivatePort"];
+    private static readonly string[] CheckNames = ["Path", "Return", "Fact", "DocType", "Namespace"];
+    private static readonly string[] LimitNames = ["Visitor", "Network"];
+
+    /// <summary>The site's public address, such as <c>https://shop.example</c>.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>Secret. What the site's server sends to the private port. One, or two while one is replaced.</summary>
+    public required IReadOnlyList<string> Secrets { get; init; }
+
+    /// <summary>Secret, as it may hold a password. Where the store is. Null only in development, for storage in memory.</summary>
+    public ConfigurationOptions? Redis { get; init; }
+
+    /// <summary>The proxies that may say who a visitor is, with <c>X-Forwarded-For</c>. Nobody if empty.</summary>
+    public required IReadOnlyList<IPNetwork> Proxies { get; init; }
+
+    public required IReadOnlyList<CheckSetting> Checks { get; init; }
+
+    /// <summary>For each issuer whose text is in <c>ZeroProofly:Verifier:Issuers</c>, the facts that it is trusted for.</summary>
+    public required IReadOnlyDictionary<string, MdocClaim[]> Trust { get; init; }
+
+    /// <summary>Null if the EU's list is not trusted.</summary>
+    public EuAgeList? EuAgeList { get; init; }
+
+    /// <summary>The ages that the checks ask for, which are all that the EU's issuers are trusted for.</summary>
+    public required IReadOnlyList<int> EuAges { get; init; }
+
+    /// <summary>How many proofs are checked at the same time. Null to let the proof checker work it out.</summary>
+    public int? ChecksAtOnce { get; init; }
+
+    /// <summary>Calls a minute for one visitor: an IPv4 address, or an IPv6 /64.</summary>
+    public int VisitorLimit { get; init; } = 60;
+
+    /// <summary>Calls a minute for one network: an IPv6 /48.</summary>
+    public int NetworkLimit { get; init; } = 600;
+
+    /// <summary>For the site's proxy.</summary>
+    public int PublicPort { get; init; } = DefaultPublicPort;
+
+    /// <summary>For the site's server only. The internet must not reach it.</summary>
+    public int PrivatePort { get; init; } = DefaultPrivatePort;
+
+    [GeneratedRegex("^age_over_[0-9]{2}$")]
+    private static partial Regex AgeFact();
+
+    /// <summary>Reads and checks every setting of the service's own. The library checks the keys and the issuers' texts when the verifier is made.</summary>
+    /// <exception cref="SettingException">A setting is missing or wrong.</exception>
+    public static ServiceSettings Read(IConfiguration configuration, bool isDevelopment)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var section = configuration.GetSection(Section);
+        // A name that is spelled wrong would otherwise be left out without a word.
+        RequireKnown(section, Names);
+        RequireKnown(section.GetSection("Limits"), LimitNames);
+        var address = Text(section, "Address") ?? throw new SettingException($"{Section}:Address is not set. It is the site's public address, such as https://shop.example.");
+        var secrets = (Text(section, "Secret") ?? throw new SettingException($"{Section}:Secret is not set. It is what the site's server sends to the private port: 32 random bytes or more, in base64. "
+            + "For example from: openssl rand -base64 32")).Split(Separators, StringSplitOptions.RemoveEmptyEntries);
+
+        var checks = ReadChecks(section.GetSection("Checks"));
+        var list = (Text(section, "EuAgeList") ?? "off").ToLowerInvariant() switch
+        {
+            "off" => null,
+            "live" => EuAge.EuAgeList.Live,
+            "test" => EuAge.EuAgeList.Test,
+            _ => throw new SettingException($"{Section}:EuAgeList must be off, live or test."),
+        };
+        var ages = checks.Where(c => IsAge(c.Fact)).Select(c => int.Parse(c.Fact.Element[^2..], CultureInfo.InvariantCulture)).Distinct().Order().ToArray();
+        if (list is not null && ages.Length == 0)
+            throw new SettingException($"{Section}:EuAgeList is set, but no check asks for an age, such as age_over_18. The EU's issuers state nothing else.");
+        var trust = ReadTrust(section.GetSection("Trust"), checks);
+        foreach (var issuer in configuration.GetSection($"{Verifier}:Issuers").GetChildren().Where(i => !string.IsNullOrWhiteSpace(i.Value) && !trust.ContainsKey(i.Key)))
+            throw new SettingException($"{Verifier}:Issuers:{issuer.Key} is set, but {Section}:Trust:{issuer.Key} does not say which facts this issuer is trusted for.");
+        // The library asks for these too, but with words for a .NET app.
+        foreach (var name in trust.Keys.Where(name => string.IsNullOrWhiteSpace(configuration[$"{Verifier}:Issuers:{name}"])))
+            throw new SettingException($"{Verifier}:Issuers:{name} is not set. It is the one line of text that the issuer gives to those who check its proofs.");
+        foreach (var check in checks.Where(c => !trust.Values.Any(facts => facts.Contains(c.Fact)) && !(list is not null && IsAge(c.Fact))))
+            throw new SettingException($"No issuer is trusted for {check.Fact.Element}, which the check {check.Name} asks for. Name the fact in {Section}:Trust:<an issuer's name>"
+                + (IsAge(check.Fact) ? $", or set {Section}:EuAgeList." : "."));
+
+        var (publicPort, privatePort) = (Number(section, "PublicPort", DefaultPublicPort, 65535), Number(section, "PrivatePort", DefaultPrivatePort, 65535));
+        if (publicPort == privatePort) throw new SettingException($"{Section}:PublicPort and {Section}:PrivatePort are both {publicPort}. The private one must be a port of its own, which the internet cannot reach.");
+        var (visitor, network) = (Number(section, "Limits:Visitor", 60, 1_000_000), Number(section, "Limits:Network", 600, 1_000_000));
+        if (network < visitor) throw new SettingException($"{Section}:Limits:Network is {network}, less than {Section}:Limits:Visitor, which is {visitor}. A network holds many visitors.");
+
+        // In development both may be left out, for a throwaway key. One without the other is a mistake anywhere.
+        string[] keyNames = ["Key", "Certificate"];
+        if (!isDevelopment || keyNames.Any(name => !string.IsNullOrWhiteSpace(configuration[$"{Verifier}:{name}"])))
+        {
+            foreach (var name in keyNames.Where(name => string.IsNullOrWhiteSpace(configuration[$"{Verifier}:{name}"])))
+                throw new SettingException($"{Verifier}:{name} is not set. The command new-key makes a key and its certificate: new-key shop.example");
+        }
+
+        return new ServiceSettings
+        {
+            Address = address,
+            Secrets = secrets,
+            Redis = ReadRedis(section, isDevelopment),
+            Proxies = ReadProxies(section),
+            Checks = checks,
+            Trust = trust,
+            EuAgeList = list,
+            EuAges = ages,
+            ChecksAtOnce = Text(section, "ChecksAtOnce") is null ? null : Number(section, "ChecksAtOnce", 1, 1024),
+            VisitorLimit = visitor,
+            NetworkLimit = network,
+            PublicPort = publicPort,
+            PrivatePort = privatePort,
+        };
+    }
+
+    /// <summary>The folder with one file for each secret setting, named like the environment variable. Null if there is none.</summary>
+    /// <exception cref="SettingException">The folder that is named does not exist.</exception>
+    public static string? SecretsFolder(IConfiguration configuration)
+    {
+        const string Usual = "/run/secrets";
+        if (Text(configuration.GetSection(Section), "SecretsFolder") is not { } folder) return Directory.Exists(Usual) ? Usual : null;
+        return Directory.Exists(folder) ? folder : throw new SettingException($"{Section}:SecretsFolder is {folder}, which is not a folder that this program can see.");
+    }
+
+    private static string? Text(IConfiguration section, string name) => section[name] is { } text && !string.IsNullOrWhiteSpace(text) ? text.Trim() : null;
+
+    private static void RequireKnown(IConfigurationSection section, string[] names)
+    {
+        foreach (var child in section.GetChildren().Where(c => !names.Contains(c.Key, StringComparer.OrdinalIgnoreCase)))
+            throw new SettingException($"{section.Path}:{child.Key} is not a setting. The settings here are: {string.Join(", ", names)}.");
+    }
+
+    private static int Number(IConfiguration section, string name, int otherwise, int most)
+    {
+        if (Text(section, name) is not { } text) return otherwise;
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number >= 1 && number <= most ? number
+            : throw new SettingException($"{Section}:{name} must be a whole number from 1 to {most}.");
+    }
+
+    private static CheckSetting[] ReadChecks(IConfigurationSection section)
+    {
+        var checks = new List<CheckSetting>();
+        foreach (var check in section.GetChildren())
+        {
+            var at = $"{Section}:Checks:{check.Key}";
+            if (check.Value is not null) throw new SettingException($"{at} is not a setting. A check has {at}:Path, {at}:Return and {at}:Fact.");
+            RequireKnown(check, CheckNames);
+            string Need(string name, string what) => Text(check, name) ?? throw new SettingException($"{at}:{name} is not set. It is {what}.");
+            // The library checks both paths when the check is mapped, and its refusal is given this setting's name.
+            var (path, back, element) = (Need("Path", "where the check starts, such as /age-check"), Need("Return", "the page of the site that the visitor goes back to, such as /age-checked"),
+                Need("Fact", "what the check asks for, such as age_over_18"));
+            var (docType, space) = (Text(check, "DocType"), Text(check, "Namespace"));
+            if (docType is null != space is null)
+                throw new SettingException($"{at}:{(docType is null ? "DocType" : "Namespace")} is not set. A fact of your own needs both its document type and its namespace.");
+            if (docType is null && (!AgeFact().IsMatch(element) || element.EndsWith("_00", StringComparison.Ordinal)))
+                throw new SettingException($"{at}:Fact is {Shown(element)}. Without a document type it must be an age, age_over_01 to age_over_99. A fact of your own needs {at}:DocType and {at}:Namespace too.");
+            foreach (var (name, value) in new[] { ("Fact", element), ("DocType", docType), ("Namespace", space) })
+                if (value is not null && (value.Length > MaxNameLength || !value.All(c => c is > ' ' and <= '~')))
+                    throw new SettingException($"{at}:{name} must be 1 to {MaxNameLength} letters, digits or signs, with no space.");
+            checks.Add(new CheckSetting(check.Key, path, back, new MdocClaim(docType ?? AgeDocType, space ?? AgeDocType, element)));
+        }
+        return checks.Count > 0 ? [.. checks] : throw new SettingException($"No check is set. Each one has {Section}:Checks:<a name>:Path, such as /age-check, "
+            + $"{Section}:Checks:<a name>:Return, such as /age-checked, and {Section}:Checks:<a name>:Fact, such as age_over_18.");
+    }
+
+    private static bool IsAge(MdocClaim fact) => fact.DocType == AgeDocType && fact.Namespace == AgeDocType && AgeFact().IsMatch(fact.Element);
+
+    /// <summary>An issuer is trusted for facts that are named by their last part, each of which a check asks for.</summary>
+    private static Dictionary<string, MdocClaim[]> ReadTrust(IConfigurationSection section, CheckSetting[] checks)
+    {
+        var trust = new Dictionary<string, MdocClaim[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var issuer in section.GetChildren())
+        {
+            var at = $"{Section}:Trust:{issuer.Key}";
+            var names = (issuer.Value ?? "").Split(Separators, StringSplitOptions.RemoveEmptyEntries);
+            if (names.Length == 0) throw new SettingException($"{at} names no fact. It lists the facts that this issuer is trusted for, such as age_over_18.");
+            var facts = new List<MdocClaim>();
+            foreach (var name in names)
+            {
+                var asked = checks.Select(c => c.Fact).Where(f => f.Element == name).Distinct().ToArray();
+                if (asked.Length == 0) throw new SettingException($"{at} names {Shown(name)}, which no check asks for. The checks ask for: {string.Join(", ", checks.Select(c => c.Fact.Element).Distinct())}.");
+                facts.AddRange(asked);
+            }
+            trust[issuer.Key] = [.. facts.Distinct()];
+        }
+        return trust;
+    }
+
+    private static ConfigurationOptions? ReadRedis(IConfiguration section, bool isDevelopment)
+    {
+        if (Text(section, "Redis") is not { } text)
+        {
+            return isDevelopment ? null
+                : throw new SettingException($"{Section}:Redis is not set. It is where the store is, such as redis:6379. Only in development can the service keep everything in its own memory.");
+        }
+        ConfigurationOptions options;
+        try
+        {
+            options = ConfigurationOptions.Parse(text);
+        }
+        catch (Exception)
+        {
+            // Not the text or the reason, either of which could hold the password.
+            throw new SettingException($"{Section}:Redis cannot be read. It is an address such as redis:6379, with options after commas, as StackExchange.Redis reads them.");
+        }
+        if (options.EndPoints.Count == 0) throw new SettingException($"{Section}:Redis names no server. It is an address such as redis:6379.");
+        // So that the service starts while Redis is still starting. Until Redis answers, the health check says so.
+        options.AbortOnConnectFail = false;
+        return options;
+    }
+
+    private static IPNetwork[] ReadProxies(IConfiguration section)
+    {
+        var proxies = new List<IPNetwork>();
+        foreach (var part in (Text(section, "Proxies") ?? "").Split(Separators, StringSplitOptions.RemoveEmptyEntries))
+        {
+            IPNetwork network;
+            if (IPAddress.TryParse(part, out var address) && !part.Contains('/')) network = new IPNetwork(address, address.GetAddressBytes().Length * 8);
+            else if (!IPNetwork.TryParse(part, out network))
+                throw new SettingException($"{Section}:Proxies has {Shown(part)}, which is not an address such as 10.0.0.5, or a network such as 10.0.0.0/8. A host name cannot be used.");
+            if (network.PrefixLength == 0) throw new SettingException($"{Section}:Proxies has {Shown(part)}, which is every address. Then anyone could say who a visitor is.");
+            // 10.0.0.5/8 would be read as all of 10.0.0.0/8, which is likely not what was meant.
+            if (!IPAddress.TryParse(part.Split('/')[0], out var start) || !start.Equals(network.BaseAddress))
+                throw new SettingException($"{Section}:Proxies has {Shown(part)}, which is not the start of a network: that is {network}. For one address, leave out the slash and what follows it.");
+            proxies.Add(network);
+        }
+        return [.. proxies];
+    }
+
+    /// <summary>A value that is not secret, cut short, for a message.</summary>
+    private static string Shown(string value) => value.Length <= 40 ? value : value[..40] + "…";
+}

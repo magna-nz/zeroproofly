@@ -1,6 +1,6 @@
 # Design: a verifier service in a container
 
-Status: **being built, and not in a release.** Stage 1 of [the order below](#the-order-to-build-it-in) is done: the hand-over, in `ZeroProofly.Verifier.AspNetCore`. The rest is still a proposal. What was decided on the way is under [Decisions made while building](#decisions-made-while-building). Written 30 December 2026. [SPEC.md section 14](../SPEC.md#14-a-verifier-that-runs-beside-the-app) has the rules for handing a result to the site. This note has everything else: the image, its settings, how to host it, and the order to build it in. Where the two differ, the SPEC is right.
+Status: **being built, and not in a release.** Stages 1 and 2 of [the order below](#the-order-to-build-it-in) are done: the hand-over, in `ZeroProofly.Verifier.AspNetCore`, and the program, in `service/ZeroProofly.Service`. The rest is still a proposal. What was decided on the way is under [Decisions made while building](#decisions-made-while-building). Written 30 December 2026. [SPEC.md section 14](../SPEC.md#14-a-verifier-that-runs-beside-the-app) has the rules for handing a result to the site. This note has everything else: the image, its settings, how to host it, and the order to build it in. Where the two differ, the SPEC is right.
 
 ## In short
 
@@ -196,3 +196,43 @@ Where this note or the SPEC left a choice, this is what was chosen, and why.
 - **A result is saved for a failed check and for `NotAnswered` too**, as the SPEC says. So the app always gets a code when the browser has a session, and cannot tell from the address alone how the check went.
 - **The attack tests for the hand-over are in `tests/ZeroProofly.AspNetCore.Tests/HandOverAttackTests.cs`**, not in `tests/ZeroProofly.Attacks.Tests`. Each one needs a web server with two listeners, and that project has no web server.
 - **`--minimum-expected-tests` goes up by the number of tests added**, in `ci.yml` and in `macos.yml`, as it did for earlier changes.
+
+### Stage 2: the program
+
+**Settings**
+
+- **Names that this note did not have.** `ZeroProofly__Service__PublicPort` and `PrivatePort` (8080 and 8081), `Limits__Visitor` and `Limits__Network` (60 and 600), `Checks__<name>__DocType` and `Namespace` for a fact of one's own, and `SecretsFolder`.
+- **A name that is not known is refused**, under `ZeroProofly:Service`, under `Limits` and in each check. A setting that is spelled wrong would otherwise be left out without a word, and a rate limit or a proxy that was meant would not be there.
+- **Development leaves out only the store and the key.** The address, the secret, the checks and what is trusted are asked for in development too, so that what is tried is what will run. Half a key, with no certificate or the other way round, is refused anywhere.
+- **A fact with no document type is an age**, `age_over_01` to `age_over_99`, in the EU's age document. Anything else needs both `DocType` and `Namespace`. The names are 1 to 128 visible ASCII characters.
+- **`Trust__<name>` lists facts by their last part**, such as `age_over_18`, with spaces or commas between them. Each must be one that a check asks for, so that a slip of the pen trusts nothing. An issuer's text with no `Trust` for it is refused, and so is a check whose fact nobody is trusted for.
+- **`EuAgeList` trusts the EU's issuers only for the ages that a check asks for.** With no age check it is refused.
+- **The browser's API is on for every check.** A site that does not load the script loses nothing, and wallets that need the API work.
+- **`Proxies` takes addresses and networks, never host names.** A name is looked up at one moment, and the answer can change or fail. So the Compose example gives its proxy a fixed address. A network must be written from its start: .NET reads `10.0.0.5/8` as all of `10.0.0.0/8`, which is refused here. Every address, `/0`, is refused.
+- **Only `X-Forwarded-For` is read**, and only from a named proxy. Several named proxies in a row are followed back to the first address that is not one. ASP.NET Core's own setting `ForwardedHeaders_Enabled`, which believes the header from anyone, changes nothing here: a test found that it did, and the service now sets these options last.
+- **A secret can be a file.** `SecretsFolder` names a folder, and `/run/secrets` is used if it is there. Each file is named as the environment variable is, and a file is used before a variable of the same name.
+- **The Redis setting is the text that StackExchange.Redis reads.** A text that cannot be read is refused without showing it or the reason, as either could hold the password. The service does not wait for Redis to start: until Redis answers, the health check says no.
+
+**The two ports**
+
+- **An address exists on one port only.** The result and health are marked as private, and exist on the private port. Everything else exists on the public port. The port is read from the connection after the address is matched, and on the wrong port the reply is the same `404` as for an address that nobody has. So a proxy that sent one path too many to the private port would still open nothing that has no rate limit.
+- **Both ports listen on every address**, with plain HTTP, as a container needs. The `Server` header is off. No body over 2 MB is read, which is the limit that the proxy should have too.
+- **The rate limits are the sample's:** for each IPv4 address or IPv6 /64, and for each IPv6 /48. They are on every public address and on none of the private ones.
+- **Health says only what is healthy:** `{"status":"Healthy","checks":{"zeroproofly-verifier":"Healthy","zeroproofly-longfellow":"Healthy"}}`, with `200`, or `503` if a part is not. No reason is given, as one could hold an address.
+- **A failure that nothing else answers** gives `503` with a line of text if the store could not be reached, and `500` otherwise. The log gets the kind of failure and where it was, not its message, which another library wrote. No page of errors is shown, in development either.
+
+**The commands**
+
+- **They end with 0 if it went well, 1 if the service cannot start or is not healthy, and 2 if the command was not understood.** A word that is not a command is not taken for a setting.
+- **`check` needs no network.** It does not listen, uses no store and does not fetch the EU's list. It does read the key, the certificate and each issuer's text, and outside development it loads the proof checker, so it fails wherever the service would.
+- **`health` asks `127.0.0.1` on the private port**, which it reads from `ZeroProofly__Service__PrivatePort` or the command line, and gives up after 20 seconds.
+- **`new-key` prints lines for an env file:** comments that start with `#`, and the two settings. With `--replacement` after the host it makes a key that starts on a later Monday, to put after the one in use.
+- **The program is named `zeroproofly-verifier`.** Its log starts at the level Information, and ASP.NET Core's at Warning, so that calls are not logged one by one. `Logging__LogLevel__Default` changes it.
+
+**Tests**
+
+- **They are in `tests/ZeroProofly.Service.Tests`.** The service runs in the test's own process, in development, with pretend proofs, because the proof checker loads on Linux x64 only. Every setting is given as it is for real: a key from `new-key`, a secret, and the text of an issuer that runs in a web server of its own. What stands in for the site's proxy takes TLS off and passes the bytes on.
+- **The attacks on the program are in `ServiceAttackTests`:** the wrong port, a spoofed `Host`, and a forwarded header from an address that is not a named proxy. The attacks on the hand-over stay in `HandOverAttackTests`, beside the library.
+- **`RedisTests` need `ZEROPROOFLY_REDIS`, and `ProxyTests` need Docker and `ZEROPROOFLY_NGINX`**, as the library's own tests of that kind do. Without them they are skipped. The new CI job `service` sets both and fails if a test was skipped.
+- **In the nginx tests a header stands in for the visitor's address.** Every call there comes from one computer, so nginx's `realip` module is told to take the address from `X-Test-Visitor`. What nginx then puts into `X-Forwarded-For` is its own doing.
+- **Each rule was broken on purpose once**, to see that a test fails. The list is in the report of this stage, not in the repository.

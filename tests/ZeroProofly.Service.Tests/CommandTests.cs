@@ -1,0 +1,273 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using ZeroProofly.Service.Tests.Support;
+using static ZeroProofly.Service.Tests.Support.World;
+
+namespace ZeroProofly.Service.Tests;
+
+/// <summary>The program's commands, as they are typed: what each prints, and the number it ends with.</summary>
+public class CommandTests
+{
+    private const string S = "ZeroProofly:Service:", V = "ZeroProofly:Verifier:";
+    private const string Hint = "As an environment variable, write each colon in a setting's name as two underscores.";
+    private static readonly BuildOptions Local = new() { Listen = IPAddress.Loopback };
+
+    private static async Task<(int Exit, string Output, string Error)> RunAsync(string[] args, CancellationToken ct = default)
+    {
+        using StringWriter output = new(), error = new();
+        var exit = await Commands.RunAsync(args, output, error, Local, ct);
+        return (exit, output.ToString().ReplaceLineEndings("\n"), error.ToString().ReplaceLineEndings("\n"));
+    }
+
+    private static async Task<Dictionary<string, string?>> SettingsAsync(Action<Dictionary<string, string?>>? change = null)
+    {
+        var settings = Settings(await BankText.Value);
+        change?.Invoke(settings);
+        return settings;
+    }
+
+    /// <summary>The lines that set something, as an env file is read.</summary>
+    private static Dictionary<string, string> EnvLines(string output) =>
+        output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(l => !l.StartsWith('#')).Select(l => l.Split('=', 2)).ToDictionary(l => l[0], l => l[1]);
+
+    // new-key
+
+    [Fact]
+    public async Task A_new_key_is_printed_as_settings_that_the_service_can_use()
+    {
+        var (exit, output, error) = await RunAsync(["new-key", "shop.example"]);
+        Assert.Equal((0, ""), (exit, error));
+        // Every line is a comment or sets a variable, so that the output can be kept as an env file.
+        Assert.All(output.Split('\n', StringSplitOptions.RemoveEmptyEntries), line => Assert.Matches("^(# .+|ZeroProofly__Verifier__(Key|Certificate)=[A-Za-z0-9+/=]+)$", line));
+        Assert.Contains("# The key is secret: keep it out of source control and logs. The certificate is public.", output);
+        var made = EnvLines(output);
+        Assert.Equal(["ZeroProofly__Verifier__Certificate", "ZeroProofly__Verifier__Key"], made.Keys.Order());
+
+        var settings = await SettingsAsync(s => (s[V + "Key"], s[V + "Certificate"]) = (made["ZeroProofly__Verifier__Key"], made["ZeroProofly__Verifier__Certificate"]));
+        Assert.Equal(0, (await RunAsync(["check", .. Args(settings)])).Exit);
+        // For this host only.
+        settings[S + "Address"] = "https://other.example";
+        Assert.Contains("A certificate is for shop.example, not other.example.", (await RunAsync(["check", .. Args(settings)])).Error);
+
+        // A new one each time.
+        Assert.NotEqual(made["ZeroProofly__Verifier__Key"], EnvLines((await RunAsync(["new-key", "shop.example"])).Output)["ZeroProofly__Verifier__Key"]);
+    }
+
+    [Fact]
+    public async Task A_replacement_key_goes_after_the_one_in_use()
+    {
+        var (exit, output, _) = await RunAsync(["new-key", "shop.example", "--replacement"]);
+        Assert.Equal(0, exit);
+        Assert.Contains("# A replacement: put each text after the one in use, with a space between them.", output);
+        var made = EnvLines(output);
+
+        var settings = await SettingsAsync(s => (s[V + "Key"], s[V + "Certificate"]) = ($"{ShopKey.Key} {made["ZeroProofly__Verifier__Key"]}", $"{ShopKey.Certificate} {made["ZeroProofly__Verifier__Certificate"]}"));
+        Assert.Equal(0, (await RunAsync(["check", .. Args(settings)])).Exit);
+        // It starts on a later Monday, so alone it cannot be used yet.
+        settings = await SettingsAsync(s => (s[V + "Key"], s[V + "Certificate"]) = (made["ZeroProofly__Verifier__Key"], made["ZeroProofly__Verifier__Certificate"]));
+        Assert.Equal(1, (await RunAsync(["check", .. Args(settings)])).Exit);
+    }
+
+    [Theory]
+    [InlineData("new-key")]
+    [InlineData("new-key", "--replacement")]
+    [InlineData("new-key", "shop.example", "other.example")]
+    [InlineData("new-key", "shop.example", "--replacement", "more")]
+    [InlineData("new-key", "shop.example", "--force")]
+    public async Task A_new_key_needs_one_host(params string[] args) =>
+        Assert.Equal((2, "", "Give the site's host, such as: new-key shop.example\n"), await RunAsync(args));
+
+    [Theory]
+    [InlineData("https://shop.example")]
+    [InlineData("shop.example/")]
+    [InlineData("shop.example:443")]
+    [InlineData("shop example")]
+    [InlineData("")]
+    public async Task A_new_key_is_for_a_host_and_nothing_else(string host) =>
+        Assert.Equal((2, "", $"{host} is not a host. Give only the name, such as shop.example, with no https:// and no path.\n"), await RunAsync(["new-key", host]));
+
+    // check
+
+    [Fact]
+    public async Task Check_says_that_the_settings_can_be_used()
+    {
+        var settings = await SettingsAsync();
+        Assert.Equal((0, "The settings can be used. This did not try the store or the network.\n", ""), await RunAsync(["check", .. Args(settings)]));
+    }
+
+    [Theory]
+    [InlineData(S + "Address", null, "ZeroProofly:Service:Address is not set.")]
+    [InlineData(S + "Secret", "c2hvcnQ=", "ZeroProofly:Service:Secret is not allowed. A secret is too short")]
+    [InlineData(S + "Checks:age:Return", "//evil.example", "ZeroProofly:Service:Checks:age:Return is not allowed.")]
+    [InlineData(S + "Proxies", "0.0.0.0/0", "ZeroProofly:Service:Proxies has 0.0.0.0/0, which is every address.")]
+    [InlineData(S + "Typo", "x", "ZeroProofly:Service:Typo is not a setting.")]
+    [InlineData(V + "Certificate", "damaged", "ZeroProofly:Verifier:Key and ZeroProofly:Verifier:Certificate cannot be used.")]
+    [InlineData(V + "Issuers:Bank", "damaged", "ZeroProofly:Verifier:Issuers:Bank cannot be used.")]
+    public async Task Check_names_the_setting_that_is_wrong(string name, string? value, string message)
+    {
+        var settings = await SettingsAsync(s => s[name] = value);
+        var (exit, output, error) = await RunAsync(["check", .. Args(settings)]);
+        Assert.Equal((1, ""), (exit, output));
+        Assert.StartsWith("A setting is wrong. " + message, error);
+        Assert.EndsWith($"\n{Hint}\n", error);
+        // One line for the reason and one for the hint, and no stack of calls.
+        Assert.Equal(2, error.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+        foreach (var secret in new[] { ShopKey.Key, settings[S + "Secret"] ?? "none" }) Assert.DoesNotContain(secret, error);
+    }
+
+    /// <summary>So that it can run where the settings are written, before anything is started.</summary>
+    [Fact]
+    public async Task Check_does_not_listen_and_does_not_call_the_store()
+    {
+        await using var world = await StartAsync();
+        using var store = new TcpListener(IPAddress.Loopback, 0);
+        store.Start();
+        // The ports of a service that is running, and a store that would see a call.
+        var settings = await SettingsAsync(s =>
+            (s[S + "PublicPort"], s[S + "PrivatePort"], s[S + "Redis"]) = ($"{world.PublicPort}", $"{world.PrivatePort}", $"127.0.0.1:{((IPEndPoint)store.LocalEndpoint).Port}"));
+
+        Assert.Equal(0, (await RunAsync(["check", .. Args(settings)])).Exit);
+        Assert.False(store.Pending());
+    }
+
+    [Fact]
+    public async Task Check_does_not_fetch_the_EUs_list()
+    {
+        var settings = await SettingsAsync(s => (s[S + "EuAgeList"], s[S + "Trust:Bank"], s[V + "Issuers:Bank"], s[S + "Checks:discount:Fact"]) = ("live", null, null, "age_over_21"));
+        Assert.Equal(0, (await RunAsync(["check", .. Args(settings)])).Exit);
+        await using var app = ServiceApp.Build(Args(settings), Local with { SettingsOnly = true });
+        Assert.Null(app.Services.GetService(typeof(IHttpClientFactory))); // Nothing here can fetch.
+    }
+
+    /// <summary>
+    /// Outside development the proofs are real, and the library that checks them runs on Linux x64 only. There, this shows that it loads. Anywhere else, it
+    /// shows that the service says so and does not start with something lesser.
+    /// </summary>
+    [Fact]
+    public async Task Outside_development_the_proof_checker_must_load()
+    {
+        var settings = await SettingsAsync(s => s[S + "Redis"] = "127.0.0.1:1");
+        var (exit, output, error) = await RunAsync(["check", .. Args(settings, "Production")]);
+        if (OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64)
+        {
+            Assert.Equal((0, "The settings can be used. This did not try the store or the network.\n", ""), (exit, output, error));
+        }
+        else
+        {
+            Assert.Equal((1, ""), (exit, output));
+            Assert.StartsWith("A setting is wrong. Real proofs can be checked on Linux x64 only, and this is ", error);
+        }
+    }
+
+    // health
+
+    [Fact]
+    public async Task Health_asks_the_service_that_is_running()
+    {
+        await using var world = await StartAsync();
+        string[] args = ["health", "--" + S + "PrivatePort", $"{world.PrivatePort}"];
+        Assert.Equal((0, """{"status":"Healthy","checks":{"zeroproofly-verifier":"Healthy","zeroproofly-longfellow":"Healthy"}}""" + "\n", ""), await RunAsync(args));
+
+        world.Service.Configuration[V + "Issuers:Bank"] = "damaged";
+        Assert.Equal((1, "", """{"status":"Unhealthy","checks":{"zeroproofly-verifier":"Unhealthy","zeroproofly-longfellow":"Healthy"}}""" + "\n"), await RunAsync(args));
+
+        // Health is not on the public port, so a wrong port is not healthy.
+        var (exit, _, error) = await RunAsync(["health", "--" + S + "PrivatePort", $"{world.PublicPort}"]);
+        Assert.Equal((1, "\n"), (exit, error));
+    }
+
+    [Fact]
+    public async Task Health_says_no_when_nothing_answers()
+    {
+        var port = FreePort();
+        Assert.Equal((1, "", $"The service did not answer on port {port}. HttpRequestException.\n"), await RunAsync(["health", "--" + S + "PrivatePort", $"{port}"]));
+    }
+
+    // Running, and everything else.
+
+    [Fact]
+    public async Task With_no_command_the_service_runs_until_it_is_told_to_stop()
+    {
+        var settings = await SettingsAsync();
+        using var stop = new CancellationTokenSource();
+        var running = RunAsync(Args(settings), stop.Token);
+
+        string[] health = ["health", "--" + S + "PrivatePort", settings[S + "PrivatePort"]!];
+        for (var i = 0; i < 100 && (await RunAsync(health)).Exit != 0; i++) await Task.Delay(100);
+        Assert.Equal(0, (await RunAsync(health)).Exit);
+        Assert.False(running.IsCompleted);
+
+        // A second one on the same ports cannot start, and says why in a line.
+        var (exit, _, error) = await RunAsync(Args(settings));
+        Assert.Equal(1, exit);
+        Assert.StartsWith("The service cannot start. ", error);
+        Assert.Single(error.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+
+        await stop.CancelAsync();
+        Assert.Equal(0, (await running).Exit);
+        Assert.Equal(1, (await RunAsync(health)).Exit);
+    }
+
+    [Fact]
+    public async Task With_a_wrong_setting_the_service_does_not_start()
+    {
+        var settings = await SettingsAsync(s => s[S + "Checks:age:Return"] = "https://evil.example/");
+        var (exit, output, error) = await RunAsync(Args(settings));
+        Assert.Equal((1, ""), (exit, output));
+        Assert.StartsWith("The service cannot start. ZeroProofly:Service:Checks:age:Return is not allowed. ", error);
+        Assert.EndsWith($"\n{Hint}\n", error);
+        // Nothing listens.
+        using var client = new TcpClient();
+        await Assert.ThrowsAnyAsync<SocketException>(() => client.ConnectAsync(IPAddress.Loopback, int.Parse(settings[S + "PrivatePort"]!)));
+    }
+
+    [Theory]
+    [InlineData("help")]
+    [InlineData("--help")]
+    [InlineData("-h")]
+    public async Task Help_lists_the_commands(string word)
+    {
+        var (exit, output, error) = await RunAsync([word]);
+        Assert.Equal((0, ""), (exit, error));
+        foreach (var command in new[] { "zeroproofly-verifier check", "zeroproofly-verifier health", "zeroproofly-verifier new-key <host>", "ZeroProofly__Service__Address" }) Assert.Contains(command, output);
+    }
+
+    [Theory]
+    [InlineData("serve")]
+    [InlineData("Check")]
+    [InlineData("newkey")]
+    public async Task An_unknown_command_is_not_taken_for_a_setting(string word)
+    {
+        var (exit, output, error) = await RunAsync([word, .. Args(await SettingsAsync())]);
+        Assert.Equal((2, ""), (exit, output));
+        Assert.StartsWith($"{word} is not a command.\n", error);
+    }
+
+    // The folder of secrets.
+
+    [Fact]
+    public async Task A_secret_in_a_file_is_used_and_not_a_setting_of_the_same_name()
+    {
+        var folder = Directory.CreateTempSubdirectory("zeroproofly-secrets").FullName;
+        try
+        {
+            var (inFile, elsewhere) = (NewSecret(), NewSecret());
+            // Named as the environment variable is. Most tools end a file with a new line.
+            await File.WriteAllTextAsync(Path.Combine(folder, "ZeroProofly__Service__Secret"), inFile + "\n");
+            await File.WriteAllTextAsync(Path.Combine(folder, "ZeroProofly__Verifier__Key"), ShopKey.Key + "\n");
+            await File.WriteAllTextAsync(Path.Combine(folder, "unrelated"), "another program's secret");
+            await using var world = await StartAsync(s => (s[S + "SecretsFolder"], s[S + "Secret"], s[V + "Key"]) = (folder, elsewhere, null));
+            var wallet = await world.WalletAsync();
+            using var browser = world.Browser();
+            var code = CodeIn(await VisitAsync(browser, wallet));
+
+            Assert.Equal(HttpStatusCode.Unauthorized, (await world.RedeemAsync(code, browser.Session, secret: elsewhere)).Status);
+            Assert.Equal((HttpStatusCode.OK, Over18), await world.RedeemAsync(code, browser.Session, secret: inFile));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+}

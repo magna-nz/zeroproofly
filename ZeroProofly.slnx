@@ -5,6 +5,9 @@
     <Project Path="samples/Website/Website.csproj" />
     <Project Path="samples/Website.Tests/Website.Tests.csproj" />
   </Folder>
+  <Folder Name="/service/">
+    <Project Path="service/ZeroProofly.Service/ZeroProofly.Service.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/ZeroProofly.Core/ZeroProofly.Core.csproj" />
     <Project Path="src/ZeroProofly.EuAge.Issuer/ZeroProofly.EuAge.Issuer.csproj" />
@@ -25,6 +28,7 @@
     <Project Path="tests/ZeroProofly.Issuer.Tests/ZeroProofly.Issuer.Tests.csproj" />
     <Project Path="tests/ZeroProofly.Longfellow.Tests/ZeroProofly.Longfellow.Tests.csproj" />
     <Project Path="tests/ZeroProofly.Redis.Tests/ZeroProofly.Redis.Tests.csproj" />
+    <Project Path="tests/ZeroProofly.Service.Tests/ZeroProofly.Service.Tests.csproj" />
     <Project Path="tests/ZeroProofly.Testing.Tests/ZeroProofly.Testing.Tests.csproj" />
     <Project Path="tests/ZeroProofly.Verifier.Tests/ZeroProofly.Verifier.Tests.csproj" />
   </Folder>

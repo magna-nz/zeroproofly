@@ -4,13 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Set up for Local · Verifier as a service · ZeroProofly</title>
-<meta name="description" content="Run the ZeroProofly verifier service's example on your own computer, with Docker.">
+<meta name="description" content="Run the ZeroProofly verifier service's example on your own computer in three steps, with Git and Docker.">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site.css">
 <script>document.documentElement.classList.add('js')</script>
 </head>
 <body>
-<a class="skip" href="#steps">Skip to content</a>
+<a class="skip" href="#need">Skip to content</a>
 <header class="topbar">
 <img src="mark.svg" alt="">
 <a class="title" href="index.html">ZeroProofly</a>
@@ -45,7 +45,7 @@
 <li><a href="checking.html">Checking the proofs</a></li>
 <li><span class="nav-sub-label">Verifier as a service</span><ul class="start-nav">
 <li><a href="service.html">Overview</a></li>
-<li><a href="service-local.html" aria-current="page">Set up for Local</a><ul class="sub-nav"><li><a href="#steps">Steps</a></li><li><a href="#limits">What it cannot do</a></li></ul></li>
+<li><a href="service-local.html" aria-current="page">Set up for Local</a><ul class="sub-nav"><li><a href="#code">Get the code</a></li><li><a href="#start">Start it</a></li><li><a href="#open">Open it</a></li><li><a href="#limits">What it cannot do</a></li></ul></li>
 <li><a href="service-production.html">Set up for Production</a></li>
 <li><a href="service-site.html">Add to your site</a></li>
 <li><a href="service-endpoints.html">Endpoints</a></li>
@@ -61,26 +61,52 @@
 </ul></div>
 </nav>
 <main class="main">
-<section class="section" id="steps">
-<div class="row">
+<section class="section" id="need">
+<div class="row row-wide">
 <div class="prose">
 <div class="eyebrow">Verifier as a service</div>
-<h1>Set up for Local <a class="anchor" href="#steps" aria-label="Link to this section">#</a></h1>
-<p class="lede">Run the example on your own computer. You need Docker.</p>
-<ol>
-<li>Clone <a href="https://github.com/magna-nz/zeroproofly">the repository</a>.</li>
-<li>Make a secret, and start the example. The first start builds the image, which takes a few minutes.</li>
-<li>Open <code>https://localhost:8443</code>. The browser warns once, because Caddy makes its own certificate.</li>
-</ol>
-<p>It starts four containers: a small shop in PHP, Caddy, Redis and the service. The files are in <a href="https://github.com/magna-nz/zeroproofly/tree/main/service/examples">service/examples</a>.</p>
+<h1>Set up for Local <a class="anchor" href="#need" aria-label="Link to this section">#</a></h1>
+<p class="lede">Run the example on your own computer: a small shop, with the service beside it.</p>
+<p>You need <a href="https://git-scm.com/downloads">Git</a>, and <a href="https://docs.docker.com/get-started/get-docker/">Docker</a>, running.</p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Start it</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">cd service/examples
-export ZEROPROOFLY_SECRET=$(openssl rand -base64 32)
-docker compose up --build</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Stop it</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">docker compose down</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="code">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Step 1</div>
+<h2>Get the code <a class="anchor" href="#code" aria-label="Link to this section">#</a></h2>
+<p>Clone <a href="https://github.com/magna-nz/zeroproofly">the repository</a>, and go to the example's folder.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Clone it</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">git clone https://github.com/magna-nz/zeroproofly.git
+cd zeroproofly/service/examples</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="start">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Step 2</div>
+<h2>Start it <a class="anchor" href="#start" aria-label="Link to this section">#</a></h2>
+<p>Make a secret, and start the example. The first start builds the image, which takes a few minutes.</p>
+<p>It starts four containers: a small shop in PHP, Caddy, Redis and the service.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Start it</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">export ZEROPROOFLY_SECRET=$(openssl rand -base64 32)
+docker compose up --build</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="open">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Step 3</div>
+<h2>Open it <a class="anchor" href="#open" aria-label="Link to this section">#</a></h2>
+<p>Open <code>https://localhost:8443</code>. The browser warns once, because Caddy makes its own certificate.</p>
+<p>To stop it, press Ctrl+C, and then remove the containers.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Stop it</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">docker compose down</code></pre></div></div>
 </div>
 </section>
 <section class="section" id="limits">
-<div class="row">
+<div class="row row-wide">
 <div class="prose">
 <h2>What it cannot do <a class="anchor" href="#limits" aria-label="Link to this section">#</a></h2>
 <ul>

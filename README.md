@@ -6,8 +6,8 @@
     <a href="https://github.com/magna-nz/zeroproofly/actions/workflows/ci.yml"><img src="https://github.com/magna-nz/zeroproofly/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
     <a href="https://www.nuget.org/packages/ZeroProofly.Verifier.AspNetCore"><img src="https://img.shields.io/nuget/vpre/ZeroProofly.Verifier.AspNetCore?color=14264a" alt="Newest version on NuGet" /></a>
     <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-14264a" alt="MIT licence" /></a>
-    <a href="https://magna-nz.github.io/zeroproofly/what-people-see.html"><img src="https://img.shields.io/badge/wallets-EU%20age%20app%20%C2%B7%20Multipaz-14264a" alt="Works with the EU's age verification app and Multipaz's wallet" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-64748b" alt="MIT licence" /></a>
+    <a href="https://magna-nz.github.io/zeroproofly/what-people-see.html"><img src="https://img.shields.io/badge/wallets-EU%20age%20app%20%C2%B7%20Multipaz-0f766e" alt="Works with the EU's age verification app and Multipaz's wallet" /></a>
   </p>
   <p><a href="https://magna-nz.github.io/zeroproofly/">Documentation</a> · <a href="STATUS.md">Status</a> · <a href="SPEC.md">Specification</a></p>
   <img src="docs/how-it-works.gif" alt="Animation in five steps. A bank checks its own records and gives Alice's wallet a signed credential that says over 18. A wine shop asks if she is over 18. She agrees, and her wallet makes a new proof. The shop learns only that the answer is yes and that her bank signed it. Another site gets a different proof, and nothing in the two proofs shows that both came from Alice." width="820" />
@@ -23,6 +23,8 @@ ZeroProofly is a .NET library for the two server sides:
 - **Verifiers** ask for zero-knowledge proofs and check them, with OpenID4VP or the browser's Digital Credentials API. `ZeroProofly.Longfellow` checks the mathematics.
 
 **It is not a wallet, and nothing in it runs on a phone.** It uses the standards that the EU chose for age verification: ISO mdoc, OpenID4VCI, OpenID4VP and Longfellow. It is not only for age: an issuer can also give [facts of its own](https://magna-nz.github.io/zeroproofly/facts.html), such as "club member".
+
+**The verifier also comes as a container**, for a site in any language: the [verifier service](https://magna-nz.github.io/zeroproofly/service.html). Start it [on your own computer](https://magna-nz.github.io/zeroproofly/service-local.html) or [in production](https://magna-nz.github.io/zeroproofly/service-production.html).
 
 ## How it works
 
@@ -66,7 +68,7 @@ What you need depends on your side, and on the wallet:
 
 Add `ZeroProofly.Redis` to share storage between servers and keep it through a restart, and `ZeroProofly.Testing` to test with a pretend wallet. All of them need .NET 10. [More about the packages](https://magna-nz.github.io/zeroproofly/install.html#your-app).
 
-**Is your site not in .NET?** The [verifier service](service/README.md) runs the verifier in a container beside a site in any language. The site adds a form to a page, and one route. It is a preview. No release has it yet, so for now you build its image yourself.
+**Is your site not in .NET?** The [verifier service](service/README.md) runs the verifier in a container beside a site in any language. The site adds a form to a page, and one route. It is a preview. Each release publishes its image, from 0.4.0.
 
 ## Supported wallets
 

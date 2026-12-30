@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ZeroProofly.AspNetCore.Tests.Support;
 using ZeroProofly.Core;
 using ZeroProofly.Core.Trust;
@@ -296,13 +297,21 @@ public class HandOverTests
     public async Task Only_a_POST_asks_for_a_result(string method)
     {
         await using var site = await StartAsync();
+        var wallet = await site.WalletAsync();
+        using var browser = site.Browser();
+        var code = CodeIn(await VisitAsync(browser, wallet));
+
+        // All that a POST would need to be given the result.
         using var app = site.AppServer();
-        using var request = Ask("{}", site.Secret);
+        using var request = Ask(new JsonObject { ["check"] = Check, ["code"] = code, ["session"] = browser.Session }.ToJsonString(), site.Secret);
         request.Method = new(method);
-        if (method is "GET" or "HEAD") request.Content = null;
-        using var reply = await app.SendAsync(request);
+        using var reply = await app.SendAsync(request, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.MethodNotAllowed, reply.StatusCode);
         Assert.Equal(["POST"], reply.Content.Headers.Allow);
+        Assert.Equal("", await reply.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        // It used no result up.
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
     }
 
     // When the store fails.
@@ -326,6 +335,21 @@ public class HandOverTests
         Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session)); // The first visitor's is still there.
     }
 
+    /// <summary>A store can also say that it saved nothing, without failing. Then there is nothing for a code to fetch.</summary>
+    [Fact]
+    public async Task A_visitor_whose_result_the_store_did_not_save_goes_back_to_the_app_with_no_code()
+    {
+        var store = new WatchedStore();
+        await using var site = await StartAsync(store: store);
+        var wallet = await site.WalletAsync();
+        using var browser = site.Browser();
+
+        var back = await AnswerAsync(browser, wallet);
+        store.RefuseAdding = true;
+        Assert.Equal(Return, await FinishAsync(browser, back[1], back[0]));
+        Assert.Contains("A result could not be saved for the app. The store did not save it.", site.Logs.From(LogLevel.Warning));
+    }
+
     [Fact]
     public async Task While_the_store_cannot_be_reached_the_app_gets_a_503_and_the_result_stays()
     {
@@ -336,7 +360,9 @@ public class HandOverTests
         var code = CodeIn(await VisitAsync(browser, wallet));
 
         store.IsDown = true;
+        var asked = store.Asked;
         Assert.Equal((HttpStatusCode.ServiceUnavailable, """{"error":"temporarily_unavailable"}"""), await site.RedeemAsync(code, browser.Session));
+        Assert.Equal(asked + 1, store.Asked); // Once, and not again.
         Assert.DoesNotContain("private detail", site.Logs.All);
         store.IsDown = false;
         Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
@@ -356,7 +382,9 @@ public class HandOverTests
         var code = CodeIn(await VisitAsync(browser, wallet));
 
         store.LosesReplies = true;
+        var asked = store.Asked;
         Assert.Equal((HttpStatusCode.ServiceUnavailable, """{"error":"temporarily_unavailable"}"""), await site.RedeemAsync(code, browser.Session));
+        Assert.Equal(asked + 1, store.Asked); // Once. A second try would find nothing, and could not tell that from a result that never was.
         store.LosesReplies = false;
         Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session)); // Never a yes that was not read from the store.
     }

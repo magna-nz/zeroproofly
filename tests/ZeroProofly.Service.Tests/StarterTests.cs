@@ -200,7 +200,10 @@ public partial class StarterTests(StarterTests.Starter starter) : IClassFixture<
         // Only the proxy can be reached from outside, and only for the web.
         var services = JsonElement.Parse((await starter.FilesAsync("config", "--format", "json")).Output).GetProperty("services");
         Assert.Equal(["caddy", "redis", "verifier"], services.EnumerateObject().Select(s => s.Name).Order());
-        Assert.Equal([80, 443], services.GetProperty("caddy").GetProperty("ports").EnumerateArray().Select(p => p.GetProperty("target").GetInt32()).Order());
+        // On the server's own ports 80 and 443, and on every address of it.
+        var ports = services.GetProperty("caddy").GetProperty("ports").EnumerateArray().ToArray();
+        Assert.Equal([(80, "80"), (443, "443")], ports.Select(p => (p.GetProperty("target").GetInt32(), p.GetProperty("published").GetString())).Order());
+        Assert.DoesNotContain(ports, p => p.TryGetProperty("host_ip", out _));
         Assert.False(services.GetProperty("verifier").TryGetProperty("ports", out _) || services.GetProperty("redis").TryGetProperty("ports", out _));
         // Nothing says development.
         Assert.DoesNotContain(services.GetProperty("verifier").GetProperty("environment").EnumerateObject(), e => e.Name.Contains("ENVIRONMENT", StringComparison.OrdinalIgnoreCase));
@@ -285,9 +288,9 @@ public partial class StarterTests(StarterTests.Starter starter) : IClassFixture<
 
         // Not root, a file that only Redis reads, and the two things that the service needs of a store: nothing is thrown away, and a restart loses nothing.
         (var exit, output, errors) = await starter.ComposeAsync("exec", "-T", "redis", "sh", "-c",
-            "id -un; stat -c '%a %U' /tmp/redis.conf; for name in maxmemory-policy appendonly; do redis-cli --no-auth-warning -a \"$PASSWORD\" config get $name | tail -n 1; done");
+            "id -un; stat -c '%a %U' /tmp/redis.conf; for name in maxmemory-policy appendonly appendfsync; do redis-cli --no-auth-warning -a \"$PASSWORD\" config get $name | tail -n 1; done");
         Assert.True(exit == 0, errors);
-        Assert.Equal(["redis", "600 redis", "noeviction", "yes"], output.Split('\n', StringSplitOptions.TrimEntries));
+        Assert.Equal(["redis", "600 redis", "noeviction", "yes", "always"], output.Split('\n', StringSplitOptions.TrimEntries));
     }
 
     /// <summary>A copy of the starter, filled in for <c>localhost</c> and running. Started once for all tests here, by the first that asks.</summary>

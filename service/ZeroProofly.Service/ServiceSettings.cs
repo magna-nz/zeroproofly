@@ -39,6 +39,7 @@ public sealed partial class ServiceSettings
     private static readonly string[] Names = ["Address", "Secret", "SecretsFolder", "Redis", "Proxies", "Checks", "Trust", "EuAgeList", "ChecksAtOnce", "Limits", "PublicPort", "PrivatePort"];
     private static readonly string[] CheckNames = ["Path", "Return", "Fact", "DocType", "Namespace"];
     private static readonly string[] LimitNames = ["Visitor", "Network"];
+    private static readonly string[] VerifierNames = ["Key", "Certificate", "Issuers"];
 
     /// <summary>The site's public address, such as <c>https://shop.example</c>.</summary>
     public required string Address { get; init; }
@@ -93,6 +94,7 @@ public sealed partial class ServiceSettings
         // A name that is spelled wrong would otherwise be left out without a word.
         RequireKnown(section, Names);
         RequireKnown(section.GetSection("Limits"), LimitNames);
+        RequireKnown(configuration.GetSection(Verifier), VerifierNames);
         var address = Text(section, "Address") ?? throw new SettingException($"{Section}:Address is not set. It is the site's public address, such as https://shop.example.");
         var secrets = (Text(section, "Secret") ?? throw new SettingException($"{Section}:Secret is not set. It is what the site's server sends to the private port: 32 random bytes or more, in base64. "
             + "For example from: openssl rand -base64 32")).Split(Separators, StringSplitOptions.RemoveEmptyEntries);
@@ -193,7 +195,10 @@ public sealed partial class ServiceSettings
             foreach (var (name, value) in new[] { ("Fact", element), ("DocType", docType), ("Namespace", space) })
                 if (value is not null && (value.Length > MaxNameLength || !value.All(c => c is > ' ' and <= '~')))
                     throw new SettingException($"{at}:{name} must be 1 to {MaxNameLength} letters, digits or signs, with no space.");
-            checks.Add(new CheckSetting(check.Key, path, back, new MdocClaim(docType ?? AgeDocType, space ?? AgeDocType, element)));
+            var fact = new MdocClaim(docType ?? AgeDocType, space ?? AgeDocType, element);
+            // With its document type written out it is the same fact, and the EU's list has no age of zero either.
+            if (IsAge(fact) && element.EndsWith("_00", StringComparison.Ordinal)) throw new SettingException($"{at}:Fact is {Shown(element)}. An age is age_over_01 to age_over_99.");
+            checks.Add(new CheckSetting(check.Key, path, back, fact));
         }
         return checks.Count > 0 ? [.. checks] : throw new SettingException($"No check is set. Each one has {Section}:Checks:<a name>:Path, such as /age-check, "
             + $"{Section}:Checks:<a name>:Return, such as /age-checked, and {Section}:Checks:<a name>:Fact, such as age_over_18.");

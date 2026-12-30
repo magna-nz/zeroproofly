@@ -205,6 +205,9 @@ internal sealed class WatchedStore(TimeProvider? clock = null) : ITransactionSto
     /// <summary>As when the store has no room left, or cannot be reached for a moment.</summary>
     public bool FailAdding { get; set; }
 
+    /// <summary>As a store that says it saved nothing, and does not fail.</summary>
+    public bool RefuseAdding { get; set; }
+
     /// <summary>How many times something was given to the store to keep.</summary>
     public int Added { get; private set; }
 
@@ -223,6 +226,7 @@ internal sealed class WatchedStore(TimeProvider? clock = null) : ITransactionSto
     {
         See(owner, key, value);
         lock (_seen) Added++;
+        if (RefuseAdding) return Task.FromResult(false);
         return FailAdding ? throw new TimeoutException("private detail") : _inner.TryAddAsync(owner, key, value, expiresAt, ownerLimit, ct);
     }
 

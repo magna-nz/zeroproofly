@@ -98,8 +98,19 @@ public static class Commands
 
     private static async Task<int> HealthAsync(string[] args, TextWriter output, TextWriter error, CancellationToken ct)
     {
-        var configuration = new ConfigurationBuilder().AddEnvironmentVariables().AddCommandLine(args).Build();
-        var port = int.TryParse(configuration[$"{ServiceSettings.Section}:PrivatePort"]?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var set) ? set : ServiceSettings.DefaultPrivatePort;
+        int port;
+        try
+        {
+            // As the service reads them, so that a port that is set in a file is the port that is asked.
+            using var configuration = ServiceApp.NewBuilder(args).Configuration;
+            port = int.TryParse(configuration[$"{ServiceSettings.Section}:PrivatePort"]?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var set) ? set : ServiceSettings.DefaultPrivatePort;
+        }
+        catch (Exception e) when (IsAboutSettings(e) || e is IOException or InvalidDataException)
+        {
+            // Only a setting's own message, because another could hold what a file holds.
+            error.WriteLine($"The settings cannot be read. {(e is SettingException ? e.Message : e.GetType().Name + ".")}");
+            return 1;
+        }
         using var http = new HttpClient { Timeout = HealthTimeout };
         try
         {

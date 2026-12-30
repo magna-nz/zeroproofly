@@ -117,8 +117,8 @@
 <h2><code>GET /health</code> <a class="anchor" href="#health" aria-label="Link to this section">#</a></h2>
 <p>Says whether the service can check proofs now. It is for your own monitoring, and for whatever restarts containers. The image's own health check asks here. It needs no secret.</p>
 <div class="table-wrap"><table><thead><tr><th>Reply</th><th>When</th></tr></thead><tbody>
-<tr><td><code>200</code></td><td>The service can check proofs. <code>Degraded</code> means that it has more proofs than it can check in time, and is otherwise well</td></tr>
-<tr><td><code>503</code></td><td>A part is not healthy, so no check can end in a yes</td></tr>
+<tr><td><code>200</code></td><td>The service can check proofs: <code>Healthy</code>, or <code>Degraded</code>, which means that it has more proofs than it can check in time, and is otherwise well</td></tr>
+<tr><td><code>503</code></td><td><code>Unhealthy</code>: a part is not healthy, so no check can end in a yes</td></tr>
 </tbody></table></div>
 <p>It gives no reason, as a reason could hold an address.</p>
 <div class="codeblock"><div class="cb-head"><span class="cb-title">Healthy</span><span class="cb-lang">json</span></div><pre><code class="language-json">{"status":"Healthy","checks":{"zeroproofly-verifier":"Healthy","zeroproofly-longfellow":"Healthy"}}</code></pre></div>

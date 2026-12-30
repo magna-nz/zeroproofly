@@ -261,10 +261,19 @@ def check_service(pages):
         return ["service-api.html: the page is missing"]
     api = (ROOT / "service" / "openapi.yaml").read_text(encoding="utf-8")
     paths = api[api.index("\npaths:"):api.index("\ncomponents:")]
-    names = [f"{method.upper()} {path}" for path, method in re.findall(r"(?m)^  (/\S+):\n    (\w+):$", paths)]  # Each address, with its method.
-    names += re.findall(r"(?m)^        '(\d{3})':$", paths)  # Each reply's status.
-    names += re.findall(r"(?m)^                error: (\w+)$", paths)  # Each error's name.
-    names += re.findall(r"(?m)^            - ([A-Z]\w+)$", api)  # Each failure.
+    # The file is read by its lines and not as YAML, which Python cannot read without a package. Names may be in quotes of either kind or in none.
+    quote, names, path = "['\"]?", [], None
+    for line in paths.splitlines():  # Each address, with each of its methods.
+        if match := re.fullmatch(rf"  {quote}(/[^'\":\s]*){quote}:\s*", line):
+            path = match[1]
+        elif path and (match := re.fullmatch(r"    (get|put|post|delete|options|head|patch|trace):\s*", line)):
+            names.append(f"{match[1].upper()} {path}")
+    names += re.findall(rf"(?m)^\s+{quote}([1-5]\d\d){quote}:\s*$", paths)  # Each reply's status.
+    names += re.findall(rf"(?m)^\s+error:[ \t]*{quote}(\w+){quote}\s*$", paths)  # Each error's name that an example shows.
+    # Every list of the values that something can have: the errors, the failures, and what health can be. On one line, or one value to a line.
+    for inline, block in re.findall(r"(?m)^\s+enum:[ \t]*(?:\[(.*)\][ \t]*$|((?:\n\s+-[ \t]+\S.*)+))", api):
+        values = inline.split(",") if inline else re.findall(r"(?m)^\s+-[ \t]+(.*)$", block)
+        names += [value for value in (value.strip().strip("'\"") for value in values) if value not in ("", "null")]
     if len(names) < 20:
         return ["service/openapi.yaml: its addresses, replies and failures were not found. Change check_service with the file."]
     return [f"service-api.html: does not name {name}, which service/openapi.yaml has" for name in dict.fromkeys(names) if f"<code>{name}</code>" not in page.text]

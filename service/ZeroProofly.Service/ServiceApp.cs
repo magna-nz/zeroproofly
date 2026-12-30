@@ -68,10 +68,13 @@ public static class ServiceApp
     /// <exception cref="SettingException">A setting of the service is missing or wrong.</exception>
     /// <exception cref="InvalidOperationException">The library refused a key, a certificate or an issuer's text. The message names the setting.</exception>
     /// <exception cref="PlatformNotSupportedException">Outside development, on anything but Linux x64, where real proofs cannot be checked.</exception>
-    public static WebApplication Build(string[] args, BuildOptions? options = null)
+    /// <summary>
+    /// Every place that a setting can come from, in the order that the service reads them: <c>appsettings.json</c>, the environment, the command line, and
+    /// last the folder of secrets. The command that asks about health reads its port from here too, or it would ask on another port than the service is on.
+    /// </summary>
+    /// <exception cref="SettingException">The folder of secrets that is named does not exist.</exception>
+    internal static WebApplicationBuilder NewBuilder(string[] args)
     {
-        ArgumentNullException.ThrowIfNull(args);
-        options ??= new();
         var builder = WebApplication.CreateSlimBuilder(args);
         // First, so that any other source can change them. Without these, every request would be logged.
         builder.Configuration.Sources.Insert(0, new MemoryConfigurationSource
@@ -80,6 +83,14 @@ public static class ServiceApp
         });
         // Last, so that a file is used and not an environment variable of the same name.
         if (ServiceSettings.SecretsFolder(builder.Configuration) is { } folder) builder.Configuration.AddKeyPerFile(folder, optional: false);
+        return builder;
+    }
+
+    public static WebApplication Build(string[] args, BuildOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        options ??= new();
+        var builder = NewBuilder(args);
         options.Change?.Invoke(builder);
 
         var isDevelopment = builder.Environment.IsDevelopment();

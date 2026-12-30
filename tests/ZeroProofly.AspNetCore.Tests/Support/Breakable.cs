@@ -12,7 +12,19 @@ internal sealed class BreakableStore : ITransactionStore
     /// <summary>As when the store did what it was asked, and its reply never arrived.</summary>
     public bool LosesReplies { get; set; }
 
-    private InMemoryTransactionStore Inner => IsDown ? throw new TimeoutException("private detail") : _inner;
+    private int _asked;
+
+    /// <summary>How many times the store was asked for anything, whether or not it answered.</summary>
+    public int Asked => Volatile.Read(ref _asked);
+
+    private InMemoryTransactionStore Inner
+    {
+        get
+        {
+            Interlocked.Increment(ref _asked);
+            return IsDown ? throw new TimeoutException("private detail") : _inner;
+        }
+    }
     public Task<bool> TryAddAsync(byte[] owner, byte[] key, byte[] value, DateTimeOffset expiresAt, int ownerLimit = 5, CancellationToken ct = default) => Inner.TryAddAsync(owner, key, value, expiresAt, ownerLimit, ct);
     public Task RemoveOwnerAsync(byte[] owner, CancellationToken ct = default) => Inner.RemoveOwnerAsync(owner, ct);
     public Task<byte[]?> GetAsync(byte[] key, CancellationToken ct = default) => Inner.GetAsync(key, ct);

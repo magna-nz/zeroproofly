@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http;
 using ZeroProofly.Service.Tests.Support;
 using static ZeroProofly.Service.Tests.Support.World;
 
@@ -146,6 +148,8 @@ public class CommandTests
         Assert.Equal(0, (await RunAsync(["check", .. Args(settings)])).Exit);
         await using var app = ServiceApp.Build(Args(settings), Local with { SettingsOnly = true });
         Assert.Null(app.Services.GetService(typeof(IHttpClientFactory))); // Nothing here can fetch.
+        // The list can fetch without that, so it must not be here at all. Trusting it leaves a filter for its HTTP client behind, and there is none.
+        Assert.Empty(app.Services.GetServices<IHttpMessageHandlerBuilderFilter>());
     }
 
     /// <summary>
@@ -183,6 +187,36 @@ public class CommandTests
         // Health is not on the public port, so a wrong port is not healthy.
         var (exit, _, error) = await RunAsync(["health", "--" + S + "PrivatePort", $"{world.PublicPort}"]);
         Assert.Equal((1, "\n"), (exit, error));
+    }
+
+    /// <summary>The service can have its private port from a file. The command must ask on that port, or a service that is well would be called unhealthy.</summary>
+    [Fact]
+    public async Task Health_reads_the_port_from_where_the_service_reads_it()
+    {
+        await using var world = await StartAsync();
+        var folder = Directory.CreateTempSubdirectory("zeroproofly-health-").FullName;
+        try
+        {
+            // An appsettings.json, as the starter has one.
+            await File.WriteAllTextAsync(Path.Combine(folder, "appsettings.json"), $$"""{ "ZeroProofly": { "Service": { "PrivatePort": {{world.PrivatePort}} } } }""", TestContext.Current.CancellationToken);
+            var (exit, _, error) = await RunAsync(["health", "--contentRoot", folder]);
+            Assert.Equal((0, ""), (exit, error));
+
+            // A folder of secrets, with one file for each setting.
+            var secrets = Directory.CreateDirectory(Path.Combine(folder, "secrets")).FullName;
+            await File.WriteAllTextAsync(Path.Combine(secrets, "ZeroProofly__Service__PrivatePort"), $"{world.PrivatePort}\n", TestContext.Current.CancellationToken);
+            (exit, _, error) = await RunAsync(["health", "--" + S + "SecretsFolder", secrets]);
+            Assert.Equal((0, ""), (exit, error));
+
+            // A folder that is not there. The service could not have started with it either.
+            var none = Path.Combine(folder, "none");
+            Assert.Equal((1, "", $"The settings cannot be read. ZeroProofly:Service:SecretsFolder is {none}, which is not a folder that this program can see.\n"),
+                await RunAsync(["health", "--" + S + "SecretsFolder", none]));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     [Fact]

@@ -181,7 +181,7 @@ docker compose up -d
 Without the starter, the service needs:
 
 - **A key**, from `new-key`, for the site's host. Keep the key secret.
-- **Redis** 6.2 or later, or Valkey, with the `noeviction` policy, a password, and TLS wherever others share the network. The service says that it is not healthy with another policy.
+- **Redis** 6.2 or later, or Valkey, with the `noeviction` policy, a password, and TLS wherever others share the network. The service says that it is not healthy with another policy. Let it keep what it has on disk, with `appendonly yes` and `appendfsync always` as the starter does: a result is given once, and after a power cut a store that writes only once a second could give the last ones again.
 - **Someone to trust**: an issuer's text, or the EU's list.
 - **The proxy's address**, in `ZeroProofly__Service__Proxies`.
 - **A memory limit, of 1 GiB or more, and two processors.** A proof check needs up to 200 MB. If the memory runs out during a check, the proof checker ends the whole program.

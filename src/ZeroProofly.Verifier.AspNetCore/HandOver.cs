@@ -167,8 +167,10 @@ internal sealed class HandOver(string host, ITransactionStore store, TimeProvide
             try
             {
                 // One for each session, so the earlier one is dropped. Not cancelled, because the result was used up when it was read.
-                await store.TryAddAsync(Key("owner", session), Key("result", code, session, check), Write(result), clock.GetUtcNow() + Lifetime, ownerLimit: 1, CancellationToken.None);
-                location += "?code=" + code;
+                var isSaved = await store.TryAddAsync(Key("owner", session), Key("result", code, session, check), Write(result), clock.GetUtcNow() + Lifetime, ownerLimit: 1, CancellationToken.None);
+                // A code is random, so a store has none like it. One that says no all the same has saved nothing, and the visitor gets no code for it.
+                if (isSaved) location += "?code=" + code;
+                else logger.LogWarning("A result could not be saved for the app. {Reason}", "The store did not save it.");
             }
             catch (Exception e)
             {

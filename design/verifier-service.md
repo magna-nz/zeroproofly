@@ -431,3 +431,25 @@ The owner asked for all three, and for the README's link. They take the place of
 - **The API is written by hand on its page, from `service/openapi.yaml`.** No Swagger UI: the site's pages load nothing from another site, and it is one address with a body. The docs check fails if the page does not name an address, a reply, an error or a failure that the file has.
 - **No PHP or YAML is on the pages,** so the docs check knows the same languages as before.
 - **The docs workflow now runs for a change under `service/` too,** because the API file is there.
+
+### After a second review, before the pull request, 30 December 2026
+
+Another reviewer read the whole branch and named sixteen things. Each was tried here first.
+
+**Changed**
+
+- **The command `health` reads its port as the service does.** It read the environment and the command line only, so a private port that was set in `appsettings.json` or in the folder of secrets made a service that was well look unhealthy, and the container with it.
+- **A name under `ZeroProofly:Verifier` that is not one is refused,** as under `ZeroProofly:Service`. A name spelled wrong beside the right one was left out without a word.
+- **`age_over_00` is refused with its document type written out too.** The command `check` passed it, and the service with the EU's list then refused to start.
+- **A store that says it saved nothing gives the visitor no code.** The hand-over did not look at the store's answer. No store here says no for a new random code, so nothing went wrong before.
+- **The starter's Redis writes each change to disk before it answers,** with `appendfsync always`. Once a second is Redis's own choice, and after a power cut it could give a result a second time.
+- **The docs check reads `service/openapi.yaml` less narrowly:** every method of an address, a status in either kind of quotes or none, and every value in a list of values, so the page now names the three that health can be. It still reads lines and not YAML.
+- **Five tests could pass with the rule broken, and no longer can:** the store is asked once before a `503`; a wrong method leaves a waiting result where it is; `check` does not trust the EU's list; the starter's proxy is on the server's ports 80 and 443.
+
+**Not changed**
+
+- **Two runs of `new-secrets.sh` at the same moment can both write.** It is run by hand, once. One after another, the second is refused.
+- **`/health` reads from the store and does not write.** A store that is full answers a read, so health says yes while checks fail with `503`. A write at every ask is the cost of knowing, and the starter's Redis has no limit to reach.
+- **A check may be named `/health` or `/openapi.yaml`.** Both ports still do their own work. Only a `POST` to that path on the private port gets a `404` where it would get a `405`.
+- **A setting's spaces at its ends are cut off before it is read,** a path's too. The path that is used is the one that is checked.
+- **A check's path may be so long that no request for its result fits in 1 KiB.** A thousand letters is not a path that anyone gives a check.

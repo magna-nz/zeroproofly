@@ -143,6 +143,9 @@ public class SettingsTests
         { V + "Key", null, "ZeroProofly:Verifier:Key is not set. The command new-key makes a key and its certificate: new-key shop.example" },
         { V + "Certificate", null, "ZeroProofly:Verifier:Certificate is not set. The command new-key makes a key and its certificate: new-key shop.example" },
         { V + "Certificate", " ", "ZeroProofly:Verifier:Certificate is not set." },
+        // A name that is spelled wrong, beside the right one.
+        { V + "Certficate", "MIIB", "ZeroProofly:Verifier:Certficate is not a setting. The settings here are: Key, Certificate, Issuers." },
+        { V + "Issuer:Bank", "text", "ZeroProofly:Verifier:Issuer is not a setting. The settings here are: Key, Certificate, Issuers." },
         { S + "Checks:age:Path", null, "ZeroProofly:Service:Checks:age:Path is not set. It is where the check starts, such as /age-check." },
         { S + "Checks:age:Return", null, "ZeroProofly:Service:Checks:age:Return is not set. It is the page of the site that the visitor goes back to, such as /age-checked." },
         { S + "Checks:age:Fact", null, "ZeroProofly:Service:Checks:age:Fact is not set. It is what the check asks for, such as age_over_18." },
@@ -266,6 +269,23 @@ public class SettingsTests
         static void NoKey(Dictionary<string, string?> s) => (s[V + "Key"], s[V + "Certificate"]) = (null, null);
         Assert.Equal("ZeroProofly:Verifier:Key is not set. The command new-key makes a key and its certificate: new-key shop.example", Refusal(NoKey));
         Assert.NotNull(Read(NoKey, isDevelopment: true));
+    }
+
+    /// <summary>
+    /// The EU's list has no age of zero, and the service with the list refuses to start for one. So the settings refuse it too, however the fact is
+    /// named: otherwise the command that checks the settings would pass what the service then refuses.
+    /// </summary>
+    [Theory]
+    [InlineData("live")]
+    [InlineData(null)]
+    public void An_age_of_zero_is_refused_with_its_document_type_written_out_too(string? list)
+    {
+        const string Age = "eu.europa.ec.av.1";
+        Assert.Equal("ZeroProofly:Service:Checks:age:Fact is age_over_00. An age is age_over_01 to age_over_99.", Refusal(s =>
+            (s[S + "Checks:age:Fact"], s[S + "Checks:age:DocType"], s[S + "Checks:age:Namespace"], s[S + "Trust:Bank"], s[S + "EuAgeList"]) = ("age_over_00", Age, Age, "age_over_00", list)));
+        // On a document of one's own it is no age, and any name will do.
+        Assert.Equal("age_over_00", Read(s =>
+            (s[S + "Checks:age:Fact"], s[S + "Checks:age:DocType"], s[S + "Checks:age:Namespace"], s[S + "Trust:Bank"]) = ("age_over_00", "club.example.card", "club.example.card", "age_over_00")).Checks[0].Fact.Element);
     }
 
     [Fact]

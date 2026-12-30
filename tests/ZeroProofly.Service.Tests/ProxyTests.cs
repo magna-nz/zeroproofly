@@ -194,7 +194,7 @@ public class ProxyTests
             Assert.SkipWhen(string.IsNullOrEmpty(image), "Set ZEROPROOFLY_NGINX to the name of an nginx image, such as nginx:stable-alpine. Needs Docker.");
             var isLinux = OperatingSystem.IsLinux();
             var (upstream, listen) = isLinux ? ("127.0.0.1", "127.0.0.1") : ("host.docker.internal", "0.0.0.0");
-            int[] ports = [.. servicePorts.Select(_ => FreePort())];
+            var ports = FreePorts(servicePorts.Length);
             var config = string.Concat(servicePorts.Zip(ports, (service, port) => Server(listen, port, upstream, service, shopPort)));
             string[] network = isLinux ? ["--network", "host"] : [.. ports.SelectMany(p => new[] { "-p", $"127.0.0.1:{p}:{p}" })];
             // Given in variables, so that Docker needs no access to a folder. Stops by itself after 5 minutes, in case this test is killed.

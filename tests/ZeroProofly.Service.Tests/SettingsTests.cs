@@ -408,10 +408,12 @@ public class SettingsTests
         {
             IConfiguration With(string? path) => new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [S + "SecretsFolder"] = path }).Build();
             Assert.Equal(folder, ServiceSettings.SecretsFolder(With(folder)));
-            // A long name is cut short, like any value in a message, and a name of several lines is shown on one.
-            Assert.True(folder.Length > 40);
-            Assert.Equal($"ZeroProofly:Service:SecretsFolder is {folder[..40]}…, which is not a folder that this program can see.",
-                Assert.Throws<SettingException>(() => ServiceSettings.SecretsFolder(With(folder + "-missing"))).Message);
+            // A short name is shown whole. A long one is cut short, like any value in a message, and a name of several lines is shown on one.
+            Assert.Equal("ZeroProofly:Service:SecretsFolder is /no/such/folder, which is not a folder that this program can see.",
+                Assert.Throws<SettingException>(() => ServiceSettings.SecretsFolder(With("/no/such/folder"))).Message);
+            var missing = Path.Combine(folder, new string('x', 60)); // Longer than what is shown, wherever this computer keeps its temporary folders.
+            Assert.Equal($"ZeroProofly:Service:SecretsFolder is {missing[..40]}…, which is not a folder that this program can see.",
+                Assert.Throws<SettingException>(() => ServiceSettings.SecretsFolder(With(missing))).Message);
             Assert.Equal("ZeroProofly:Service:SecretsFolder is no such  folder, which is not a folder that this program can see.",
                 Assert.Throws<SettingException>(() => ServiceSettings.SecretsFolder(With("no such\r\nfolder"))).Message);
             // With none named, the usual one is used where it is there.

@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -17,6 +16,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -49,9 +49,14 @@ internal sealed class HandOverSite : IAsyncDisposable
         MdocClaim[]? trustedFor = null, ITransactionStore? store = null, Action<WebApplication>? map = null)
     {
         secrets ??= [NewSecret()];
-        var privatePort = FreePort();
+        // The private port must be known before the site starts. It is bound here once, and the web server listens on this same socket, so that the port is never
+        // free in between: the public listener starts first, on any free port, and other tests look for free ports too.
+        var privateSocket = SocketTransportOptions.CreateDefaultBoundListenSocket(new IPEndPoint(IPAddress.Loopback, 0));
+        var privatePort = ((IPEndPoint)privateSocket.LocalEndPoint!).Port;
         var (builder, logs) = LiveApp.CreateBuilder("Production");
         builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, privatePort)); // Plain HTTP, as on a network that only the app and the verifier use.
+        builder.Services.Configure<SocketTransportOptions>(o => o.CreateBoundListenSocket = address =>
+            address is IPEndPoint ip && ip.Port == privatePort ? privateSocket : SocketTransportOptions.CreateDefaultBoundListenSocket(address));
         builder.Configuration.AddInMemoryCollection(SetupTests.Good());
         builder.Services.AddSingleton(store ?? new InMemoryTransactionStore());
         builder.Services.AddZeroProoflyIssuer<Users>("https://id.example", setup => setup.Facts.Add(Fact.AgeAtLeast(18)));
@@ -74,13 +79,6 @@ internal sealed class HandOverSite : IAsyncDisposable
         await app.StartAsync();
         var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Select(a => new Uri(a)).ToArray();
         return new HandOverSite { App = app, PublicPort = addresses.Single(a => a.Scheme == "https").Port, PrivatePort = privatePort, Logs = logs, Secret = secrets[0] };
-    }
-
-    public static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     /// <summary>Takes every host name to the public listener, as the app's proxy does.</summary>

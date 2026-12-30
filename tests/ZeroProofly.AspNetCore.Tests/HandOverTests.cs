@@ -62,20 +62,18 @@ public class HandOverTests
         public ValueTask<TrustSnapshot> GetAsync(CancellationToken ct = default) => throw new TrustUnavailableException("private detail");
     }
 
-    /// <summary>The app is told of a failure too, so that it can tell the visitor. It never has facts.</summary>
+    /// <summary>The app is told of an answer that failed too, so that it can tell the visitor. It never has facts.</summary>
     [Theory]
-    [InlineData("link", "Declined", true)]
-    [InlineData("link", "NotAnswered", false)]
-    [InlineData("link", "UntrustedIssuer", true)]
-    [InlineData("link", "InvalidProof", true)]
-    [InlineData("link", "CheckUnavailable", true)]
-    [InlineData("link", "TrustUnavailable", true)]
-    [InlineData("browser", "NotAnswered", false)]
-    [InlineData("browser", "UntrustedIssuer", true)]
-    [InlineData("browser", "InvalidProof", true)]
-    [InlineData("browser", "CheckUnavailable", true)]
-    [InlineData("browser", "TrustUnavailable", true)]
-    public async Task Each_kind_of_failure_reaches_the_app(string flow, string failure, bool relayProtected)
+    [InlineData("link", "Declined")]
+    [InlineData("link", "UntrustedIssuer")]
+    [InlineData("link", "InvalidProof")]
+    [InlineData("link", "CheckUnavailable")]
+    [InlineData("link", "TrustUnavailable")]
+    [InlineData("browser", "UntrustedIssuer")]
+    [InlineData("browser", "InvalidProof")]
+    [InlineData("browser", "CheckUnavailable")]
+    [InlineData("browser", "TrustUnavailable")]
+    public async Task Each_kind_of_failed_answer_reaches_the_app(string flow, string failure)
     {
         await using var site = await StartAsync(
             change: failure == "TrustUnavailable" ? b => b.Services.AddSingleton<ITrustSource>(new NoTrust()) : null,
@@ -84,19 +82,50 @@ public class HandOverTests
         var wallet = await site.WalletAsync();
         using var browser = site.Browser();
 
-        var location = (flow, failure) switch
-        {
-            ("link", "NotAnswered") => await FinishAsync(browser, "wrong", (await AnswerAsync(browser, wallet))[0]),
-            ("link", _) => await VisitAsync(browser, wallet, agree: failure != "Declined"),
-            (_, "NotAnswered") => await VisitThroughBrowserAsync(browser, wallet, responseCode: "wrong"),
-            _ => await VisitThroughBrowserAsync(browser, wallet),
-        };
+        var location = flow == "link" ? await VisitAsync(browser, wallet, agree: failure != "Declined") : await VisitThroughBrowserAsync(browser, wallet);
 
-        var expected = $$"""{"valid":false,"failure":"{{failure}}","relay_protected":{{(relayProtected ? "true" : "false")}},"facts":[]}""";
+        var expected = $$"""{"valid":false,"failure":"{{failure}}","relay_protected":true,"facts":[]}""";
         Assert.Equal((HttpStatusCode.OK, expected), await site.RedeemAsync(CodeIn(location), browser.Session));
         Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(CodeIn(location), browser.Session));
         Assert.DoesNotContain("private detail", site.Logs.All);
     }
+
+    /// <summary>
+    /// Not answered is no result: the response code was wrong or used before, or belongs to another check. So there is nothing to hand over, and the
+    /// visitor goes back with no code, as one with no session does. The proof is still there for the right response code.
+    /// </summary>
+    [Theory]
+    [InlineData("link")]
+    [InlineData("browser")]
+    public async Task A_finish_that_read_nothing_sends_the_visitor_back_with_no_code(string flow)
+    {
+        var store = new WatchedStore();
+        await using var site = await StartAsync(store: store);
+        var wallet = await site.WalletAsync();
+        using var browser = site.Browser();
+        string responseCode;
+        if (flow == "link") responseCode = (await AnswerAsync(browser, wallet))[1];
+        else
+        {
+            using var started = await browser.SendAsync(FromOwnPage($"{Check}/browser", "{}"));
+            using var reply = await browser.SendAsync(FromOwnPage($"{Check}/browser/answer", (await wallet.AnswerBrowserAsync(await started.Content.ReadAsStringAsync(), Origin, _ => true))!));
+            responseCode = JsonElement.Parse(await reply.Content.ReadAsStringAsync()).GetProperty("response_code").GetString()!;
+        }
+        var saved = store.Added;
+
+        foreach (var wrong in new[] { "wrong", "", responseCode[..^1], responseCode + "A" })
+        {
+            using var finish = await browser.PostAsync($"{Check}/finish", new FormUrlEncodedContent([new("code", wrong)]));
+            Assert.Equal((HttpStatusCode.SeeOther, Return), (finish.StatusCode, finish.Headers.Location!.OriginalString));
+        }
+        Assert.Equal(saved, store.Added);
+
+        using var right = await browser.PostAsync($"{Check}/finish", new FormUrlEncodedContent([new("code", responseCode)]));
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(CodeIn(right.Headers.Location!.OriginalString), browser.Session));
+    }
+
+    private static HttpRequestMessage FromOwnPage(string path, string json) =>
+        new(HttpMethod.Post, path) { Content = new StringContent(json, Encoding.UTF8, "application/json"), Headers = { { "Sec-Fetch-Site", "same-origin" } } };
 
     /// <summary>For example a visitor whose browser keeps no cookies, or who opens the address of the last step by hand.</summary>
     [Fact]
@@ -298,7 +327,7 @@ public class HandOverTests
     }
 
     [Fact]
-    public async Task While_the_store_is_down_the_app_gets_a_503_and_the_result_stays()
+    public async Task While_the_store_cannot_be_reached_the_app_gets_a_503_and_the_result_stays()
     {
         var store = new BreakableStore();
         await using var site = await StartAsync(store: store);
@@ -311,6 +340,25 @@ public class HandOverTests
         Assert.DoesNotContain("private detail", site.Logs.All);
         store.IsDown = false;
         Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+    }
+
+    /// <summary>
+    /// The limit of the test above. A store gives a result once. If it gave it and its reply was lost, the app gets a 503, and the result is gone: the
+    /// verifier cannot put back what it never saw. So a 503 does not promise that the result is still there.
+    /// </summary>
+    [Fact]
+    public async Task A_store_that_took_the_result_and_lost_its_reply_has_used_the_result_up()
+    {
+        var store = new BreakableStore();
+        await using var site = await StartAsync(store: store);
+        var wallet = await site.WalletAsync();
+        using var browser = site.Browser();
+        var code = CodeIn(await VisitAsync(browser, wallet));
+
+        store.LosesReplies = true;
+        Assert.Equal((HttpStatusCode.ServiceUnavailable, """{"error":"temporarily_unavailable"}"""), await site.RedeemAsync(code, browser.Session));
+        store.LosesReplies = false;
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session)); // Never a yes that was not read from the store.
     }
 
     // Codes, sessions and secrets are kept only as hashes, and never logged.
@@ -343,13 +391,12 @@ public class HandOverTests
     public async Task Every_code_is_new()
     {
         await using var site = await StartAsync();
+        var wallet = await site.WalletAsync();
         using var browser = site.Browser();
-        using var start = await browser.PostAsync(Check, null); // For a session.
         var codes = new HashSet<string>();
         for (var i = 0; i < 20; i++)
         {
-            using var finish = await browser.PostAsync($"{Check}/finish", new FormUrlEncodedContent([new("code", "x")]));
-            var code = CodeIn(finish.Headers.Location!.OriginalString);
+            var code = CodeIn(await VisitAsync(browser, wallet, agree: false)); // An answer each time, so a code each time.
             Assert.Equal(32, System.Buffers.Text.Base64Url.DecodeFromChars(code).Length);
             Assert.True(codes.Add(code));
         }
@@ -396,6 +443,26 @@ public class HandOverTests
     [InlineData("/AGE-CHECK/done")]
     [InlineData("/other")]
     [InlineData("/other/done")]
+    // What a browser, a proxy or a server reads as another path than the one that is written.
+    [InlineData("/x/../age-check")]
+    [InlineData("/./zeroproofly/return")]
+    [InlineData("/%61ge-check")]
+    [InlineData("/%7aeroproofly/return")]
+    [InlineData("/.//evil.example")]
+    [InlineData("/a/..//evil.example")]
+    [InlineData("/%2Fevil.example")]
+    [InlineData("/%2e%2e/age-check")]
+    [InlineData("/%5Cevil.example")]
+    [InlineData("/a%20b")]
+    [InlineData("/done%")]
+    [InlineData("/done%zz")]
+    [InlineData("/.")]
+    [InlineData("/..")]
+    [InlineData("/done/.")]
+    [InlineData("/done/..")]
+    [InlineData("/../done")]
+    [InlineData("/shop//done")]
+    [InlineData("/done//")]
     public async Task A_return_path_that_is_not_a_page_of_the_app_is_refused(string returnPath)
     {
         await using var app = NewApp();
@@ -408,7 +475,10 @@ public class HandOverTests
     [InlineData("/")]
     [InlineData("/done")]
     [InlineData("/shop/checked.php")]
-    [InlineData("/a%20b/~x_y-z")]
+    [InlineData("/a.b/~x_y-z")]
+    [InlineData("/done/")]
+    [InlineData("/.well-known/checked")] // A dot in a part is not a part that is a dot.
+    [InlineData("/a..b/...")]
     [InlineData("/age-check-done")] // Beside the check, not under it.
     [InlineData("/zeroproofly-done")]
     public async Task A_return_path_can_be_any_page_of_the_app(string returnPath)
@@ -437,6 +507,18 @@ public class HandOverTests
     [InlineData("/age-check/finish")]
     [InlineData("/age-checked")] // The other check's return path.
     [InlineData("/shop")] // Over it.
+    // What routing would never match, or a browser or a proxy would read as another path.
+    [InlineData("/a//b")]
+    [InlineData("/a%20b")]
+    [InlineData("/x/../age")]
+    [InlineData("/x/../age-check")]
+    [InlineData("/./other")]
+    [InlineData("/other/.")]
+    [InlineData("/other/..")]
+    [InlineData("/%6fther")]
+    [InlineData("/%61ge-check")]
+    [InlineData("/other%2Fdeep")]
+    [InlineData("/~//other")]
     public async Task A_check_needs_a_path_of_its_own(string path)
     {
         await using var app = NewApp();
@@ -444,6 +526,61 @@ public class HandOverTests
         app.MapZeroProoflyHandOver("/shop/club", MdocClaim.AgeOver18, "/shop/club-checked");
         var error = Assert.Throws<ArgumentException>(() => app.MapZeroProoflyHandOver(path, Over65, "/done"));
         Assert.Equal("path", error.ParamName);
+    }
+
+    /// <summary>
+    /// Whatever is written for a path, the setup either takes it or refuses it with an ArgumentException that names which of the two it was. An app that
+    /// reads its paths from settings can then tell its operator which setting is wrong.
+    /// </summary>
+    [Fact]
+    public async Task Every_refusal_of_a_path_is_an_ArgumentException()
+    {
+        var odd = Enumerable.Range(0, 0x100).Select(c => $"{(char)c}").Concat(["//", "..", ".", "~/", "{a}", "{", "}", "{*a}", "{a?}", "{a=b}", "{a:int}", "**", "%", "%2F", "é", "\u2028"]).ToArray();
+        await using var app = NewApp();
+        var taken = 0;
+        foreach (var part in odd)
+        {
+            foreach (var written in new[] { $"/{part}", $"/a{part}b", $"/a/{part}/b", $"/a/{part}", $"{part}/a", part })
+            {
+                foreach (var isCheck in new[] { true, false })
+                {
+                    var (path, returnPath) = isCheck ? (written, $"/back{taken}") : ($"/check{taken}", written);
+                    try
+                    {
+                        app.MapZeroProoflyHandOver(path, MdocClaim.AgeOver18, returnPath);
+                        taken++;
+                    }
+                    catch (ArgumentException e)
+                    {
+                        Assert.Equal(isCheck ? "path" : "returnPath", e.ParamName);
+                    }
+                }
+            }
+        }
+        Assert.InRange(taken, 100, int.MaxValue); // The control: plain letters, digits and signs are taken.
+    }
+
+    /// <summary>A path that the setup takes is one that a browser can reach, also with the signs that an address may hold.</summary>
+    [Theory]
+    [InlineData("/Age.Check-2/~x_y")]
+    [InlineData("/a;b=c")]
+    [InlineData("/a+b")]
+    [InlineData("/a:b@c")]
+    [InlineData("/a'b(c)!d$e&f,g=h")]
+    [InlineData("/a\"b<c>d^e`f|g")]
+    [InlineData("/...")]
+    [InlineData("/.a/b.")]
+    public async Task A_check_whose_path_is_taken_can_be_reached(string path)
+    {
+        const string Back = "/odd-checked";
+        await using var site = await StartAsync(map: app => app.MapZeroProoflyHandOver(path, MdocClaim.AgeOver18, Back, browserApi: true));
+        var wallet = await site.WalletAsync(2);
+        using var browser = site.Browser();
+
+        var code = CodeIn(await VisitAsync(browser, wallet, check: path), Back);
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session, check: path));
+        code = CodeIn(await VisitThroughBrowserAsync(browser, wallet, check: path), Back);
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session, check: path));
     }
 
     /// <summary>The app knows which check a result is for only by the page that the visitor came back to.</summary>

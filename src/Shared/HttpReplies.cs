@@ -38,7 +38,10 @@ internal static class HttpReplies
         await response.WriteAsync(reply.Body, response.HttpContext.RequestAborted);
     }
 
-    /// <summary>The body, or the status to refuse it with. Never keeps more than the limit, or for longer than <see cref="BodyTime"/>.</summary>
+    /// <summary>
+    /// The body, or the status to refuse it with. Never keeps more than the limit, or for longer than <see cref="BodyTime"/>. A body that the web server
+    /// cannot read is refused too, and is not an exception.
+    /// </summary>
     public static async Task<(byte[]? Body, int Refusal)> ReadAsync(HttpContext context, int maxBytes)
     {
         var (request, ct) = (context.Request, context.RequestAborted);
@@ -60,6 +63,13 @@ internal static class HttpReplies
         catch (OperationCanceledException) when (timer.IsCancellationRequested && !ct.IsCancellationRequested)
         {
             return (null, StatusCodes.Status408RequestTimeout);
+        }
+        catch (IOException e)
+        {
+            // The web server could not read the body: a chunk whose size is not a number, a body that ends before its length, or a sender who is too slow
+            // for the server or went away. That is the sender's mistake, like a body that is too large, and anyone can make it as often as they like. So it
+            // is refused here, and does not go on as a failure of the app. The server names the status, if it names one.
+            return (null, e is BadHttpRequestException { StatusCode: >= 400 and < 500 } unread ? unread.StatusCode : StatusCodes.Status400BadRequest);
         }
     }
 }

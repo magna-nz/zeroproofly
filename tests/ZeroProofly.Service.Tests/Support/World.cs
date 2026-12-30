@@ -360,6 +360,25 @@ internal sealed class World : IAsyncDisposable
         return (await wallet.PresentAsync(start.Headers.Location!.OriginalString, _ => agree))!.Split("#response_code=");
     }
 
+    /// <summary>
+    /// What a wallet does when its owner says no, done by hand: it fetches the request, and posts an error with the request's state. For where the test
+    /// wallet cannot answer at all, because its proofs are pretend. Gives the return page and the response code, as <see cref="AnswerAsync"/> does.
+    /// </summary>
+    /// <param name="wallet">Reaches the shop as a wallet does, over TLS.</param>
+    /// <param name="link">Where the service sent the browser when the check began.</param>
+    public static async Task<string[]> DeclineByHandAsync(HttpClient wallet, string link)
+    {
+        var requestAddress = System.Web.HttpUtility.ParseQueryString(new Uri(link).Query)["request_uri"]!;
+        using var fetch = new HttpRequestMessage(HttpMethod.Get, requestAddress) { Headers = { { "Accept", "application/oauth-authz-req+jwt" } } };
+        using var fetched = await wallet.SendAsync(fetch);
+        Assert.Equal(HttpStatusCode.OK, fetched.StatusCode);
+        var request = JsonElement.Parse(System.Buffers.Text.Base64Url.DecodeFromChars((await fetched.Content.ReadAsStringAsync()).Split('.')[1]));
+        using var answer = await wallet.PostAsync(request.GetProperty("response_uri").GetString(),
+            new FormUrlEncodedContent([new("error", "access_denied"), new("state", request.GetProperty("state").GetString()!)]));
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        return JsonElement.Parse(await answer.Content.ReadAsStringAsync()).GetProperty("redirect_uri").GetString()!.Split("#response_code=");
+    }
+
     /// <summary>The second half: what the return page's script does. Gives where the service sends the browser.</summary>
     public static async Task<string> FinishAsync(HttpClient browser, string responseCode, string returnPage = Origin + "/zeroproofly/return")
     {

@@ -50,20 +50,20 @@ public class ServiceTests
         Assert.Equal((HttpStatusCode.OK, NotAnswered), await world.RedeemAsync(code, old.Session, Check));
         Assert.Equal((HttpStatusCode.OK, Over65), await world.RedeemAsync(code, old.Session, Discount));
 
-        // Someone who can prove only that they are over 18 has nothing to show for the discount. The wallet says so, and the visitor comes back without a proof.
+        // Someone who can prove only that they are over 18 has nothing to show for the discount. The wallet says so, and the visitor comes back without a
+        // proof. Nothing was read, so there is nothing to hand over: the visitor goes to the site's page with no code.
         using var start = await young.PostAsync(Discount, null);
         await Assert.ThrowsAsync<Testing.WalletRefusedException>(() => adult.PresentAsync(start.Headers.Location!.OriginalString, _ => true));
-        code = CodeIn(await FinishAsync(young, "nothing"), DiscountReturn);
-        Assert.Equal((HttpStatusCode.OK, NotAnswered), await world.RedeemAsync(code, young.Session, Discount));
+        Assert.Equal(DiscountReturn, await FinishAsync(young, "nothing"));
     }
 
-    /// <summary>The site is told of a failure too, so that it can tell the visitor.</summary>
+    /// <summary>The site is told of an answer that failed too, so that it can tell the visitor.</summary>
     [Theory]
     [InlineData("Declined")]
-    [InlineData("NotAnswered")]
+    [InlineData("Declined, by hand")]
     [InlineData("UntrustedIssuer")]
     [InlineData("TrustUnavailable")]
-    public async Task Each_kind_of_failure_reaches_the_site(string failure)
+    public async Task Each_kind_of_failed_answer_reaches_the_site(string failure)
     {
         await using var other = await Bank.StartAsync("https://other.example");
         await using var world = await StartAsync();
@@ -72,13 +72,22 @@ public class ServiceTests
         using var browser = world.Browser();
         if (failure == "TrustUnavailable") world.Service.Configuration["ZeroProofly:Verifier:Issuers:Bank"] = "damaged"; // As when the settings are loaded again.
 
-        var location = failure == "NotAnswered" ? await FinishAsync(browser, "wrong", (await AnswerAsync(browser, wallet))[0]) : await VisitAsync(browser, wallet, agree: failure != "Declined");
+        string location;
+        if (failure == "Declined, by hand")
+        {
+            // As the test wallet says no, without it: the image's tests need this, where the test wallet cannot answer.
+            using var start = await browser.PostAsync(Check, null);
+            using var byHand = new HttpClient(world.Handler());
+            var back = await DeclineByHandAsync(byHand, start.Headers.Location!.OriginalString);
+            location = await FinishAsync(browser, back[1], back[0]);
+        }
+        else location = await VisitAsync(browser, wallet, agree: failure != "Declined");
 
         var (status, body) = await world.RedeemAsync(CodeIn(location), browser.Session);
         Assert.Equal(HttpStatusCode.OK, status);
         var reply = JsonElement.Parse(body);
         Assert.False(reply.GetProperty("valid").GetBoolean());
-        Assert.Equal(failure, reply.GetProperty("failure").GetString());
+        Assert.Equal(failure.Split(',')[0], reply.GetProperty("failure").GetString());
         Assert.Equal(0, reply.GetProperty("facts").GetArrayLength());
     }
 

@@ -78,28 +78,52 @@ internal sealed class HandOver(string host, ITransactionStore store, TimeProvide
     internal static void RequireCheckPath(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        if (!IsOwnPath(path) || path.Length == 1 || path.EndsWith('/'))
-            throw new ArgumentException("A check's path must be like /age-check: one / first, none last, and no ?, #, \\, space or other character that an address cannot hold.", nameof(path));
+        if (Fault(path) is { } fault) throw new ArgumentException($"A check's path must be like /age-check. {fault}", nameof(path));
+        if (path.EndsWith('/')) throw new ArgumentException("A check's path must be like /age-check, with no / at its end.", nameof(path));
         // The app names a check by its path, so each path is one check.
-        if (path.Contains('{') || path.Contains('}') || path.Contains('*') || RoutePatternFactory.Parse(path).Parameters.Count > 0)
+        if (path.Contains('{') || path.Contains('}') || path.Contains('*') || !IsPlainRoute(path))
             throw new ArgumentException("A check that hands its result to an app cannot have parts such as {id} in its path.", nameof(path));
         if (IsAtOrUnder(path, Reserved)) throw new ArgumentException($"A check's path cannot be under {Reserved}, which the verifier uses itself.", nameof(path));
     }
 
-    /// <exception cref="ArgumentException">Not a path that a visitor may be sent back to.</exception>
+    /// <summary>The app's own setup chooses the return path, so this stops a mistake there. Nothing in a request can change where a visitor is sent.</summary>
+    /// <exception cref="ArgumentException">Not a page of the app.</exception>
     internal static void RequireReturnPath(string returnPath)
     {
         ArgumentException.ThrowIfNullOrEmpty(returnPath);
-        if (!IsOwnPath(returnPath))
-            throw new ArgumentException("A return path must be like /age-checked: one / first, and no ?, #, \\, space or other character that an address cannot hold.", nameof(returnPath));
+        if (Fault(returnPath) is { } fault) throw new ArgumentException($"A return path must be like /age-checked. {fault}", nameof(returnPath));
         if (IsAtOrUnder(returnPath, Reserved)) throw new ArgumentException($"A return path cannot be under {Reserved}. It must be a page of the app.", nameof(returnPath));
     }
 
     /// <summary>
-    /// A path on this origin and nothing more. Two slashes or a backslash first would name another host, a ? or # would end the path early, and browsers drop
-    /// tabs and line ends before they read an address. Only visible ASCII, so that the address never has to be changed to send it.
+    /// Why a path is not one on this origin that every browser, proxy and server reads in the same way. Null if it is. Two slashes or a backslash first
+    /// would name another host, a ? or # would end the path early, and browsers drop tabs and line ends before they read an address. A path is also
+    /// compared here as it is written, so it must have no other way of being read: a browser takes out a part that is . or .., many proxies take out an
+    /// empty part, and a % can stand for any character, also for one that is refused here. So /x/../age-check or /%61ge-check would be another check's
+    /// path to them, and not to this. Only visible ASCII is left, so that the address never has to be changed to send it.
     /// </summary>
-    private static bool IsOwnPath(string path) => path is ['/', ..] and not ['/', '/', ..] && path.All(c => c is > ' ' and <= '~' and not ('?' or '#' or '\\'));
+    private static string? Fault(string path)
+    {
+        if (path is not ['/', ..]) return "It must start with /.";
+        if (!path.All(c => c is > ' ' and <= '~' and not ('?' or '#' or '\\' or '%')))
+            return "It cannot have ?, #, \\, %, a space, a control character, or a character outside ASCII.";
+        if (path.Contains("//", StringComparison.Ordinal) || path.Split('/').Any(part => part is "." or ".."))
+            return "It cannot have a part that is empty, . or .., as in /a//b or /a/../b. A browser or a proxy takes such a part out.";
+        return null;
+    }
+
+    /// <summary>Whether routing reads the path as plain text. A path that routing cannot read at all is not one either.</summary>
+    private static bool IsPlainRoute(string path)
+    {
+        try
+        {
+            return RoutePatternFactory.Parse(path).Parameters.Count == 0;
+        }
+        catch (RoutePatternException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Addresses are matched without regard to case, so these are too.</summary>
     private static bool IsAtOrUnder(string path, string parent) =>
@@ -134,8 +158,10 @@ internal sealed class HandOver(string host, ITransactionStore store, TimeProvide
     public async Task<IResult> SendBackAsync(HttpContext context, string check, string returnPath, ProofResult result)
     {
         var location = returnPath;
-        // A browser with no session has no result. The app then gets the same reply as for any unknown code.
-        if (BrowserProofs.ReadSession(context) is { } session)
+        // Not answered means that nothing was read: a wrong or used response code, another check, or no session. Then nothing is saved, because saving
+        // drops the session's earlier result, and any site can send a visitor to the return page, whose script then finishes with nothing to show.
+        // The app loses nothing: for such a code it would be told the same as for no code at all.
+        if (result.Failure != ProofFailure.NotAnswered && BrowserProofs.ReadSession(context) is { } session)
         {
             var code = Base64Url.Encode(RandomNumberGenerator.GetBytes(CodeSize));
             try

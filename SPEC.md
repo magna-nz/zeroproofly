@@ -423,7 +423,8 @@ A site in any language can use a verifier that runs as a program of its own, for
 
 Each check in the settings has a path, such as `/age-check`, a policy (section 9) and a **return path**, such as `/age-checked`, which is a page of the app.
 
-- A return path **must** start with one `/`, and have no `?`, `#`, `\`, space, control character or character outside ASCII. It is not `/zeroproofly`, a check's path, or under either.
+- A return path **must** start with one `/`, and have no `?`, `#`, `\`, `%`, space, control character or character outside ASCII. No part of it is empty, `.` or `..`, as in `/a//b` or `/a/../b`. It is not `/zeroproofly`, a check's path, or under either.
+- A path is compared as it is written, so it **must not** have another way of being read. A browser takes out a part that is `.` or `..`, many proxies take out an empty part, and a `%` can stand for any character. So `/x/../age-check` and `/%61ge-check` are refused, and so is every other `%`: a page whose address needs one cannot be a return path.
 - A check's path follows the same rules. It also has no part such as `{id}`, does not end with `/`, and is not another check's path, under one or over one. The app names a check by exactly this text.
 - Each check **must** have a return path of its own. The app knows which check a result is for only by the page that the visitor came back to.
 - Paths are compared without regard to letter case, as addresses are matched.
@@ -438,7 +439,11 @@ Reading the result uses it up. The service then:
 2. Saves the result for 2 minutes, under a hash of the code, the browser's session and the check's path. An earlier one of that session is dropped.
 3. Sends the browser to the return path, with `303` and `?code=...`.
 
-It does this for a result that failed too, so that the app can tell the visitor. A browser with no session has no result, and is sent to the return path with no code. So is a browser whose result could not be saved.
+It does this for an answer that failed too, such as `Declined` or `UntrustedIssuer`, so that the app can tell the visitor.
+
+`NotAnswered` is not an answer. Nothing was read: the response code was wrong or was used before, the proof belongs to another check, or the browser has no session. The service **must not** save anything then. It sends the browser to the return path with no code, where the app has nothing to ask for. A browser whose result could not be saved is sent there with no code too.
+
+Saving drops the session's earlier result, so a finish with nothing to show would otherwise lose a result that the app has not read yet. Any site can cause such a finish. It cannot post to the last step itself, but it can send the visitor to `/zeroproofly/return`, whose script then posts from the app's own origin. So can a visitor who goes back a page, or a browser that sends the last step twice. With this rule, only an answer to the session's own request drops the session's earlier result.
 
 The app's server then asks on the private listener:
 

@@ -44,8 +44,9 @@ internal sealed class HandOverSite : IAsyncDisposable
 
     /// <param name="secrets">What the app's server may send. One new secret if not given.</param>
     /// <param name="trustedFor">The facts that the site trusts the issuer for. Over 18 and over 65 if not given.</param>
+    /// <param name="map">More checks, beside the two that every test has.</param>
     public static async Task<HandOverSite> StartAsync(Action<WebApplicationBuilder>? change = null, Action<VerifierSetup>? verifier = null, IReadOnlyList<string>? secrets = null,
-        MdocClaim[]? trustedFor = null, ITransactionStore? store = null)
+        MdocClaim[]? trustedFor = null, ITransactionStore? store = null, Action<WebApplication>? map = null)
     {
         secrets ??= [NewSecret()];
         var privatePort = FreePort();
@@ -67,6 +68,7 @@ internal sealed class HandOverSite : IAsyncDisposable
         app.MapZeroProoflyVerifier();
         app.MapZeroProoflyHandOver(Check, MdocClaim.AgeOver18, Return, browserApi: true);
         app.MapZeroProoflyHandOver(Discount, Over65, DiscountReturn, browserApi: true);
+        map?.Invoke(app);
         app.MapZeroProoflyResult(new HandOverOptions { PrivatePort = privatePort, Secrets = secrets });
         app.MapGet("/known", () => "A page.");
         await app.StartAsync();
@@ -203,6 +205,9 @@ internal sealed class WatchedStore(TimeProvider? clock = null) : ITransactionSto
     /// <summary>As when the store has no room left, or cannot be reached for a moment.</summary>
     public bool FailAdding { get; set; }
 
+    /// <summary>How many times something was given to the store to keep.</summary>
+    public int Added { get; private set; }
+
     /// <summary>All that the store was given, as text and in the usual ways of writing bytes.</summary>
     public string Everything()
     {
@@ -217,6 +222,7 @@ internal sealed class WatchedStore(TimeProvider? clock = null) : ITransactionSto
     public Task<bool> TryAddAsync(byte[] owner, byte[] key, byte[] value, DateTimeOffset expiresAt, int ownerLimit = 5, CancellationToken ct = default)
     {
         See(owner, key, value);
+        lock (_seen) Added++;
         return FailAdding ? throw new TimeoutException("private detail") : _inner.TryAddAsync(owner, key, value, expiresAt, ownerLimit, ct);
     }
 

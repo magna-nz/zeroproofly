@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using ZeroProofly.AspNetCore.Tests.Support;
 using ZeroProofly.Core;
 using ZeroProofly.Testing;
@@ -20,6 +21,7 @@ namespace ZeroProofly.AspNetCore.Tests;
 public class HandOverAttackTests
 {
     private const string Refused = """{"error":"invalid_token"}""";
+    private const string Declined = """{"valid":false,"failure":"Declined","relay_protected":true,"facts":[]}""";
 
     private static FormUrlEncodedContent Form(string code) => new([new("code", code)]);
 
@@ -76,16 +78,15 @@ public class HandOverAttackTests
     public async Task A_code_that_is_given_to_another_visitor_does_not_work_for_them()
     {
         await using var site = await StartAsync();
-        var wallet = await site.WalletAsync();
+        var wallet = await site.WalletAsync(2); // The second is only asked for, and refused.
         using Visitor adult = site.Browser(), child = site.Browser();
         var code = CodeIn(await VisitAsync(adult, wallet));
-        using var start = await child.PostAsync(Check, null);
-        using var finish = await child.PostAsync($"{Check}/finish", Form("not a code")); // The child's own check fails, and has a code of its own.
-        var childs = CodeIn(finish.Headers.Location!.OriginalString);
+        var childs = CodeIn(await VisitAsync(child, wallet, agree: false)); // The child's own check fails, and has a code of its own.
 
         Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, child.Session));
-        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(childs, child.Session));
         Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(childs, adult.Session));
+        Assert.Equal((HttpStatusCode.OK, Declined), await site.RedeemAsync(childs, child.Session));
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, adult.Session)); // The control.
     }
 
     /// <summary>
@@ -166,13 +167,15 @@ public class HandOverAttackTests
             responseCode = JsonNode.Parse(await reply.Content.ReadAsStringAsync())!["response_code"]!.GetValue<string>();
         }
 
+        // Nothing is read at the other check, so there is no code for it.
         using var finish = await browser.PostAsync($"{Discount}/finish", Form(responseCode));
-        var code = CodeIn(finish.Headers.Location!.OriginalString, DiscountReturn);
-        var (status, body) = await site.RedeemAsync(code, browser.Session, check: Discount);
-        Assert.Equal(HttpStatusCode.OK, status);
-        Assert.StartsWith("""{"valid":false,""", body);
-        Assert.EndsWith(""","facts":[]}""", body);
-        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session)); // And nothing at the first check.
+        Assert.Equal((HttpStatusCode.SeeOther, DiscountReturn), (finish.StatusCode, finish.Headers.Location!.OriginalString));
+
+        // The proof is still unread at its own check, and its code is for that check only.
+        using var own = await browser.PostAsync($"{Check}/finish", Form(responseCode));
+        var code = CodeIn(own.Headers.Location!.OriginalString);
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session, check: Discount));
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
     }
 
     private static HttpRequestMessage FromOwnPage(string path, string json) =>
@@ -212,18 +215,24 @@ public class HandOverAttackTests
     public async Task A_stranger_cannot_drop_a_visitors_unread_result()
     {
         await using var site = await StartAsync();
-        var wallet = await site.WalletAsync();
+        var wallet = await site.WalletAsync(2); // The second is only asked for, and refused each time.
         using Visitor visitor = site.Browser(), stranger = site.Browser(), nobody = site.Browser();
         var code = CodeIn(await VisitAsync(visitor, wallet));
 
-        using var start = await stranger.PostAsync(Check, null);
+        string? last = null;
         for (var i = 0; i < 20; i++)
         {
-            using var finish = await stranger.PostAsync($"{Check}/finish", Form(code)); // The visitor's code is not a response code.
-            Assert.NotEqual(code, CodeIn(finish.Headers.Location!.OriginalString));
+            // A result of the stranger's own drops only the stranger's earlier one.
+            var own = CodeIn(await VisitAsync(stranger, wallet, agree: false));
+            if (last is not null) Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(last, stranger.Session));
+            last = own;
+            // The visitor's code is not a response code, so the stranger has nothing to show with it, with a session or without.
+            using var finish = await stranger.PostAsync($"{Check}/finish", Form(code));
+            Assert.Equal(Return, finish.Headers.Location!.OriginalString);
             using var none = await nobody.PostAsync($"{Check}/finish", Form(code));
             Assert.Equal(Return, none.Headers.Location!.OriginalString);
         }
+        Assert.Equal((HttpStatusCode.OK, Declined), await site.RedeemAsync(last!, stranger.Session));
         Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, visitor.Session));
     }
 
@@ -246,6 +255,86 @@ public class HandOverAttackTests
             Assert.Null(reply.Headers.Location);
         }
         Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, visitor.Session));
+    }
+
+    /// <summary>
+    /// Another site cannot post to the last step, but it can send the visitor to the return page, whose own script then posts from this site. That finish
+    /// has nothing to show, so it must save nothing: a saved result would drop the one that is waiting.
+    /// </summary>
+    [Fact]
+    public async Task Another_site_that_opens_the_return_page_cannot_drop_a_visitors_unread_result()
+    {
+        await using var site = await StartAsync();
+        var wallet = await site.WalletAsync();
+        using var visitor = site.Browser();
+        var code = CodeIn(await VisitAsync(visitor, wallet));
+
+        // The other site's link, with a response code that it chose. The cookie that names the check is still in the browser.
+        using var open = new HttpRequestMessage(HttpMethod.Get, "/zeroproofly/return") { Headers = { { "Sec-Fetch-Site", "cross-site" }, { "Sec-Fetch-Mode", "navigate" } } };
+        using var page = await visitor.SendAsync(open);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        var action = WebUtility.HtmlDecode(Regex.Match(await page.Content.ReadAsStringAsync(), "action=\"([^\"]*)\"").Groups[1].Value);
+        Assert.Equal($"{Check}/finish", action);
+        // The page's own script posts it, so this request comes from the site itself.
+        using var post = new HttpRequestMessage(HttpMethod.Post, action) { Content = Form("chosen by the other site"), Headers = { { "Sec-Fetch-Site", "same-origin" } } };
+        using var finish = await visitor.SendAsync(post);
+
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, visitor.Session));
+        Assert.Equal((HttpStatusCode.SeeOther, Return), (finish.StatusCode, finish.Headers.Location!.OriginalString));
+    }
+
+    /// <summary>For example a visitor who goes back to the return page, or a browser that sends the last step again, at this check or at another one.</summary>
+    [Theory]
+    [InlineData("link")]
+    [InlineData("browser")]
+    public async Task A_finish_with_nothing_to_show_saves_nothing_and_drops_nothing(string flow)
+    {
+        var store = new WatchedStore();
+        await using var site = await StartAsync(store: store);
+        var wallet = await site.WalletAsync();
+        using var visitor = site.Browser();
+        var code = CodeIn(flow == "link" ? await VisitAsync(visitor, wallet) : await VisitThroughBrowserAsync(visitor, wallet));
+        var saved = store.Added;
+
+        var sent = new List<(HttpStatusCode, string, string)>();
+        foreach (var (check, back) in new[] { (Check, Return), (Discount, DiscountReturn) })
+        {
+            foreach (var responseCode in new[] { "", "wrong", code })
+            {
+                using var finish = await visitor.PostAsync($"{check}/finish", Form(responseCode));
+                sent.Add((finish.StatusCode, finish.Headers.Location!.OriginalString, back));
+            }
+        }
+
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, visitor.Session));
+        Assert.Equal(saved, store.Added);
+        Assert.All(sent, finish => Assert.Equal((HttpStatusCode.SeeOther, finish.Item3), (finish.Item1, finish.Item2))); // Back to the app's page, with no code.
+    }
+
+    /// <summary>A browser can send the last step twice, for example when the visitor presses twice. Only one of the two reads the result.</summary>
+    [Fact]
+    public async Task The_last_step_sent_twice_at_the_same_moment_does_not_lose_the_result()
+    {
+        const int Visits = 10;
+        await using var site = await StartAsync();
+        var wallet = await site.WalletAsync(Visits);
+        for (var i = 0; i < Visits; i++)
+        {
+            using var visitor = site.Browser();
+            var responseCode = (await AnswerAsync(visitor, wallet))[1];
+            async Task<string> PostAsync()
+            {
+                using var finish = await visitor.PostAsync($"{Check}/finish", Form(responseCode));
+                Assert.Equal(HttpStatusCode.SeeOther, finish.StatusCode);
+                return finish.Headers.Location!.OriginalString;
+            }
+
+            var sent = await Task.WhenAll(PostAsync(), PostAsync());
+            // One read the result, and has the code for it. The other had nothing to show, so it saved nothing.
+            Assert.Single(sent, location => location == Return);
+            var code = CodeIn(Assert.Single(sent, location => location != Return));
+            Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, visitor.Session));
+        }
     }
 
     // A code ends.
@@ -382,6 +471,56 @@ public class HandOverAttackTests
         await stream.WriteAsync(Encoding.ASCII.GetBytes(body), TestContext.Current.CancellationToken);
         var read = await reading.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         Assert.StartsWith("HTTP/1.1 200 ", Encoding.ASCII.GetString(buffer, 0, read));
+    }
+
+    /// <summary>
+    /// A body that the web server cannot read at all, such as a chunk whose size is not a number. With the secret, it is refused like any other body that
+    /// cannot be used: a 400. It is not a failure of the verifier: nothing goes to the app's own error handling, and no error to the log, which anyone
+    /// could otherwise fill through the last step of a check, with no secret and no cookie.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "ZZ\r\n{}")]
+    [InlineData(false, "ZZ\r\ncode=x")]
+    // A chunk that is longer than its size says.
+    [InlineData(true, "2\r\n{}XX")]
+    [InlineData(false, "4\r\ncode=x")]
+    // A size that is larger than any number. The web server fails on this one in another way.
+    [InlineData(true, "FFFFFFFFFFFFFFFFFF\r\n{}")]
+    [InlineData(false, "FFFFFFFFFFFFFFFFFF\r\ncode=x")]
+    [InlineData(true, "80000000\r\n{}")]
+    [InlineData(false, "80000000\r\ncode=x")]
+    public async Task A_body_that_the_web_server_cannot_read_is_refused_and_is_no_failure(bool isResult, string chunk)
+    {
+        await using var site = await StartAsync();
+        var warnings = site.Logs.From(Microsoft.Extensions.Logging.LogLevel.Warning).Count();
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, isResult ? site.PrivatePort : site.PublicPort, TestContext.Current.CancellationToken);
+        Stream stream = client.GetStream();
+        if (!isResult)
+        {
+            var tls = new System.Net.Security.SslStream(stream, false, (_, _, _, _) => true);
+            await tls.AuthenticateAsClientAsync("shop.example");
+            stream = tls;
+        }
+        var head = isResult
+            ? $"POST {HandOverOptions.ResultPath} HTTP/1.1\r\nHost: verifier\r\nAuthorization: Bearer {site.Secret}\r\nContent-Type: application/json\r\n"
+            : $"POST {Check}/finish HTTP/1.1\r\nHost: shop.example\r\nContent-Type: application/x-www-form-urlencoded\r\n";
+        // A second request follows on the same connection. Where the first one's body ends is not known, so nothing after it may be read as a request.
+        var second = $"GET /known HTTP/1.1\r\nHost: {(isResult ? "verifier" : "shop.example")}\r\n\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"{head}Transfer-Encoding: chunked\r\n\r\n{chunk}\r\n0\r\n\r\n{second}"), TestContext.Current.CancellationToken);
+
+        using var reader = new StreamReader(stream, Encoding.ASCII);
+        var answer = await reader.ReadToEndAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.StartsWith("HTTP/1.1 400 ", answer);
+        if (isResult) Assert.EndsWith("""{"error":"invalid_request"}""", answer.TrimEnd('\r', '\n', '0'));
+        Assert.Single(Regex.Matches(answer, "HTTP/1.1 "));
+        Assert.DoesNotContain("A page.", answer);
+
+        foreach (var level in new[] { Microsoft.Extensions.Logging.LogLevel.Error, Microsoft.Extensions.Logging.LogLevel.Critical }) Assert.Empty(site.Logs.From(level));
+        Assert.Equal(warnings, site.Logs.From(Microsoft.Extensions.Logging.LogLevel.Warning).Count());
+        Assert.DoesNotContain("An unhandled exception", site.Logs.All);
+        // The verifier is as well as before.
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync("c", "s"));
     }
 
     // The two listeners.
@@ -542,12 +681,8 @@ public class HandOverAttackTests
     public async Task A_code_holds_nothing_that_an_address_reads_in_another_way()
     {
         await using var site = await StartAsync();
+        var wallet = await site.WalletAsync();
         using var browser = site.Browser();
-        using var start = await browser.PostAsync(Check, null);
-        for (var i = 0; i < 50; i++)
-        {
-            using var finish = await browser.PostAsync($"{Check}/finish", Form("x"));
-            Assert.Matches("^/age-checked\\?code=[A-Za-z0-9_-]{43}$", finish.Headers.Location!.OriginalString);
-        }
+        for (var i = 0; i < 50; i++) Assert.Matches("^/age-checked\\?code=[A-Za-z0-9_-]{43}$", await VisitAsync(browser, wallet, agree: false));
     }
 }

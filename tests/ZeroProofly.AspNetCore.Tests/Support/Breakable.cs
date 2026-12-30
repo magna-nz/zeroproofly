@@ -9,11 +9,19 @@ internal sealed class BreakableStore : ITransactionStore
     private readonly InMemoryTransactionStore _inner = new();
     public bool IsDown { get; set; }
 
+    /// <summary>As when the store did what it was asked, and its reply never arrived.</summary>
+    public bool LosesReplies { get; set; }
+
     private InMemoryTransactionStore Inner => IsDown ? throw new TimeoutException("private detail") : _inner;
     public Task<bool> TryAddAsync(byte[] owner, byte[] key, byte[] value, DateTimeOffset expiresAt, int ownerLimit = 5, CancellationToken ct = default) => Inner.TryAddAsync(owner, key, value, expiresAt, ownerLimit, ct);
     public Task RemoveOwnerAsync(byte[] owner, CancellationToken ct = default) => Inner.RemoveOwnerAsync(owner, ct);
     public Task<byte[]?> GetAsync(byte[] key, CancellationToken ct = default) => Inner.GetAsync(key, ct);
-    public Task<byte[]?> TakeAsync(byte[] key, CancellationToken ct = default) => Inner.TakeAsync(key, ct);
+    public async Task<byte[]?> TakeAsync(byte[] key, CancellationToken ct = default)
+    {
+        var taken = await Inner.TakeAsync(key, ct);
+        return LosesReplies ? throw new TimeoutException("private detail") : taken;
+    }
+
     public Task<bool> TryMarkUsedAsync(byte[] key, DateTimeOffset expiresAt, CancellationToken ct = default) => Inner.TryMarkUsedAsync(key, expiresAt, ct);
 }
 

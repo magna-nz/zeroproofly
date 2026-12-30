@@ -176,13 +176,18 @@ public static class VerifierHosting
     /// <summary>
     /// A whole check for a verifier that runs as a program of its own beside an app, which may be in any language (SPEC.md section 14). It works as
     /// <see cref="MapZeroProoflyCheck(IEndpointRouteBuilder, string, MdocClaim, Func{HttpContext, ProofResult, IResult}, bool)"/> does, but the result goes to
-    /// the app: the visitor is sent to <paramref name="returnPath"/> with <c>?code=...</c>, also when the check failed, and the app's server gives that code
-    /// to the address of <see cref="MapZeroProoflyResult"/>. Add a rate limit to what this returns.
+    /// the app: the visitor is sent to <paramref name="returnPath"/> with <c>?code=...</c>, also when the wallet's answer failed, and the app's server gives
+    /// that code to the address of <see cref="MapZeroProoflyResult"/>. A visitor with nothing to show, such as a response code that is wrong or was used
+    /// before, is sent there with no code. Add a rate limit to what this returns.
     /// </summary>
-    /// <param name="path">On this site, such as <c>/age-check</c>, with no parts such as <c>{id}</c>. The app names the check by exactly this text.</param>
+    /// <param name="path">
+    /// On this site, such as <c>/age-check</c>, with no parts such as <c>{id}</c> and no <c>/</c> at its end. Otherwise it follows the rules for
+    /// <paramref name="returnPath"/>. The app names the check by exactly this text.
+    /// </param>
     /// <param name="returnPath">
-    /// A page of the app, such as <c>/age-checked</c>. It starts with one <c>/</c>, has no <c>?</c>, <c>#</c>, <c>\</c>, space or control character, and is
-    /// not under <c>/zeroproofly</c> or a check's path. Each check has its own. Set it in your code or settings, and never from a request.
+    /// A page of the app, such as <c>/age-checked</c>. It starts with <c>/</c>, and has no <c>?</c>, <c>#</c>, <c>\</c>, <c>%</c>, space, control character
+    /// or character outside ASCII. No part of it is empty, <c>.</c> or <c>..</c>, as in <c>/a//b</c> or <c>/a/../b</c>. It is not under <c>/zeroproofly</c> or
+    /// a check's path. Each check has its own. Set it in your code or settings, and never from a request.
     /// </param>
     /// <param name="browserApi">As for <see cref="MapZeroProoflyCheck(IEndpointRouteBuilder, string, MdocClaim, Func{HttpContext, ProofResult, IResult}, bool)"/>.</param>
     /// <exception cref="ArgumentException">A path is not allowed.</exception>

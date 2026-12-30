@@ -164,6 +164,8 @@ public class ImageTests
         Assert.Equal((0, Healthy, ""), await Docker.TryAsync(["exec", site.Service, "/app/zeroproofly-verifier", "health"]));
         using HttpClient server = new() { BaseAddress = new($"http://127.0.0.1:{site.PrivatePort}") }, proxy = new() { BaseAddress = new($"http://127.0.0.1:{site.PublicPort}") };
         Assert.Equal(Healthy, await server.GetStringAsync("/health"));
+        // The image gives the API file that it was built with, and that is the one in this repository.
+        Assert.Equal(await File.ReadAllBytesAsync(ApiFile.Path), await server.GetByteArrayAsync(ServiceApp.ApiFilePath));
         // Each port has its own addresses only.
         using (var health = await proxy.GetAsync("/health")) Assert.Equal(HttpStatusCode.NotFound, health.StatusCode);
         using (var result = await proxy.SendAsync(Ask("{}", site.Secret))) Assert.Equal(HttpStatusCode.NotFound, result.StatusCode);

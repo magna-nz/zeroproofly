@@ -1,6 +1,6 @@
 # Open questions and loose ends
 
-Last updated 29 December 2026. Every pull request that answers or adds one updates this page. [STATUS.md](STATUS.md) says what works and what is not done yet. This page holds what nobody has answered yet, and the smaller gaps that the tests do not cover.
+Last updated 30 December 2026. Every pull request that answers or adds one updates this page. [STATUS.md](STATUS.md) says what works and what is not done yet. This page holds what nobody has answered yet, and the smaller gaps that the tests do not cover.
 
 ## Questions that need an answer from outside
 
@@ -43,4 +43,8 @@ Last updated 29 December 2026. Every pull request that answers or adds one updat
 - **Development defaults make no throwaway authority** for trying EU issuing locally.
 - **A very short `MaxAge` with slow history storage** can refuse EU issuers for a short time after a refresh.
 - **Shared keys are compared only across services recognised now**, not ones whose recognition starts later.
-- **One test may depend on timing:** `A_store_that_keeps_history_keeps_the_lists_sequence` failed once during a mutation run and has passed in every normal run since.
+- **One test depends on timing:** `A_store_that_keeps_history_keeps_the_lists_sequence` failed once during a mutation run, and once more in a whole run on 30 December 2026, with `Collection was modified` at the line that reads the log. So it reads the log's lines while the list is still being fetched in the background. It passed three runs straight after.
+- **The verifier service's example cannot be answered by a person.** It runs in development, where only the pretend wallet of `ZeroProofly.Testing` can answer, and that is a library for tests. Someone who tries the example sees the shop and the button, and no yes. A small program that plays the wallet would show the rest.
+- **The base images of the verifier service's image are named by digest, and nothing reminds anyone to renew them.** They are in [service/Dockerfile](service/Dockerfile), and a newer one has the security fixes of .NET and Ubuntu.
+- **The verifier service needs two ports, and some hosts give a container one.** Nobody has tried it on such a host.
+- **No test sends the verifier service a real proof.** The image's health check has the real proof checker check a stored proof, and the library's own tests check four real ones. A whole visit with a real proof needs a real wallet.

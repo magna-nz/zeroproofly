@@ -39,6 +39,9 @@ public sealed record BuildOptions
 public static class ServiceApp
 {
     public const string HealthPath = "/health";
+
+    /// <summary>Where the service gives <c>service/openapi.yaml</c>, the description of what a site's server calls.</summary>
+    public const string ApiFilePath = "/openapi.yaml";
     private const string Section = ServiceSettings.Section;
     private const string Visitors = "visitors";
 
@@ -46,7 +49,19 @@ public static class ServiceApp
     private const long MaxBodyBytes = 2 * 1024 * 1024;
 
     /// <summary>Marks an address that exists on the private port only. Every other address exists on the public port only.</summary>
-    private sealed class PrivateAddress;
+    /// <param name="Method">The one method that it answers. Null if the address sees to that itself.</param>
+    internal sealed record PrivateAddress(string? Method = null);
+
+    /// <summary>The API file as the program was built with it.</summary>
+    private static readonly byte[] ApiFile = ReadApiFile();
+
+    private static byte[] ReadApiFile()
+    {
+        using var file = typeof(ServiceApp).Assembly.GetManifestResourceStream("openapi.yaml")!;
+        using var bytes = new MemoryStream();
+        file.CopyTo(bytes);
+        return bytes.ToArray();
+    }
 
     /// <summary>Reads the settings and makes the program. It does not listen until it is started.</summary>
     /// <param name="args">More settings, as <c>--Name value</c>.</param>
@@ -140,8 +155,15 @@ public static class ServiceApp
         {
             if (context.GetEndpoint() is { } endpoint)
             {
-                var port = endpoint.Metadata.GetMetadata<PrivateAddress>() is null ? settings.PublicPort : settings.PrivatePort;
-                if (context.Connection.LocalPort != port) context.SetEndpoint(null);
+                var address = endpoint.Metadata.GetMetadata<PrivateAddress>();
+                if (context.Connection.LocalPort != (address is null ? settings.PublicPort : settings.PrivatePort)) context.SetEndpoint(null);
+                // Here and not in the route. A route with a method answers 405 to the others by itself, and it would do that on the public port too.
+                else if (address?.Method is { } method && !HttpMethods.Equals(context.Request.Method, method))
+                {
+                    context.Response.Headers.Allow = method;
+                    context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+                    return Task.CompletedTask;
+                }
             }
             return next(context);
         });
@@ -164,7 +186,13 @@ public static class ServiceApp
 
         // For the site's server.
         Named($"{Section}:Secret", () => app.MapZeroProoflyResult(new HandOverOptions { PrivatePort = settings.PrivatePort, Secrets = settings.Secrets })).WithMetadata(new PrivateAddress());
-        app.MapHealthChecks(HealthPath, new HealthCheckOptions { ResponseWriter = WriteHealthAsync }).WithMetadata(new PrivateAddress());
+        app.MapHealthChecks(HealthPath, new HealthCheckOptions { ResponseWriter = WriteHealthAsync }).WithMetadata(new PrivateAddress(HttpMethods.Get));
+        app.Map(ApiFilePath, context =>
+        {
+            context.Response.ContentType = "application/yaml";
+            context.Response.Headers.XContentTypeOptions = "nosniff";
+            return context.Response.Body.WriteAsync(ApiFile).AsTask();
+        }).WithMetadata(new PrivateAddress(HttpMethods.Get));
 
         app.Lifetime.ApplicationStarted.Register(() =>
         {

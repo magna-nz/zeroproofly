@@ -1,0 +1,180 @@
+# The ZeroProofly verifier service
+
+A site in any language can ask a visitor's wallet for a proof, such as a proof of being over 18, without writing any .NET. The verifier runs beside the site as a program of its own, in a container. The site adds a form to a page, and one route.
+
+**Preview, and not in a release.** The image is not published anywhere: you build it from this folder. No real wallet has answered this service yet. Only tests have, with a pretend wallet. No outside security expert has reviewed it. [SPEC.md section 14](../SPEC.md#14-a-verifier-that-runs-beside-the-app) has the rules, and [the design note](../design/verifier-service.md) the reasons.
+
+## How it fits
+
+```
+visitor's browser and wallet
+          |  HTTPS, the site's own address
+     the site's proxy
+      |            |
+      |            +-- /zeroproofly/... and /age-check...  ->  the service, port 8080
+      +-- everything else  ->  the site
+                                  |
+                                  +-- asks for the result  ->  the service, port 8081
+                                                                    |
+                                                                  Redis
+```
+
+- The service is served **under the site's own address**. A subdomain does not work.
+- **Port 8080** is for the site's proxy. Browsers and wallets reach it through the proxy.
+- **Port 8081** is for the site's server only. Never let the internet reach it.
+- The service keeps nothing itself. Everything is in Redis.
+
+## Try it
+
+The example in [examples](examples) runs a small shop, Caddy, Redis and the service on one computer. You need Docker.
+
+```sh
+cd service/examples
+export ZEROPROOFLY_SECRET=$(openssl rand -base64 32)
+docker compose up --build
+```
+
+Then open `https://localhost:8443`. Caddy makes its own certificate, so the browser warns once.
+
+The example runs in development: the proofs are pretend, and the key is a throwaway one. So **no wallet on a phone can answer it**, and the button leads nowhere on your computer. It shows how the parts fit. The tests in `ExampleTests` start these same files and take a visitor to a yes with a pretend wallet.
+
+## What the site does
+
+**1. A form on a page.** It posts to the check's path. With the script, a browser that can ask a wallet itself does so, and any other opens the wallet with a link.
+
+```html
+<form method="post" action="/age-check" data-zeroproofly>
+  <button>Show that you are over 18</button>
+</form>
+<script src="/zeroproofly/check.js" defer></script>
+```
+
+**2. One route: the page that the visitor comes back to.** The service sends the browser there with a code, such as `/age-checked?code=...`. The site's server then asks the service what the result was:
+
+```sh
+curl http://verifier:8081/zeroproofly/result \
+  -H "Authorization: Bearer $ZEROPROOFLY_SECRET" -H "Content-Type: application/json" \
+  -d '{"check":"/age-check","code":"<the code>","session":"<the value of the cookie __Host-zeroproofly>"}'
+```
+
+```json
+{"valid":true,"failure":null,"relay_protected":true,
+ "facts":[{"doctype":"eu.europa.ec.av.1","namespace":"eu.europa.ec.av.1","element":"age_over_18","issuer_id":"https://bank.example"}]}
+```
+
+[The shop in PHP](examples/shop/index.php) does both, in one file. The site **must**:
+
+- Ask from its server, never from a page. The secret never goes to a browser.
+- Name the check in its own code, not from the request. Otherwise a proof of one fact could pass for another.
+- Send the cookie's value as the browser sent it, by the exact name `__Host-zeroproofly`. PHP's `$_COOKIE` and ASP.NET Core's `Request.Cookies` do not keep names exact, so read the `Cookie` header.
+- Take only `"valid":true` as a yes. Any other reply, an error or no reply is a no.
+- Keep what it decides in its own session. A result can be read once, within 2 minutes.
+- Not set or change a cookie whose name starts with `__Host-zeroproofly`.
+
+## What the proxy does
+
+Send these to port 8080, and everything else to the site:
+
+| Path | Who calls it |
+|---|---|
+| `/zeroproofly/...` | The page's script, the wallet, and the browser when it comes back from the wallet |
+| Each check's path, such as `/age-check` | The form |
+| Everything under a check's path, such as `/age-check/finish` | The page's script |
+
+- Match a check's path exactly, and what is under it. Not every path that starts with the same letters: `/age-checked` is the site's.
+- Allow a body of 2 MB on these paths. A wallet's answer is larger than the megabyte that nginx allows unless told.
+- Put the visitor's address into `X-Forwarded-For`, and tell the service the proxy's address in `ZeroProofly__Service__Proxies`. Without that, all visitors share one rate limit.
+- Send nothing to port 8081.
+
+[Caddyfile](examples/Caddyfile) and [nginx.conf](examples/nginx.conf) are examples of both, and tests run them.
+
+## Settings
+
+The settings are environment variables. A setting that is missing, wrong or not known stops the service from starting, and the message names it. The message writes each `__` as a colon.
+
+| Setting | What it is |
+|---|---|
+| `ZeroProofly__Service__Address` | The site's public address, such as `https://shop.example` |
+| `ZeroProofly__Service__Secret` | What the site's server sends to read a result: 32 random bytes or more, in base64. Two with a space between them while you replace one |
+| `ZeroProofly__Service__Checks__<name>__Path` | Where a check starts, such as `/age-check`. There must be one check or more, each with a name of your choosing |
+| `ZeroProofly__Service__Checks__<name>__Return` | The page of the site that the visitor comes back to, such as `/age-checked`. Each check has its own |
+| `ZeroProofly__Service__Checks__<name>__Fact` | What the check asks for: `age_over_18`, or another age. For a fact of your own, also set `__DocType` and `__Namespace` |
+| `ZeroProofly__Service__Trust__<name>` | The facts that you believe from one issuer, such as `age_over_18`, with spaces between them |
+| `ZeroProofly__Verifier__Issuers__<name>` | That issuer's line of text, which it gives to those who check its proofs |
+| `ZeroProofly__Service__EuAgeList` | `live` to trust the issuers on the EU's age verification list. `test` for the EU's test issuers, which give a credential to anyone: never for real visitors |
+| `ZeroProofly__Verifier__Key` and `__Certificate` | The service's own key. The `new-key` command makes them. Not needed in development |
+| `ZeroProofly__Service__Redis` | Where Redis is, as StackExchange.Redis reads it, such as `redis:6379,password=...,ssl=true`. Not needed in development |
+| `ZeroProofly__Service__Proxies` | The addresses or networks of the site's proxy, such as `10.0.0.5` or `10.0.0.0/24`. Only these may say who a visitor is |
+| `ZeroProofly__Service__Limits__Visitor` and `__Network` | Calls a minute for one visitor, 60 unless set, and for one IPv6 network, 600 unless set |
+| `ZeroProofly__Service__ChecksAtOnce` | How many proofs are checked at the same time. Unless set, the service works it out from the memory limit and the processors |
+| `ZeroProofly__Service__PublicPort` and `__PrivatePort` | 8080 and 8081 unless set |
+| `ZeroProofly__Service__SecretsFolder` | A folder with one file for each setting that is secret, named as the variable is. `/run/secrets` is used if it is there |
+| `ASPNETCORE_ENVIRONMENT` | `Development` only to try it: the proofs are then pretend. Leave it out for real visitors |
+
+Each check needs someone to trust for its fact: an issuer of your own, or the EU's list.
+
+## Commands
+
+```sh
+docker run --rm zeroproofly-verifier new-key shop.example
+```
+
+| Command | What it does |
+|---|---|
+| none | Runs the service |
+| `check` | Reads the settings, says which one is wrong, and ends. It does not try the store or the network |
+| `health` | Asks the running service whether it is healthy. Ends with 0 for yes, and 1 for no. The image's own health check is this |
+| `new-key <host>` | Prints a new key and its certificate, as two settings. With `--replacement` after the host, for a key that takes over from one in use |
+
+## For real visitors
+
+Build the image from the top of the repository. It is for `linux/amd64` only, because the library that checks proofs is. On an Apple computer it runs emulated, which is for trying it only.
+
+```sh
+docker build --platform linux/amd64 -f service/Dockerfile -t zeroproofly-verifier .
+```
+
+Then it needs:
+
+- **A key**, from `new-key`, for the site's host. Keep the key secret.
+- **Redis** 6.2 or later, or Valkey, with the `noeviction` policy, a password, and TLS wherever others share the network. The service says that it is not healthy with another policy.
+- **Someone to trust**: an issuer's text, or the EU's list.
+- **The proxy's address**, in `ZeroProofly__Service__Proxies`.
+- **A memory limit, of 1 GiB or more, and two processors.** A proof check needs up to 200 MB. If the memory runs out during a check, the proof checker ends the whole program.
+- **A network that only the site and the service use** for port 8081, or TLS that the site checks.
+- **The right time**, and a minute to start before its health counts.
+
+```sh
+docker run --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1g \
+  --env-file verifier.env zeroproofly-verifier
+```
+
+The image runs as a user that is not root and writes nothing, so a read-only file system works. More than one can run, with one Redis between them. One service is for one site.
+
+`GET /health` on port 8081 says whether the service can check proofs: `200` if so, and `503` if not.
+
+## The API
+
+[openapi.yaml](openapi.yaml) describes what the site's server calls: the result, health, and the file itself, which the service gives at `GET /openapi.yaml` on port 8081. A test checks the service's real replies against it.
+
+## Not offered
+
+- A QR code for a wallet on another device.
+- One service for several sites.
+- ARM servers.
+
+## Tests
+
+They are in [tests/ZeroProofly.Service.Tests](../tests/ZeroProofly.Service.Tests). Most run anywhere. Some need more, and are skipped without it:
+
+```sh
+docker build --platform linux/amd64 -f service/Dockerfile -t zeroproofly-verifier:test .
+ZEROPROOFLY_IMAGE=zeroproofly-verifier:test ZEROPROOFLY_REDIS=localhost:6379 ZEROPROOFLY_NGINX=nginx:stable-alpine \
+  dotnet test --project tests/ZeroProofly.Service.Tests
+```
+
+| Variable | What then runs |
+|---|---|
+| `ZEROPROOFLY_IMAGE` | The image by itself as for real visitors, and the example with Compose. Needs Docker |
+| `ZEROPROOFLY_REDIS` | Two services with one real Redis between them |
+| `ZEROPROOFLY_NGINX` | The service behind a real nginx. Needs Docker |

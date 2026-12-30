@@ -5,6 +5,7 @@
 !global.json
 !LICENSE
 !src
+!service/openapi.yaml
 !service/ZeroProofly.Service
 **/bin
 **/obj

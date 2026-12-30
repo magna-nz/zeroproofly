@@ -26,6 +26,7 @@ Last updated 30 December 2026. Every pull request that changes something here up
 | [Documentation site](https://magna-nz.github.io/zeroproofly/), from [docs](docs), and the C# that it shows | [A script](.github/scripts/check-docs.py), [a test](.github/scripts/test-site.mjs) of the diagram on How it works, and [an app](docs/code) that runs most of the C# |
 | Packages on NuGet | [The release workflow](.github/workflows/release.yml), which tests and checks them before it publishes |
 | Testing an app without a phone, with a pretend wallet and pretend proofs | Its own tests, and the samples |
+| The verifier as a program of its own, for a site in any language: [the verifier service](service/README.md). It runs in a container beside the site, under the site's own address, and hands each result to the site's server on a private port, as [SPEC.md section 14](SPEC.md#14-a-verifier-that-runs-beside-the-app) says. **Not in a release, and its image is not published** | Unit, web server and attack tests with a pretend wallet. Tests with a real Redis between two services, and behind a real nginx. Tests that start the built image: by itself as for real visitors, on a read-only file system, where it becomes healthy with the real proof checker, and in [an example](service/examples) with Caddy and a shop in PHP, which the pretend wallet takes to a yes. [A file](service/openapi.yaml) says what a site's server calls, and a test checks real replies against it. No real wallet has answered it |
 
 ## Not done yet
 
@@ -35,6 +36,8 @@ Last updated 30 December 2026. Every pull request that changes something here up
 - [ ] A test with other wallets: the EU's reference wallet, wwWallet or Google Wallet, and with iPhones
 - [ ] A test of the browser's Digital Credentials API with any real browser but Chrome on Android
 - [ ] Checking real proofs on anything but Linux x64
+- [ ] The verifier service with a real wallet. Only the pretend wallet has answered it, so no test has seen it say yes to a real proof
+- [ ] The verifier service's pages on the documentation site, its part in the README, and publishing its image. These are stages 5 and 6 of [its design note](design/verifier-service.md), and the image is published only when the owner says so
 - [ ] An outside security review
 
 ## Not planned for now

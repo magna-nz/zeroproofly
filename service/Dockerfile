@@ -13,6 +13,7 @@ ARG TARGETOS TARGETARCH
 RUN if [ "$TARGETOS/$TARGETARCH" != linux/amd64 ]; then echo "This image is for linux/amd64 only, and this build is for $TARGETOS/$TARGETARCH. Add: --platform linux/amd64" >&2; exit 1; fi
 COPY Directory.Build.props Directory.Build.targets global.json LICENSE ./
 COPY src/ src/
+COPY service/openapi.yaml service/
 COPY service/ZeroProofly.Service/ service/ZeroProofly.Service/
 RUN dotnet publish service/ZeroProofly.Service -c Release -r linux-x64 --self-contained false -o /app
 

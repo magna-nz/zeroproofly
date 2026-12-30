@@ -1,6 +1,6 @@
 # Design: a verifier service in a container
 
-Status: **being built, and not in a release.** Stages 1 and 2 of [the order below](#the-order-to-build-it-in) are done: the hand-over, in `ZeroProofly.Verifier.AspNetCore`, and the program, in `service/ZeroProofly.Service`. The rest is still a proposal. What was decided on the way is under [Decisions made while building](#decisions-made-while-building). Written 30 December 2026. [SPEC.md section 14](../SPEC.md#14-a-verifier-that-runs-beside-the-app) has the rules for handing a result to the site. This note has everything else: the image, its settings, how to host it, and the order to build it in. Where the two differ, the SPEC is right.
+Status: **being built, and not in a release.** Stages 1 to 4 of [the order below](#the-order-to-build-it-in) are done: the hand-over, in `ZeroProofly.Verifier.AspNetCore`, the program, in `service/ZeroProofly.Service`, the container with its example, and the API file. Stages 5 and 6 are not: the docs, the README, and publishing the image. [service/README.md](../service/README.md) says how to use what is built. What was decided on the way is under [Decisions made while building](#decisions-made-while-building). Written 30 December 2026. [SPEC.md section 14](../SPEC.md#14-a-verifier-that-runs-beside-the-app) has the rules for handing a result to the site. This note has everything else: the image, its settings, how to host it, and the order to build it in. Where the two differ, the SPEC is right.
 
 ## In short
 
@@ -168,7 +168,7 @@ Each stage ends with its tests passing, and with one commit.
 
 ## Not known yet
 
-- **Whether the image can run without root, on a read-only file system.** The proof checker is native code, and nobody has tried.
+- ~~Whether the image can run without root, on a read-only file system.~~ It can. A test of stage 3 starts it that way, and the proof checker checks a stored proof.
 - **Hosts that give a container one port.** The private address needs a second one.
 - **The setting names.** They are proposals.
 - **Whether a site's developers find one route easy enough.** Nobody outside the project has tried it.
@@ -273,3 +273,17 @@ Where this note or the SPEC left a choice, this is what was chosen, and why.
 - **Both need Docker and `ZEROPROOFLY_IMAGE`**, the name of the built image, and are skipped without it. The CI job `service` builds the image from its checkout and sets it. Containers that a stopped run left behind are removed by the next run, by their label or their Compose name.
 - **The example and its test cannot run at the same time.** They use one network range.
 - **Each rule was broken on purpose once** here too: in the shop, the Compose file, both proxies and the Dockerfile.
+
+### Stage 4: the API file
+
+- **The file is at `GET /openapi.yaml`, on the private port.** It is built into the program, so the image gives the file that it was built with. It needs no secret, as it holds none.
+- **It lists itself.** The test asks that the private port has the file's addresses and no others, and the file is one of them.
+- **Its version is its own, `0.1.0`,** not the library's. It changes when what a site's server calls changes, and a release that changes nothing there need not touch it.
+- **Health and the file answer `GET` only, and `405` to any other method.** Before this, health answered every method. The method is checked beside the port, not in the route: a route with a method answers `405` to the others by itself, and it would have done that on the public port too, which would show that the address is there.
+- **The failure names are listed in the file, as an `enum`.** A test compares them with the library's own, so a new one cannot be left out. The file says that a later version may add names, and that any name is a no.
+- **`405` and `404` are in the file's words, not in its replies.** They are the same for every address, and OpenAPI has a place for a reply only under a method that exists.
+- **The test reads the YAML with YamlDotNet,** which only the test project uses. It checks values against the file's schemas itself, with the few words of JSON Schema that the file uses. A word that it does not know fails the test, so the file cannot say what nothing checks.
+- **The test works both ways.** Each real reply must be as the file says, to the letter where the file shows one example. And each reply in the file must be one that the test got for real. So the file has no reply that the service never gives. It found one mistake in the first draft of the file: a result that the visitor declined has `relay_protected` true.
+- **The private port's addresses are asked of the service's own list of routes,** so one that is added later is found. Every other route must answer `404` on the private port, and be under `/zeroproofly` or a check's path, which is what the site's proxy is told to send on.
+- **`service/README.md` is for someone who runs the service.** It has the table of what the proxy sends on, which this note planned for the docs. The pages on the documentation site are stage 5.
+- **STATUS.md and OPEN.md say what is left:** a real wallet, the docs, the README's part, and publishing the image.

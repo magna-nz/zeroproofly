@@ -1,0 +1,278 @@
+# What a site's server calls on the ZeroProofly verifier service. OpenAPI 3.1, written by hand.
+#
+# A test checks the service's real replies against this file, and that the service's private port has these addresses and no others. So change
+# this file and the service together.
+#
+# The addresses that browsers and wallets call are not here. They are on the public port, and the site's proxy passes them on. README.md, beside this
+# file, lists them for whoever sets up the proxy.
+openapi: 3.1.0
+info:
+  title: ZeroProofly verifier service
+  summary: What a site's server asks the verifier service that runs beside it.
+  description: |
+    The verifier service checks a proof that a visitor's wallet gives, such as a proof of being over 18. A page of the site starts a check with a form.
+    When the check is over, the service sends the visitor's browser to a page of the site, with a code in the address. The site's server then asks
+    here, once, what the result was.
+
+    Everything here is on the service's **private port**, 8081 unless the settings say otherwise. Only the site's server may reach it: over a network
+    that only the site and the service use, or over TLS that the site checks. Nothing here is for a browser.
+
+    Take only `"valid": true` in a `200` reply as a yes. Any other reply, an error or no reply is a no.
+
+    An address that is not in this file answers `404` on this port. One that is here answers `405` to any other method, with the right one in `Allow`.
+  # The version of this description, not of the library. It changes when what a site's server calls changes.
+  version: 0.1.0
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://verifier:8081
+    description: The service's private port. The host is whatever name the service has on the network that the site shares with it.
+security:
+  - secret: []
+paths:
+  /zeroproofly/result:
+    post:
+      operationId: readResult
+      summary: Reads the result of a check, once.
+      description: |
+        Call this from the site's server when a visitor comes back to a check's return page, such as `/age-checked?code=...`.
+
+        A result can be read once, within 2 minutes of the visitor's return. So keep what the site decides in the site's own session. A wrong code,
+        session or check gives the same reply as a result that was read before, and leaves an unread result in place.
+      requestBody:
+        required: true
+        description: A JSON object of at most 1 KiB. Names other than these three are ignored.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResultRequest'
+            example:
+              check: /age-check
+              code: 3q2-7wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhs
+              session: Zm9yLWV4YW1wbGUtb25seS1ub3QtYS1yZWFsLXNlc3Npb24
+      responses:
+        '200':
+          description: The result. Also for a result that failed, one that was read before, and a code that the service does not know.
+          headers:
+            Cache-Control:
+              description: The reply is for this call only.
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Result'
+              examples:
+                'yes':
+                  summary: The visitor proved the fact.
+                  value:
+                    valid: true
+                    failure: null
+                    relay_protected: true
+                    facts:
+                      - doctype: eu.europa.ec.av.1
+                        namespace: eu.europa.ec.av.1
+                        element: age_over_18
+                        issuer_id: https://bank.example
+                'no':
+                  summary: The visitor said no in the wallet.
+                  value:
+                    valid: false
+                    failure: Declined
+                    relay_protected: true
+                    facts: []
+                nothing:
+                  summary: No result for this code, session and check, or it was read before.
+                  value:
+                    valid: false
+                    failure: NotAnswered
+                    relay_protected: false
+                    facts: []
+        '400':
+          description: >-
+            The body is not as above: it is larger than 1 KiB, it is not JSON, its content type is not `application/json`, or one of the three names is
+            missing or not text. No result is used up.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: invalid_request
+        '401':
+          description: The secret is missing or wrong, or there are two `Authorization` headers. The body was not read.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+            WWW-Authenticate:
+              schema:
+                const: Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: invalid_token
+        '503':
+          description: The service cannot reach its store at the moment. No result is used up, so the same call can be made again shortly.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: temporarily_unavailable
+  /health:
+    get:
+      operationId: readHealth
+      summary: Says whether the service can check proofs now.
+      description: |
+        For the site's own monitoring, and for whatever restarts containers. It needs no secret, and gives no reason, as a reason could hold an address.
+        The image's own health check asks here.
+      security: []
+      responses:
+        '200':
+          description: The service can check proofs. `Degraded` means that it has more proofs than it can check in time, and is otherwise well.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                status: Healthy
+                checks:
+                  zeroproofly-verifier: Healthy
+                  zeroproofly-longfellow: Healthy
+        '503':
+          description: A part is not healthy, so no check can end in a yes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                status: Unhealthy
+                checks:
+                  zeroproofly-verifier: Unhealthy
+                  zeroproofly-longfellow: Healthy
+  /openapi.yaml:
+    get:
+      operationId: readApiFile
+      summary: Gives this file.
+      security: []
+      responses:
+        '200':
+          description: This file, as the service was built with it.
+          content:
+            application/yaml:
+              schema:
+                type: string
+components:
+  securitySchemes:
+    secret:
+      type: http
+      scheme: bearer
+      description: >-
+        The secret that the service has in `ZeroProofly__Service__Secret`: 32 random bytes or more, in base64. It never goes to a browser. The service
+        may have two at once, so that a secret can be replaced without a gap.
+  schemas:
+    ResultRequest:
+      type: object
+      required: [check, code, session]
+      properties:
+        check:
+          type: string
+          description: >-
+            The path of the check that this return page is for, exactly as the service's settings have it, such as `/age-check`. It comes from the site's
+            own code, never from the request. Otherwise a proof of one fact could pass for another.
+        code:
+          type: string
+          description: The `code` from the address that the visitor came back to.
+        session:
+          type: string
+          description: >-
+            The value of the cookie `__Host-zeroproofly`, as the browser sent it. The name is exactly this. One in other letters, such as
+            `__host-zeroproofly`, is another cookie, which a subdomain could have set.
+    Result:
+      type: object
+      required: [valid, failure, relay_protected, facts]
+      properties:
+        valid:
+          type: boolean
+          description: True only if the visitor proved what the check asks for.
+        failure:
+          type: [string, 'null']
+          description: >-
+            Null for a yes. Otherwise why there is no yes. Log it, and show visitors one general message, except for `SeveralCredentials`, which only the
+            visitor can put right by leaving one credential ticked. A later version may add names, so take any name as a no.
+          enum:
+            - null
+            - NotAnswered
+            - Declined
+            - Malformed
+            - ProfileViolation
+            - WrongClaim
+            - TrustUnavailable
+            - UntrustedIssuer
+            - NotValidNow
+            - InvalidProof
+            - CheckUnavailable
+            - AlreadyUsed
+            - SeveralCredentials
+        relay_protected:
+          type: boolean
+          description: >-
+            True in every yes, so a site need not read it. It says that the wallet was on the visitor's own device. The service offers no QR code for
+            another device, which is what would make it false in a yes. Where there is no result it is false.
+        facts:
+          type: array
+          description: What was proved. Empty unless `valid` is true.
+          items:
+            $ref: '#/components/schemas/Fact'
+    Fact:
+      type: object
+      required: [doctype, namespace, element, issuer_id]
+      properties:
+        doctype:
+          type: string
+          description: The kind of document that the fact is from, such as `eu.europa.ec.av.1`.
+        namespace:
+          type: string
+        element:
+          type: string
+          description: The fact's name, such as `age_over_18`.
+        issuer_id:
+          type: string
+          description: The address of the issuer whose credential the proof is from, such as `https://bank.example`.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [invalid_request, invalid_token, temporarily_unavailable]
+    Health:
+      type: object
+      required: [status, checks]
+      properties:
+        status:
+          $ref: '#/components/schemas/HealthStatus'
+        checks:
+          type: object
+          required: [zeroproofly-verifier, zeroproofly-longfellow]
+          properties:
+            zeroproofly-verifier:
+              $ref: '#/components/schemas/HealthStatus'
+              description: The keys, the trusted issuers and the store.
+            zeroproofly-longfellow:
+              $ref: '#/components/schemas/HealthStatus'
+              description: The proof checker. In development the proofs are pretend, and this is always healthy.
+    HealthStatus:
+      type: string
+      enum: [Healthy, Degraded, Unhealthy]

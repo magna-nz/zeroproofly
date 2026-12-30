@@ -14,5 +14,7 @@
     <!-- For the pretend proofs in development. -->
     <ProjectReference Include="../../src/ZeroProofly.Testing/ZeroProofly.Testing.csproj" />
     <InternalsVisibleTo Include="ZeroProofly.Service.Tests" />
+    <!-- What a site's server calls. The service gives this file on its private port. -->
+    <EmbeddedResource Include="../openapi.yaml" LogicalName="openapi.yaml" />
   </ItemGroup>
 </Project>

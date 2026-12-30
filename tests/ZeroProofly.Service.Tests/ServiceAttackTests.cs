@@ -63,6 +63,7 @@ public class ServiceAttackTests
     [InlineData("GET", "/zeroproofly/result")]
     [InlineData("GET", "/health")]
     [InlineData("HEAD", "/health")]
+    [InlineData("GET", "/openapi.yaml")]
     public async Task A_private_address_does_not_exist_on_the_public_port(string method, string path)
     {
         // Every caller counts as a proxy here, so that a forwarded header is read, and still changes nothing.

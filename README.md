@@ -66,6 +66,8 @@ What you need depends on your side, and on the wallet:
 
 Add `ZeroProofly.Redis` to share storage between servers and keep it through a restart, and `ZeroProofly.Testing` to test with a pretend wallet. All of them need .NET 10. [More about the packages](https://magna-nz.github.io/zeroproofly/install.html#your-app).
 
+**Is your site not in .NET?** The [verifier service](service/README.md) runs the verifier in a container beside a site in any language. The site adds a form to a page, and one route. It is a preview, and its image is not published: you build it yourself.
+
 ## Supported wallets
 
 | Wallet | Collects from an issuer | Answers a verifier | Ages | Facts of your own |

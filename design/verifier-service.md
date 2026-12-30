@@ -183,17 +183,17 @@ Where this note or the SPEC left a choice, this is what was chosen, and why.
 - **The hand-over uses the verifier's own store.** So with Redis, any instance can give a result that another one saved. Its keys start with `zeroproofly-handover` and the site's host, inside the hash.
 - **A check with a hand-over has a fixed path.** No part such as `{id}`, no `/` at the end, and not under `/zeroproofly`. The app names the check by this exact text, so one path has to be one check.
 - **Each check has its own return path, and no check is under another.** Two checks that came back to one page would leave the app unable to say which check a code is for, which is the one thing the check's path in the hash is there to stop. A check also cannot be over another check's return path, because the proxy sends everything under a check's path to the service.
-- **Paths hold only visible ASCII.** The SPEC named `?`, `#`, `\` and control characters. A space or a letter outside ASCII would have to be changed before it can go in a `Location` header, and then the app and the service could disagree about the text. Write such a path with `%` in the settings.
+- **Paths hold only visible ASCII.** The SPEC named `?`, `#`, `\` and control characters. A space or a letter outside ASCII would have to be changed before it can go in a `Location` header, and then the app and the service could disagree about the text. Write such a path with `%` in the settings. [Changed later](#after-an-independent-check-of-stages-1-to-4): every `%` is refused.
 - **Paths are compared without regard to letter case**, as ASP.NET Core matches addresses. The check's name in the hash is still the exact text from the settings.
 - **A wrong content type, a body over 1 KiB and a slow body all get `400`.** The SPEC says "`400` to anything else", so the address does not also answer `413`, `415` or `408`.
 - **Any method but `POST` gets `405` on the private port.** On the public port every method gets the same `404` as an address that does not exist.
-- **While the store cannot be reached, the app gets `503`** with `{"error":"temporarily_unavailable"}`, and the result stays. A `200` that said `NotAnswered` would have told the app that the visitor failed.
+- **While the store cannot be reached, the app gets `503`** with `{"error":"temporarily_unavailable"}`, and the result stays. [Changed later](#after-an-independent-check-of-stages-1-to-4): it stays in all cases but one. A `200` that said `NotAnswered` would have told the app that the visitor failed.
 - **A result that cannot be saved sends the visitor back with no code.** The proof was used up when it was read, so there is nothing to try again with. The app then gets `NotAnswered` and shows its own page, which is better than an error page from the service.
 - **The refusals are small JSON:** `{"error":"invalid_token"}` with `WWW-Authenticate: Bearer` for `401`, and `{"error":"invalid_request"}` for `400`. The names are the ones OAuth uses, which a developer may know.
 - **Only hashes of the secrets are kept in memory.** What the app's server sends is hashed, and compared with each of them in constant time, every one each time. So the time taken says nothing about a secret, its length, or which of the two matched.
 - **A secret is standard base64 with no white space.** The decoder would skip a line end, and the app's server would then send a text that is not the one in the settings. The service takes a line end off a secret that it reads from a file.
 - **`Authorization` given twice counts as no secret.** One proxy or library may read the first and another the last.
-- **A result is saved for a failed check and for `NotAnswered` too**, as the SPEC says. So the app always gets a code when the browser has a session, and cannot tell from the address alone how the check went.
+- **A result is saved for a failed check and for `NotAnswered` too**, as the SPEC says. So the app always gets a code when the browser has a session, and cannot tell from the address alone how the check went. [Changed later](#after-an-independent-check-of-stages-1-to-4): `NotAnswered` is not saved.
 - **The attack tests for the hand-over are in `tests/ZeroProofly.AspNetCore.Tests/HandOverAttackTests.cs`**, not in `tests/ZeroProofly.Attacks.Tests`. Each one needs a web server with two listeners, and that project has no web server.
 - **`--minimum-expected-tests` goes up by the number of tests added**, in `ci.yml` and in `macos.yml`, as it did for earlier changes.
 
@@ -205,11 +205,11 @@ Where this note or the SPEC left a choice, this is what was chosen, and why.
 - **A name that is not known is refused**, under `ZeroProofly:Service`, under `Limits` and in each check. A setting that is spelled wrong would otherwise be left out without a word, and a rate limit or a proxy that was meant would not be there.
 - **Development leaves out only the store and the key.** The address, the secret, the checks and what is trusted are asked for in development too, so that what is tried is what will run. Half a key, with no certificate or the other way round, is refused anywhere.
 - **A fact with no document type is an age**, `age_over_01` to `age_over_99`, in the EU's age document. Anything else needs both `DocType` and `Namespace`. The names are 1 to 128 visible ASCII characters.
-- **`Trust__<name>` lists facts by their last part**, such as `age_over_18`, with spaces or commas between them. Each must be one that a check asks for, so that a slip of the pen trusts nothing. An issuer's text with no `Trust` for it is refused, and so is a check whose fact nobody is trusted for.
+- **`Trust__<name>` lists facts by their last part**, such as `age_over_18`, with spaces or commas between them. Each must be one that a check asks for, so that a slip of the pen trusts nothing. An issuer's text with no `Trust` for it is refused, and so is a check whose fact nobody is trusted for. [Changed later](#after-an-independent-check-of-stages-1-to-4): a last part that two facts share is refused, and a fact can be named in full.
 - **`EuAgeList` trusts the EU's issuers only for the ages that a check asks for.** With no age check it is refused.
 - **The browser's API is on for every check.** A site that does not load the script loses nothing, and wallets that need the API work.
-- **`Proxies` takes addresses and networks, never host names.** A name is looked up at one moment, and the answer can change or fail. So the Compose example gives its proxy a fixed address. A network must be written from its start: .NET reads `10.0.0.5/8` as all of `10.0.0.0/8`, which is refused here. Every address, `/0`, is refused.
-- **Only `X-Forwarded-For` is read**, and only from a named proxy. Several named proxies in a row are followed back to the first address that is not one. ASP.NET Core's own setting `ForwardedHeaders_Enabled`, which believes the header from anyone, changes nothing here: a test found that it did, and the service now sets these options last.
+- **`Proxies` takes addresses and networks, never host names.** A name is looked up at one moment, and the answer can change or fail. So the Compose example gives its proxy a fixed address. A network must be written from its start: .NET reads `10.0.0.5/8` as all of `10.0.0.0/8`, which is refused here. Every address, `/0`, is refused. [Changed later](#after-an-independent-check-of-stages-1-to-4): so is far less than every address.
+- **Only `X-Forwarded-For` is read**, and only from a named proxy. Several named proxies in a row are followed back to the first address that is not one. ASP.NET Core's own setting `ForwardedHeaders_Enabled`, which believes the header from anyone, changes nothing here: a test found that it did, and the service now sets these options last. [Changed later](#after-an-independent-check-of-stages-1-to-4): the service reads the header itself.
 - **A secret can be a file.** `SecretsFolder` names a folder, and `/run/secrets` is used if it is there. Each file is named as the environment variable is, and a file is used before a variable of the same name.
 - **The Redis setting is the text that StackExchange.Redis reads.** A text that cannot be read is refused without showing it or the reason, as either could hold the password. The service does not wait for Redis to start: until Redis answers, the health check says no.
 
@@ -303,6 +303,57 @@ The owner asked for a test on emulators. Until then only the pretend wallet had 
 - **`interop/android/run` builds the image each time,** as `zeroproofly-verifier:interop`. So it tests the source as it is.
 - **The `android` workflow now also runs when `service/` changes.** It has not run with the service yet.
 - **Multipaz's own app, the EU's app and Chrome are not in this test.** Those apps trust only public certificates, so the service has to be at a public HTTPS address. They were tried by hand, as below.
+
+### After an independent check of stages 1 to 4
+
+Someone who had not built it checked stages 1 to 4 and found six defects. Each is fixed, and each fix has a test that failed first. These are the decisions.
+
+**A finish with nothing to show**
+
+- **`NotAnswered` is not saved, and the browser goes back with no code.** Saving drops the session's earlier result. Any site can cause a finish with nothing to show: it sends the visitor to `/zeroproofly/return`, whose script posts from the site's own origin. So a stranger could turn a visitor's unread yes into a no. The app loses nothing by this, because for such a code it was told the same as for no code.
+- **What the address now shows.** A code says that a wallet answered, and never what it said: a refusal and an untrusted issuer get a code too.
+- **The check's cookie is not deleted at the finish.** That would be in `ProofCheck.cs`, and it changes what visitors of `MapZeroProoflyCheck` see when they go back a page. Deleting it on every finish would also let a stranger's finish break a check that is under way. With the fix, a finish with nothing to show saves nothing, so the cookie gives a stranger nothing to drop.
+- **What else a stranger can cause.** A result is now saved for a session only when an answer to that session's own request is read, with the response code that only the answering wallet's redirect has. A stranger gets there only by answering the visitor's request themself. That needs the link from the visitor's own browser, and then the proof is the stranger's: the relay limit that section 13 has already. Posts from another site are refused by `Sec-Fetch-Site`, and another session's response code finds nothing.
+- **One thing found and left.** A browser too old to send `Sec-Fetch-Site` lets another site start a check with a form. The browser then gets a new session, and an unread result of the old one can no longer be asked for. That is the start of section 13, not the hand-over. It is in [OPEN.md](../OPEN.md).
+
+**Paths**
+
+- **Every `%` is refused,** in a check's path and in a return path. A `%` can stand for any character, so `/%61ge-check` is `/age-check` to a browser and another text to a comparison. Refusing all of them leaves no question of which ones are safe, or of how a proxy reads them.
+- **A part that is empty, `.` or `..` is refused.** A browser takes out `.` and `..` before it asks, and many proxies take out an empty part.
+- **Signs such as `;`, `"` and `^` stay allowed.** A test takes a check with such a path from its start to its result, by the link and by the browser's API.
+- **`/done` and `/done/` are two return paths.** A site can have both, and nobody asked for them to be one.
+- **The library gives an `ArgumentException` for every path it refuses.** ASP.NET Core's routing has an exception of its own for a path that it cannot read, such as `/a//b`. The library asks routing inside its own check, so the service can name the setting, and `check` ends with 1 and no stack of calls.
+
+**Proxies**
+
+- **A network may be as wide as `/8` for IPv4 and `/7` for IPv6.** The check's suggestion was `/8` and `/16`. But `fc00::/7` is to IPv6 what `10.0.0.0/8` is to IPv4, the private range, and a site may name all of it.
+- **All networks of one kind together may hold one address in 16 of that kind.** That refuses halves that add up to everything, and 256 networks of `/8`. A network inside another is counted once. Every private and local range together is under 2 in 100 of IPv4.
+- **An IPv4 address written as IPv6 is that IPv4 address.** In the settings, `::ffff:10.0.0.0/104` is read as `10.0.0.0/8`, and the rules above are then those for IPv4. A caller and each address in the header are read the same way before anything is compared. A network that starts at `::ffff:` and is wider than `/96` stays an IPv6 network, and holds no caller.
+- **The service reads `X-Forwarded-For` itself,** in `VisitorAddress`. Each address is first read as what it is, and then IPv4 is compared with IPv4 only, and IPv6 with IPv6, bit by bit. The options of ASP.NET Core's own reading are still emptied last, so `ForwardedHeaders_Enabled` changes nothing.
+- **In the header, an address may have a port, and an empty part is passed over.** A part that is not an address ends the reading: nothing before it is believed.
+
+**Trust**
+
+- **A name that fits more than one fact is refused,** and the message names the facts. With the EU's `age_over_18` in one check and a club's own `age_over_18` in another, `Trust__Bank=age_over_18` used to trust the bank for both.
+- **A fact in full is `<DocType>/<Namespace>/<Fact>`,** as in `eu.europa.ec.av.1/eu.europa.ec.av.1/age_over_18`. These are the three names that the check's own settings have. The last part alone still works where it fits one fact, so no settings that were right have to change.
+- **The full form is compared, not taken apart.** A name may hold a slash, so two facts could be given one full name, or one's full name could be another's last part. Then the name fits both and is refused. Nobody is trusted by a guess.
+
+**A request that cannot be read**
+
+- **It is refused where the body is read,** in `src/Shared/HttpReplies.cs`, which both hosting packages use. So the issuer's addresses refuse it too, and an app that uses the library without the service gets no exception for it. The check's suggestion was the status of the web server's `BadHttpRequestException`. That is used. But a chunk size too large for a number makes the server fail with a plain `IOException`, so the reader takes every `IOException` from the body as the sender's mistake, as ASP.NET Core does when it reads a body for an app.
+- **The reply is that address's own `400`:** `{"error":"invalid_request"}` on the private port, as for any other body that cannot be used.
+- **The server closes the connection by itself.** A test sends a second request behind the bad body, and gets no reply to it.
+- **The service's own handler knows such a request too,** for anything that reads a body in another way: the status that the server names, `Connection: close`, and a line for debugging, not an error.
+- **A caller who went away is no error either.** And every other failure is caught in the handler, also when the caller has gone. Before, such a failure went on to the web server, which writes the whole of it to the log, message and all.
+
+**Smaller things**
+
+- **A `503` does not promise that the result is still there.** The store gives a result once. If it gave it and its reply was lost, the result is gone, and the service cannot tell that from a store that never answered. Section 14 now says so, and has it as a limit, with the app that stops waiting. The service asks once: asking again could not bring the result back.
+- **The shop follows no redirect when it asks.** PHP sends the same headers again to wherever a redirect points. A test has a stand-in for the service answer with a redirect, and sees that nothing follows it.
+- **A failure's message is never logged,** and now a test gives the handler each kind of failure and looks for the message. Another looks for the store's address in the log of a running service.
+- **Nothing that a visitor of the example gets holds the secret.** A test asks for every page and address it can think of, before and after a check.
+- **The comparison of the secret in constant time has no test.** A test of time would be noise. The check said the same.
+- **The image still has the pretend proofs in it,** for development. Whether to take them out is the owner's decision.
 
 ### With two wallet apps and Chrome, by hand, 30 December 2026
 

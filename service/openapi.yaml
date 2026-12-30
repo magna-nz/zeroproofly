@@ -36,7 +36,8 @@ paths:
       operationId: readResult
       summary: Reads the result of a check, once.
       description: |
-        Call this from the site's server when a visitor comes back to a check's return page, such as `/age-checked?code=...`.
+        Call this from the site's server when a visitor comes back to a check's return page with a code, such as `/age-checked?code=...`. A visitor
+        whose wallet gave no answer comes back with no code. That is a no, and there is nothing to ask.
 
         A result can be read once, within 2 minutes of the visitor's return. So keep what the site decides in the site's own session. A wrong code,
         session or check gives the same reply as a result that was read before, and leaves an unread result in place.
@@ -91,8 +92,8 @@ paths:
                     facts: []
         '400':
           description: >-
-            The body is not as above: it is larger than 1 KiB, it is not JSON, its content type is not `application/json`, or one of the three names is
-            missing or not text. No result is used up.
+            The body is not as above: it is larger than 1 KiB, it cannot be read, it is not JSON, its content type is not `application/json`, or one of
+            the three names is missing or not text. No result is used up.
           headers:
             Cache-Control:
               schema:
@@ -119,7 +120,10 @@ paths:
               example:
                 error: invalid_token
         '503':
-          description: The service cannot reach its store at the moment. No result is used up, so the same call can be made again shortly.
+          description: >-
+            The service cannot reach its store at the moment. The same call can be made again shortly. The result is still there, with one exception
+            that the service cannot rule out: the store had taken the result, and its reply to the service was lost. Then the next call says
+            `NotAnswered`, which is a no.
           headers:
             Cache-Control:
               schema:

@@ -212,12 +212,52 @@ public class SettingsTests
         { S + "Proxies", "true", "which is not an address" },
         { S + "Proxies", "0.0.0.0/0", "ZeroProofly:Service:Proxies has 0.0.0.0/0, which is every address. Then anyone could say who a visitor is." },
         { S + "Proxies", "10.0.0.5, ::/0", "ZeroProofly:Service:Proxies has ::/0, which is every address." },
+        // Every address in two halves, and a network far wider than any that a proxy is in.
+        { S + "Proxies", "0.0.0.0/1 128.0.0.0/1", "ZeroProofly:Service:Proxies has 0.0.0.0/1, which is wider than /8. No proxy's network is that large, and every address in it could say who a visitor is." },
+        { S + "Proxies", "10.0.0.5 128.0.0.0/1", "ZeroProofly:Service:Proxies has 128.0.0.0/1, which is wider than /8." },
+        { S + "Proxies", "0.0.0.0/7", "ZeroProofly:Service:Proxies has 0.0.0.0/7, which is wider than /8." },
+        { S + "Proxies", "::/1", "ZeroProofly:Service:Proxies has ::/1, which is wider than /7." },
+        { S + "Proxies", "::/1 8000::/1", "ZeroProofly:Service:Proxies has ::/1, which is wider than /7." },
+        { S + "Proxies", "2000::/3", "ZeroProofly:Service:Proxies has 2000::/3, which is wider than /7." }, // Every address on the internet's IPv6.
+        { S + "Proxies", "fc00::/6", "ZeroProofly:Service:Proxies has fc00::/6, which is wider than /7." },
+        // An IPv4 address can be written as IPv6. It is read as the IPv4 address that it is, so these are every IPv4 address, and half of them.
+        { S + "Proxies", "::ffff:0:0/96", "ZeroProofly:Service:Proxies has ::ffff:0:0/96, which is every IPv4 address. Then anyone could say who a visitor is." },
+        { S + "Proxies", "::ffff:0.0.0.0/96", "ZeroProofly:Service:Proxies has ::ffff:0.0.0.0/96, which is every IPv4 address." },
+        { S + "Proxies", "::ffff:0.0.0.0/97", "ZeroProofly:Service:Proxies has ::ffff:0.0.0.0/97, which is wider than /8: it is 0.0.0.0/1." },
+        { S + "Proxies", "::ffff:128.0.0.0/100", "ZeroProofly:Service:Proxies has ::ffff:128.0.0.0/100, which is wider than /8: it is 128.0.0.0/4." },
+        // Many networks that are each allowed, and add up to everything, or to far too much.
+        { S + "Proxies", string.Join(' ', Enumerable.Range(0, 256).Select(i => $"{i}.0.0.0/8")), TooMuch + "IPv4 addresses." },
+        { S + "Proxies", string.Join(' ', Enumerable.Range(0, 128).Select(i => $"{2 * i:x}00::/7")), TooMuch + "IPv6 addresses." },
+        { S + "Proxies", string.Join(' ', Enumerable.Range(0, 65536).Select(i => $"{i >> 8}.{i & 255}.0.0/16")), TooMuch + "IPv4 addresses." },
+        { S + "Proxies", string.Join(' ', Enumerable.Range(1, 17).Select(i => $"{i}.0.0.0/8")), TooMuch + "IPv4 addresses." }, // One more than a sixteenth.
+        { S + "Proxies", string.Join(' ', Enumerable.Range(16, 9).Select(i => $"{2 * i:x}00::/7")), TooMuch + "IPv6 addresses." },
+        { S + "Proxies", "fc00::/7 " + string.Join(' ', Enumerable.Range(1, 17).Select(i => $"::ffff:{i}.0.0.0/104")), TooMuch + "IPv4 addresses." },
     };
+
+    private const string TooMuch = "ZeroProofly:Service:Proxies names more than a sixteenth of all ";
 
     [Theory]
     [MemberData(nameof(Refusals))]
     public void A_setting_that_is_missing_or_wrong_stops_the_service_from_starting(string name, string? value, string message) =>
         Assert.Contains(message, Refusal(s => s[name] = value));
+
+    /// <summary>The widest networks that a real proxy is in, and all of them together, are far below what is refused.</summary>
+    [Theory]
+    [InlineData("10.0.0.0/8", "10.0.0.0/8")]
+    [InlineData("fc00::/7", "fc00::/7")]
+    [InlineData("10.0.0.0/8 172.16.0.0/12, 192.168.0.0/16 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 fc00::/7 fe80::/10 ::1",
+        "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 fc00::/7 fe80::/10 ::1/128")]
+    // Exactly a sixteenth of each. A network inside another one is not counted again.
+    [InlineData("1.0.0.0/8 2.0.0.0/8 3.0.0.0/8 4.0.0.0/8 5.0.0.0/8 6.0.0.0/8 7.0.0.0/8 8.0.0.0/8 9.0.0.0/8 10.0.0.0/8 11.0.0.0/8 12.0.0.0/8 13.0.0.0/8 14.0.0.0/8 15.0.0.0/8 16.0.0.0/8 "
+        + "10.1.0.0/16 10.1.2.3 10.0.0.0/8 2000::/7 2200::/7 2400::/7 2600::/7 2800::/7 2a00::/7 2c00::/7 fc00::/7 fd00::/8 fd00::1", null)]
+    // An IPv4 address that is written as IPv6 is that IPv4 address.
+    [InlineData("::ffff:10.0.0.5 ::ffff:10.0.0.0/104 ::FFFF:192.168.0.0/112 ::ffff:a00:7", "10.0.0.5/32 10.0.0.0/8 192.168.0.0/16 10.0.0.7/32")]
+    public void A_wide_network_of_proxies_can_still_be_named(string proxies, string? read)
+    {
+        var settings = Read(s => s[S + "Proxies"] = proxies);
+        if (read is null) Assert.Equal(proxies.Split(' ').Length, settings.Proxies.Count);
+        else Assert.Equal(read, string.Join(' ', settings.Proxies.Select(p => p.ToString())));
+    }
 
     /// <summary>Leaving out both halves of the key is what development allows, and nothing else does.</summary>
     [Fact]
@@ -236,6 +276,72 @@ public class SettingsTests
         // One check of two.
         Assert.StartsWith("No issuer is trusted for age_over_65, which the check discount asks for.",
             Refusal(s => (s[S + "Checks:discount:Path"], s[S + "Checks:discount:Return"], s[S + "Checks:discount:Fact"]) = ("/discount", "/discount-checked", "age_over_65")));
+    }
+
+    /// <summary>
+    /// Two checks can ask for facts with the same last part: the EU's age_over_18, and a club's own age_over_18 on its own kind of document. An issuer
+    /// that is trusted for one is not trusted for the other, unless the settings say so for each.
+    /// </summary>
+    [Fact]
+    public void A_fact_name_that_fits_two_facts_is_refused_until_each_is_named_in_full()
+    {
+        const string Eu = "eu.europa.ec.av.1/eu.europa.ec.av.1/age_over_18", Clubs = "org.club.1/org.club/age_over_18";
+        var clubsFact = new MdocClaim("org.club.1", "org.club", "age_over_18");
+        static void Club(Dictionary<string, string?> s)
+        {
+            (s[S + "Checks:club:Path"], s[S + "Checks:club:Return"], s[S + "Checks:club:Fact"]) = ("/club", "/club-checked", "age_over_18");
+            (s[S + "Checks:club:DocType"], s[S + "Checks:club:Namespace"]) = ("org.club.1", "org.club");
+        }
+
+        // The bank is named for age_over_18, as before the club's check was added.
+        Assert.Equal($"ZeroProofly:Service:Trust:Bank names age_over_18, which fits more than one fact that the checks ask for: {Eu} and {Clubs}. "
+            + "Write in full each one that this issuer is trusted for.", Refusal(Club));
+        // With the EU's list for the one, the bank would have been trusted for both.
+        Assert.StartsWith("ZeroProofly:Service:Trust:Bank names age_over_18, which fits more than one fact", Refusal(s => { Club(s); s[S + "EuAgeList"] = "live"; }));
+
+        // In full, the bank is trusted for the one that is named, and for no other.
+        var settings = Read(s =>
+        {
+            Club(s);
+            (s[S + "Trust:Bank"], s[V + "Issuers:Club"], s[S + "Trust:Club"]) = (Eu, "the club's text", Clubs);
+        });
+        Assert.Equal([MdocClaim.AgeOver18], settings.Trust["Bank"]);
+        Assert.Equal([clubsFact], settings.Trust["Club"]);
+        Assert.StartsWith("No issuer is trusted for age_over_18, which the check club asks for.", Refusal(s => { Club(s); s[S + "Trust:Bank"] = Eu; }));
+        Assert.StartsWith("No issuer is trusted for age_over_18, which the check age asks for.", Refusal(s => { Club(s); s[S + "Trust:Bank"] = Clubs; }));
+
+        // Both, when that is what is meant. Naming one twice changes nothing.
+        settings = Read(s => { Club(s); s[S + "Trust:Bank"] = $"{Eu}, {Clubs} {Eu}"; });
+        Assert.Equal([MdocClaim.AgeOver18, clubsFact], settings.Trust["Bank"]);
+
+        // The full name works where the last part would do too. One that no check asks for is refused, as a last part is.
+        Assert.Equal([MdocClaim.AgeOver18], Read(s => s[S + "Trust:Bank"] = Eu).Trust["Bank"]);
+        foreach (var wrong in new[] { Clubs, "eu.europa.ec.av.1/age_over_18", "/eu.europa.ec.av.1/age_over_18", Eu.ToUpperInvariant(), Eu + "/", "eu.europa.ec.av.1/eu.europa.ec.av.1/age_over_65" })
+        {
+            // A long value is cut short in a message.
+            var shown = wrong.Length <= 40 ? wrong : wrong[..40] + "…";
+            Assert.Equal($"ZeroProofly:Service:Trust:Bank names {shown}, which no check asks for. The checks ask for: age_over_18. In full: {Eu}.", Refusal(s => s[S + "Trust:Bank"] = wrong));
+        }
+    }
+
+    /// <summary>
+    /// The parts of a fact's name may hold a slash, so names can be chosen whose full form is that of another fact, or another fact's last part. Such a
+    /// name is refused too. It is never read as one of the two.
+    /// </summary>
+    [Theory]
+    // One fact's full name is the other's last part.
+    [InlineData("a", "b", "c", "x", "y", "a/b/c", "a/b/c", "a/b/c and x/y/a/b/c")]
+    // The two have the same full name.
+    [InlineData("a/b", "c", "x", "a", "b/c", "x", "a/b/c/x", "a/b/c/x and a/b/c/x")]
+    public void A_full_name_that_fits_two_facts_is_refused_too(string docType, string space, string fact, string otherDocType, string otherSpace, string otherFact, string name, string both)
+    {
+        void Two(Dictionary<string, string?> s)
+        {
+            (s[S + "Checks:one:Path"], s[S + "Checks:one:Return"], s[S + "Checks:one:Fact"], s[S + "Checks:one:DocType"], s[S + "Checks:one:Namespace"]) = ("/one", "/one-checked", fact, docType, space);
+            (s[S + "Checks:two:Path"], s[S + "Checks:two:Return"], s[S + "Checks:two:Fact"], s[S + "Checks:two:DocType"], s[S + "Checks:two:Namespace"]) = ("/two", "/two-checked", otherFact, otherDocType, otherSpace);
+            s[S + "Trust:Bank"] = $"age_over_18 {name}";
+        }
+        Assert.Equal($"ZeroProofly:Service:Trust:Bank names {name}, which fits more than one fact that the checks ask for: {both}. Write in full each one that this issuer is trusted for.", Refusal(Two));
     }
 
     [Fact]
@@ -332,6 +438,17 @@ public class SettingsTests
     [InlineData("Path", "/age-check/")]
     [InlineData("Path", "/zeroproofly/check")]
     [InlineData("Path", "/checks/{id}")]
+    // What a browser, a proxy or the service's own routing reads as another path than the one that is written, or cannot read at all.
+    [InlineData("Path", "/a//b")]
+    [InlineData("Path", "/a%20b")]
+    [InlineData("Path", "/x/../age")]
+    [InlineData("Path", "/./age-check")]
+    [InlineData("Return", "/x/../age-check")]
+    [InlineData("Return", "/./zeroproofly/return")]
+    [InlineData("Return", "/%61ge-check")]
+    [InlineData("Return", "/%7aeroproofly/return")]
+    [InlineData("Return", "/.//evil.example")]
+    [InlineData("Return", "/a/..//evil.example")]
     public async Task A_path_that_is_not_allowed_is_refused_by_the_name_of_its_setting(string name, string path) =>
         Assert.StartsWith($"ZeroProofly:Service:Checks:age:{name} is not allowed. ", await BuildRefusalAsync(s => s[S + "Checks:age:" + name] = path));
 

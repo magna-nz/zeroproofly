@@ -128,7 +128,8 @@ public class ServiceTests
     public async Task While_the_store_cannot_be_reached_the_service_runs_and_says_that_it_is_not_healthy()
     {
         const string Password = "hunter2-redis-password";
-        await using var world = await StartAsync(s => s["ZeroProofly:Service:Redis"] = $"127.0.0.1:{FreePort()},password={Password},connectTimeout=300,asyncTimeout=300,syncTimeout=300");
+        var store = $"127.0.0.1:{FreePort()}";
+        await using var world = await StartAsync(s => s["ZeroProofly:Service:Redis"] = $"{store},password={Password},connectTimeout=300,asyncTimeout=300,syncTimeout=300");
         using var site = world.SiteServer();
         using var health = await site.GetAsync("/health");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, health.StatusCode);
@@ -146,6 +147,8 @@ public class ServiceTests
         using var script = await proxy.GetAsync("/zeroproofly/check.js");
         Assert.Equal(HttpStatusCode.OK, script.StatusCode);
         Assert.DoesNotContain(Password, world.Logs.All);
+        // Nor where the store is, which the store's library puts into the message of its failure.
+        Assert.DoesNotContain(store, world.Logs.All);
     }
 
     [Fact]

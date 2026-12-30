@@ -49,7 +49,7 @@ The example runs in development: the proofs are pretend, and the key is a throwa
 <script src="/zeroproofly/check.js" defer></script>
 ```
 
-**2. One route: the page that the visitor comes back to.** The service sends the browser there with a code, such as `/age-checked?code=...`. The site's server then asks the service what the result was:
+**2. One route: the page that the visitor comes back to.** The service sends the browser there with a code, such as `/age-checked?code=...`. A visitor whose wallet gave no answer comes back with no code, and so does one who opens the page by hand: that is a no, and there is nothing to ask. With a code, the site's server asks the service what the result was:
 
 ```sh
 curl http://verifier:8081/zeroproofly/result \
@@ -70,6 +70,11 @@ curl http://verifier:8081/zeroproofly/result \
 - Take only `"valid":true` as a yes. Any other reply, an error or no reply is a no.
 - Keep what it decides in its own session. A result can be read once, within 2 minutes.
 - Not set or change a cookie whose name starts with `__Host-zeroproofly`.
+
+Two things more are worth doing:
+
+- Ask with a client that follows no redirect. The service never sends one, and a client that follows them by itself, as PHP's does, sends the secret along to wherever one points.
+- Give the service a few seconds to answer. A result that the service has taken from its store is gone if the site stops waiting for it, and the visitor has to do the check again.
 
 ## What the proxy does
 
@@ -96,15 +101,15 @@ The settings are environment variables. A setting that is missing, wrong or not 
 |---|---|
 | `ZeroProofly__Service__Address` | The site's public address, such as `https://shop.example` |
 | `ZeroProofly__Service__Secret` | What the site's server sends to read a result: 32 random bytes or more, in base64. Two with a space between them while you replace one |
-| `ZeroProofly__Service__Checks__<name>__Path` | Where a check starts, such as `/age-check`. There must be one check or more, each with a name of your choosing |
-| `ZeroProofly__Service__Checks__<name>__Return` | The page of the site that the visitor comes back to, such as `/age-checked`. Each check has its own |
+| `ZeroProofly__Service__Checks__<name>__Path` | Where a check starts, such as `/age-check`. There must be one check or more, each with a name of your choosing. A path is plain: no `%`, `?` or `#`, and no part that is empty, `.` or `..` |
+| `ZeroProofly__Service__Checks__<name>__Return` | The page of the site that the visitor comes back to, such as `/age-checked`. Each check has its own. It is plain in the same way, so a page whose address needs a `%` cannot be one |
 | `ZeroProofly__Service__Checks__<name>__Fact` | What the check asks for: `age_over_18`, or another age. For a fact of your own, also set `__DocType` and `__Namespace` |
-| `ZeroProofly__Service__Trust__<name>` | The facts that you believe from one issuer, such as `age_over_18`, with spaces between them |
+| `ZeroProofly__Service__Trust__<name>` | The facts that you believe from one issuer, such as `age_over_18`, with spaces between them. If two checks ask for facts with the same last part, write each one in full, as `<DocType>/<Namespace>/<Fact>`: `eu.europa.ec.av.1/eu.europa.ec.av.1/age_over_18` |
 | `ZeroProofly__Verifier__Issuers__<name>` | That issuer's line of text, which it gives to those who check its proofs |
 | `ZeroProofly__Service__EuAgeList` | `live` to trust the issuers on the EU's age verification list. `test` for the EU's test issuers, which give a credential to anyone: never for real visitors |
 | `ZeroProofly__Verifier__Key` and `__Certificate` | The service's own key. The `new-key` command makes them. Not needed in development |
 | `ZeroProofly__Service__Redis` | Where Redis is, as StackExchange.Redis reads it, such as `redis:6379,password=...,ssl=true`. Not needed in development |
-| `ZeroProofly__Service__Proxies` | The addresses or networks of the site's proxy, such as `10.0.0.5` or `10.0.0.0/24`. Only these may say who a visitor is |
+| `ZeroProofly__Service__Proxies` | The addresses or networks of the site's proxy, such as `10.0.0.5` or `10.0.0.0/24`. Only these may say who a visitor is, so name no more than the proxy has. A network wider than `/8` for IPv4 or `/7` for IPv6 is refused, and so are networks that together hold more than one in 16 of all addresses. An IPv4 address written as IPv6, `::ffff:10.0.0.5`, is read as `10.0.0.5` |
 | `ZeroProofly__Service__Limits__Visitor` and `__Network` | Calls a minute for one visitor, 60 unless set, and for one IPv6 network, 600 unless set |
 | `ZeroProofly__Service__ChecksAtOnce` | How many proofs are checked at the same time. Unless set, the service works it out from the memory limit and the processors |
 | `ZeroProofly__Service__PublicPort` and `__PrivatePort` | 8080 and 8081 unless set |

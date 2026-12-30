@@ -176,6 +176,60 @@ public class ServiceAttackTests
         Assert.Equal(HttpStatusCode.TooManyRequests, await CallAsync(caller, "203.0.113.200"));
     }
 
+    /// <summary>
+    /// A listener on every address gets an IPv4 caller as an IPv6 address, ::ffff:127.0.0.1. That is still the IPv4 caller, and no IPv6 network holds it,
+    /// whatever the network's size and wherever it starts.
+    /// </summary>
+    [Theory]
+    [InlineData("2001:db8::/33")]
+    [InlineData("2001:db8::/65")]
+    [InlineData("::/97")]
+    [InlineData("10.9.9.9 fc00::/7 2001:db8::/33 ::1")]
+    public async Task An_IPv6_network_does_not_make_an_IPv4_caller_a_proxy(string proxies)
+    {
+        Assert.SkipUnless(System.Net.Sockets.Socket.OSSupportsIPv6, "This computer has no IPv6.");
+        await using var world = await StartAsync(s => (s["ZeroProofly:Service:Proxies"], s["ZeroProofly:Service:Limits:Visitor"]) = (proxies, "3"), listen: IPAddress.IPv6Any);
+        using var caller = world.Proxy(); // Over IPv4.
+        for (var i = 0; i < 3; i++) Assert.Equal(HttpStatusCode.OK, await CallAsync(caller, $"203.0.113.{i}"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await CallAsync(caller, "203.0.113.200"));
+    }
+
+    /// <summary>The same listener, with the caller named as it is, or as the IPv6 address that it arrives as: both name the IPv4 proxy.</summary>
+    [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("::ffff:127.0.0.1")]
+    [InlineData("127.0.0.0/8")]
+    [InlineData("::ffff:127.0.0.0/104")]
+    public async Task A_proxy_that_arrives_as_an_IPv6_address_is_the_IPv4_proxy_that_was_named(string proxies)
+    {
+        Assert.SkipUnless(System.Net.Sockets.Socket.OSSupportsIPv6, "This computer has no IPv6.");
+        await using var world = await StartAsync(s => (s["ZeroProofly:Service:Proxies"], s["ZeroProofly:Service:Limits:Visitor"]) = (proxies, "3"), listen: IPAddress.IPv6Any);
+        using var proxy = world.Proxy(); // Over IPv4.
+        for (var i = 0; i < 3; i++) Assert.Equal(HttpStatusCode.OK, await CallAsync(proxy, "203.0.113.5"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await CallAsync(proxy, "203.0.113.5"));
+        Assert.Equal(HttpStatusCode.OK, await CallAsync(proxy, "203.0.113.9"));
+        // Over IPv6 this computer is another caller, which nobody named.
+        using var other = new HttpClient { BaseAddress = new($"http://[::1]:{world.PublicPort}") };
+        for (var i = 0; i < 3; i++) Assert.Equal(HttpStatusCode.OK, await CallAsync(other, $"198.51.100.{i}"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await CallAsync(other, "198.51.100.200"));
+    }
+
+    /// <summary>
+    /// A proxy that listens on every address writes an IPv4 visitor as ::ffff:100.64.0.9. That visitor is not a proxy because an IPv6 network is named,
+    /// so what the visitor wrote before it is not believed. And it is the same visitor as 100.64.0.9.
+    /// </summary>
+    [Fact]
+    public async Task A_visitor_that_the_proxy_writes_as_an_IPv6_address_is_that_IPv4_visitor()
+    {
+        await using var world = await StartAsync(s => (s["ZeroProofly:Service:Proxies"], s["ZeroProofly:Service:Limits:Visitor"]) = ("127.0.0.1 2001:db8::/33", "3"));
+        using var proxy = world.Proxy();
+        for (var i = 0; i < 2; i++) Assert.Equal(HttpStatusCode.OK, await CallAsync(proxy, $"198.51.100.{i}, ::ffff:100.64.0.9"));
+        Assert.Equal(HttpStatusCode.OK, await CallAsync(proxy, "198.51.100.2, 100.64.0.9"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await CallAsync(proxy, "198.51.100.3, ::ffff:100.64.0.9"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await CallAsync(proxy, "198.51.100.4, [::ffff:100.64.0.9]:4711"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await CallAsync(proxy, "100.64.0.9"));
+    }
+
     /// <summary>ASP.NET Core has a setting that believes this header from anyone. This program does not read it.</summary>
     [Fact]
     public async Task No_other_setting_makes_every_caller_a_proxy()
@@ -246,5 +300,61 @@ public class ServiceAttackTests
         for (var i = 0; i < 5; i++) Assert.Equal(HttpStatusCode.OK, await CallAsync(proxy, $"2001:db8:7:{i:x}::1"));
         Assert.Equal(HttpStatusCode.TooManyRequests, await CallAsync(proxy, "2001:db8:7:ffff::1"));
         Assert.Equal(HttpStatusCode.OK, await CallAsync(proxy, "2001:db8:8::1"));
+    }
+
+    // A request that cannot be read.
+
+    /// <summary>Sends the bytes as they are, and gives back all that comes until the service closes the connection.</summary>
+    private static async Task<string> RawAsync(int port, string request)
+    {
+        using var caller = new System.Net.Sockets.TcpClient();
+        await caller.ConnectAsync(IPAddress.Loopback, port);
+        var stream = caller.GetStream();
+        await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(request));
+        using var reader = new StreamReader(stream, System.Text.Encoding.ASCII);
+        return await reader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(20));
+    }
+
+    /// <summary>
+    /// A body that is not what its headers say cannot be read at all. That is the caller's mistake, so the reply is a 400 and the connection is closed.
+    /// And it is no error here: anyone can send one, on the public port with no secret and no cookie, and each would otherwise be an entry in the log.
+    /// </summary>
+    [Theory]
+    // A chunk whose size is not a number.
+    [InlineData(true, "ZZ\r\n{}")]
+    [InlineData(false, "ZZ\r\ncode=x")]
+    // A chunk that is longer than its size says.
+    [InlineData(true, "2\r\n{}XX")]
+    [InlineData(false, "4\r\ncode=x")]
+    // A size that is larger than any number. The web server fails on these in another way than on the ones above.
+    [InlineData(true, "FFFFFFFFFFFFFFFFFF\r\n{}")]
+    [InlineData(false, "FFFFFFFFFFFFFFFFFF\r\ncode=x")]
+    [InlineData(true, "80000000\r\n{}")]
+    [InlineData(false, "80000000\r\ncode=x")]
+    public async Task A_body_that_cannot_be_read_gets_a_400_and_is_no_error_in_the_log(bool isPrivate, string chunk)
+    {
+        await using var world = await StartAsync();
+        var warnings = world.Logs.From(Microsoft.Extensions.Logging.LogLevel.Warning).Count();
+        // On the private port with the right secret, as the site's own server would send it. On the public port to the last step, which anyone can call.
+        var head = isPrivate
+            ? $"POST {ResultPath} HTTP/1.1\r\nHost: shop.example\r\nAuthorization: Bearer {world.Secret}\r\nContent-Type: application/json\r\n"
+            : $"POST {Check}/finish HTTP/1.1\r\nHost: shop.example\r\nContent-Type: application/x-www-form-urlencoded\r\n";
+        // A second request follows on the same connection. Where the first one's body ends is not known, so nothing after it may be read as a request.
+        var second = $"GET {(isPrivate ? "/health" : "/zeroproofly/check.js")} HTTP/1.1\r\nHost: shop.example\r\n\r\n";
+
+        for (var i = 0; i < 3; i++)
+        {
+            var answer = await RawAsync(isPrivate ? world.PrivatePort : world.PublicPort, $"{head}Transfer-Encoding: chunked\r\n\r\n{chunk}\r\n0\r\n\r\n{second}");
+            Assert.StartsWith("HTTP/1.1 400 Bad Request\r\n", answer);
+            if (isPrivate) Assert.Contains("""{"error":"invalid_request"}""", answer); // As for any other body that cannot be used.
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(answer, "HTTP/1.1 "));
+            Assert.DoesNotContain("chunk", answer.Replace("Transfer-Encoding: chunked", ""), StringComparison.OrdinalIgnoreCase); // Not the words of the server's own failure.
+        }
+
+        foreach (var level in new[] { Microsoft.Extensions.Logging.LogLevel.Error, Microsoft.Extensions.Logging.LogLevel.Critical }) Assert.Empty(world.Logs.From(level));
+        Assert.Equal(warnings, world.Logs.From(Microsoft.Extensions.Logging.LogLevel.Warning).Count());
+        Assert.DoesNotContain("Exception", world.Logs.All);
+        // And the service is as well as before.
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await world.RedeemAsync("a-code", "a-session"));
     }
 }

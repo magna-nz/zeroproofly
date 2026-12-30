@@ -132,23 +132,23 @@ public static class ServiceApp
             limits.GlobalLimiter = PartitionedRateLimiter.CreateChained(PerMinute(settings.VisitorLimit, bits: 64), PerMinute(settings.NetworkLimit, bits: 48));
         });
 
-        // After every other set-up of these options. ASP.NET Core has a setting of its own, ForwardedHeaders_Enabled, that believes this header from any
-        // caller. With this, that setting changes nothing: only the named proxies count, and with none named the header is not read at all.
+        // ASP.NET Core has a setting of its own, ForwardedHeaders_Enabled, that reads this header in its own way and believes it from any caller. This is
+        // after every other set-up of these options, so that it reads nothing. Who a visitor is, is read below, from the named proxies only.
         builder.Services.PostConfigure<ForwardedHeadersOptions>(forwarded =>
         {
-            // Only who the visitor is. The site's address comes from the settings, so no header is needed for it.
-            forwarded.ForwardedHeaders = settings.Proxies.Count > 0 ? ForwardedHeaders.XForwardedFor : ForwardedHeaders.None;
-            // As many proxies in a row as are named. The first address that is not a named proxy is the visitor.
-            forwarded.ForwardLimit = null;
-            // ASP.NET Core trusts this computer itself by default. Here only the named proxies count.
+            forwarded.ForwardedHeaders = ForwardedHeaders.None;
             forwarded.KnownProxies.Clear();
             forwarded.KnownIPNetworks.Clear();
-            foreach (var proxy in settings.Proxies) forwarded.KnownIPNetworks.Add(proxy);
         });
 
         var app = builder.Build();
         app.Use((context, next) => AnswerFailuresAsync(context, next, app.Logger));
-        if (settings.Proxies.Count > 0) app.UseForwardedHeaders();
+        // Only who the visitor is. The site's address comes from the settings, so no header is read for it.
+        app.Use((context, next) =>
+        {
+            if (context.Connection.RemoteIpAddress is { } caller) context.Connection.RemoteIpAddress = VisitorAddress.Read(caller, context.Request.Headers[VisitorAddress.Header], settings.Proxies);
+            return next(context);
+        });
         app.UseRouting();
         // By the port that the connection came in on, never by the Host header, which the caller chooses. On the wrong port an address does not exist.
         app.Use((context, next) =>
@@ -210,29 +210,43 @@ public static class ServiceApp
 
     /// <summary>
     /// What a caller is told when something fails that nothing else answered for, mostly a store that cannot be reached. A visitor sees no page of errors,
-    /// in development either.
+    /// in development either. No failure goes on from here to the server, which would write all of it to the log.
     /// </summary>
-    private static async Task AnswerFailuresAsync(HttpContext context, RequestDelegate next, ILogger logger)
+    internal static async Task AnswerFailuresAsync(HttpContext context, RequestDelegate next, ILogger logger)
     {
         try
         {
             await next(context);
         }
-        catch (Exception e) when (!context.RequestAborted.IsCancellationRequested)
+        catch (Exception e)
         {
-            // Not the message, which another library wrote: it could hold an address or a secret. The type and the place say enough.
-            logger.LogError("A call could not be answered. {Reason} {Place}", e.GetType().FullName, e.StackTrace);
+            var isGone = context.RequestAborted.IsCancellationRequested;
+            // The server could not read the request, such as a chunk with a wrong size, or the caller went away. That is the caller's doing, and anyone can
+            // do it as often as they like. So it is no error here, and it fills no log.
+            var isCallers = e is BadHttpRequestException || (isGone && e is OperationCanceledException or IOException);
+            // Never the message, which another library wrote: it could hold an address or a secret. The type and the place say enough.
+            if (isCallers) logger.LogDebug("A request could not be read. {Reason}", e.GetType().FullName);
+            else logger.LogError("A call could not be answered. {Reason} {Place}", e.GetType().FullName, e.StackTrace);
+            if (isGone) return;
             if (context.Response.HasStarted)
             {
                 context.Abort();
                 return;
             }
             context.Response.Clear();
-            var isOutage = e is RedisException or TimeoutException;
-            context.Response.StatusCode = isOutage ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status500InternalServerError;
+            var (status, text) = e switch
+            {
+                // The status that the server gave it: 400, or 408 or 413 for a body that came too slowly or is too large.
+                BadHttpRequestException unread => (unread.StatusCode is >= 400 and < 500 ? unread.StatusCode : StatusCodes.Status400BadRequest, "This request cannot be read."),
+                RedisException or TimeoutException => (StatusCodes.Status503ServiceUnavailable, "This cannot be done at the moment. Try again shortly."),
+                _ => (StatusCodes.Status500InternalServerError, "Something went wrong here."),
+            };
+            context.Response.StatusCode = status;
+            // Where the body ends is not known, so what follows it on the connection must not be read as a next request.
+            if (e is BadHttpRequestException) context.Response.Headers.Connection = "close";
             context.Response.Headers.CacheControl = "no-store";
             context.Response.ContentType = "text/plain; charset=utf-8";
-            await context.Response.WriteAsync(isOutage ? "This cannot be done at the moment. Try again shortly." : "Something went wrong here.", context.RequestAborted);
+            await context.Response.WriteAsync(text, context.RequestAborted);
         }
     }
 
@@ -261,8 +275,7 @@ public static class ServiceApp
     /// <summary>The network a visitor is in. One home or phone has at least a whole IPv6 /64, so its addresses must share a limit.</summary>
     private static string Network(HttpContext http, int bits)
     {
-        var address = http.Connection.RemoteIpAddress ?? IPAddress.None;
-        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        var address = VisitorAddress.Plain(http.Connection.RemoteIpAddress ?? IPAddress.None);
         // All of an IPv4 address, or the start of an IPv6 one.
         return Convert.ToHexString(address.GetAddressBytes().Take(bits / 8).ToArray());
     }

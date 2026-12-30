@@ -100,6 +100,14 @@ public class CommandTests
     [InlineData(S + "Address", null, "ZeroProofly:Service:Address is not set.")]
     [InlineData(S + "Secret", "c2hvcnQ=", "ZeroProofly:Service:Secret is not allowed. A secret is too short")]
     [InlineData(S + "Checks:age:Return", "//evil.example", "ZeroProofly:Service:Checks:age:Return is not allowed.")]
+    [InlineData(S + "Checks:age:Return", "/x/../age-check", "ZeroProofly:Service:Checks:age:Return is not allowed. A return path must be like /age-checked. It cannot have a part that is empty, . or ..")]
+    [InlineData(S + "Checks:age:Return", "/%61ge-check", "ZeroProofly:Service:Checks:age:Return is not allowed. A return path must be like /age-checked. It cannot have ?, #, \\, %, a space")]
+    // Routing itself cannot read the first of these, and would never match the other two.
+    [InlineData(S + "Checks:age:Path", "/a//b", "ZeroProofly:Service:Checks:age:Path is not allowed. A check's path must be like /age-check. It cannot have a part that is empty, . or ..")]
+    [InlineData(S + "Checks:age:Path", "/a%20b", "ZeroProofly:Service:Checks:age:Path is not allowed. A check's path must be like /age-check. It cannot have ?, #, \\, %, a space")]
+    [InlineData(S + "Checks:age:Path", "/x/../age", "ZeroProofly:Service:Checks:age:Path is not allowed. A check's path must be like /age-check. It cannot have a part that is empty, . or ..")]
+    [InlineData(S + "Proxies", "0.0.0.0/1 128.0.0.0/1", "ZeroProofly:Service:Proxies has 0.0.0.0/1, which is wider than /8.")]
+    [InlineData(S + "Proxies", "::/1", "ZeroProofly:Service:Proxies has ::/1, which is wider than /7.")]
     [InlineData(S + "Proxies", "0.0.0.0/0", "ZeroProofly:Service:Proxies has 0.0.0.0/0, which is every address.")]
     [InlineData(S + "Typo", "x", "ZeroProofly:Service:Typo is not a setting.")]
     [InlineData(V + "Certificate", "damaged", "ZeroProofly:Verifier:Key and ZeroProofly:Verifier:Certificate cannot be used.")]
@@ -209,14 +217,21 @@ public class CommandTests
         Assert.Equal(1, (await RunAsync(health)).Exit);
     }
 
-    [Fact]
-    public async Task With_a_wrong_setting_the_service_does_not_start()
+    [Theory]
+    [InlineData("Return", "https://evil.example/")]
+    [InlineData("Return", "/x/../age-check")]
+    [InlineData("Path", "/a//b")] // Routing cannot read it. That is a wrong setting like any other, and no crash.
+    [InlineData("Path", "/a%20b")]
+    public async Task With_a_wrong_setting_the_service_does_not_start(string name, string value)
     {
-        var settings = await SettingsAsync(s => s[S + "Checks:age:Return"] = "https://evil.example/");
-        var (exit, output, error) = await RunAsync(Args(settings));
+        var settings = await SettingsAsync(s => s[S + "Checks:age:" + name] = value);
+        // A service that did start would run until it is stopped. Then it ends with 0, and the test fails here and does not wait for ever.
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var (exit, output, error) = await RunAsync(Args(settings), stop.Token);
         Assert.Equal((1, ""), (exit, output));
-        Assert.StartsWith("The service cannot start. ZeroProofly:Service:Checks:age:Return is not allowed. ", error);
+        Assert.StartsWith($"The service cannot start. ZeroProofly:Service:Checks:age:{name} is not allowed. ", error);
         Assert.EndsWith($"\n{Hint}\n", error);
+        Assert.Equal(2, error.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
         // Nothing listens.
         using var client = new TcpClient();
         await Assert.ThrowsAnyAsync<SocketException>(() => client.ConnectAsync(IPAddress.Loopback, int.Parse(settings[S + "PrivatePort"]!)));

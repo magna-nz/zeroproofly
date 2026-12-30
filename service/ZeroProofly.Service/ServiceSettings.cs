@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Sockets;
+using System.Numerics;
 using System.Text.RegularExpressions;
 using StackExchange.Redis;
 using ZeroProofly.Core;
@@ -24,6 +26,15 @@ public sealed partial class ServiceSettings
     private const string Verifier = "ZeroProofly:Verifier";
     private const string AgeDocType = "eu.europa.ec.av.1";
     private const int MaxNameLength = 128;
+
+    /// <summary>The widest network that can be named as proxies: all private addresses of IPv4 are in 10.0.0.0/8 and narrower ones, and all of IPv6 in fc00::/7.</summary>
+    private const int WidestIPv4 = 8, WidestIPv6 = 7;
+
+    /// <summary>All named networks of one kind together hold at most one in this many of all addresses of that kind.</summary>
+    private const int LargestShare = 16;
+
+    /// <summary>An IPv4 address that is written as IPv6 has these bits before it: <c>::ffff:</c>.</summary>
+    private const int MappedBits = 96;
     private static readonly char[] Separators = [' ', ',', '\t', '\r', '\n'];
     private static readonly string[] Names = ["Address", "Secret", "SecretsFolder", "Redis", "Proxies", "Checks", "Trust", "EuAgeList", "ChecksAtOnce", "Limits", "PublicPort", "PrivatePort"];
     private static readonly string[] CheckNames = ["Path", "Return", "Fact", "DocType", "Namespace"];
@@ -38,7 +49,10 @@ public sealed partial class ServiceSettings
     /// <summary>Secret, as it may hold a password. Where the store is. Null only in development, for storage in memory.</summary>
     public ConfigurationOptions? Redis { get; init; }
 
-    /// <summary>The proxies that may say who a visitor is, with <c>X-Forwarded-For</c>. Nobody if empty.</summary>
+    /// <summary>
+    /// The proxies that may say who a visitor is, with <c>X-Forwarded-For</c>. Nobody if empty. An IPv4 network is always given as IPv4 here, also if it
+    /// was written as IPv6.
+    /// </summary>
     public required IReadOnlyList<IPNetwork> Proxies { get; init; }
 
     public required IReadOnlyList<CheckSetting> Checks { get; init; }
@@ -187,9 +201,16 @@ public sealed partial class ServiceSettings
 
     private static bool IsAge(MdocClaim fact) => fact.DocType == AgeDocType && fact.Namespace == AgeDocType && AgeFact().IsMatch(fact.Element);
 
-    /// <summary>An issuer is trusted for facts that are named by their last part, each of which a check asks for.</summary>
+    /// <summary>A fact in full: its kind of document, its namespace and its last part. <c>Trust</c> can name a fact so, and a message does.</summary>
+    private static string InFull(MdocClaim fact) => $"{fact.DocType}/{fact.Namespace}/{fact.Element}";
+
+    /// <summary>
+    /// An issuer is trusted for facts that a check asks for. Each is named by its last part, such as <c>age_over_18</c>, or in full. A name that fits
+    /// two facts names neither of them: otherwise an issuer that is trusted for one would be trusted for the other without a word.
+    /// </summary>
     private static Dictionary<string, MdocClaim[]> ReadTrust(IConfigurationSection section, CheckSetting[] checks)
     {
+        var asked = checks.Select(c => c.Fact).Distinct().ToArray();
         var trust = new Dictionary<string, MdocClaim[]>(StringComparer.OrdinalIgnoreCase);
         foreach (var issuer in section.GetChildren())
         {
@@ -199,9 +220,15 @@ public sealed partial class ServiceSettings
             var facts = new List<MdocClaim>();
             foreach (var name in names)
             {
-                var asked = checks.Select(c => c.Fact).Where(f => f.Element == name).Distinct().ToArray();
-                if (asked.Length == 0) throw new SettingException($"{at} names {Shown(name)}, which no check asks for. The checks ask for: {string.Join(", ", checks.Select(c => c.Fact.Element).Distinct())}.");
-                facts.AddRange(asked);
+                // Every fact that the name could mean. Names can be chosen so that one fact's full name is another one's too, or its last part.
+                var named = asked.Where(f => f.Element == name || InFull(f) == name).ToArray();
+                if (named.Length == 0)
+                    throw new SettingException($"{at} names {Shown(name)}, which no check asks for. The checks ask for: {string.Join(", ", asked.Select(f => f.Element).Distinct())}. "
+                        + $"In full: {string.Join(", ", asked.Select(InFull))}.");
+                if (named.Length > 1)
+                    throw new SettingException($"{at} names {Shown(name)}, which fits more than one fact that the checks ask for: {string.Join(" and ", named.Select(InFull))}. "
+                        + "Write in full each one that this issuer is trusted for.");
+                facts.Add(named[0]);
             }
             trust[issuer.Key] = [.. facts.Distinct()];
         }
@@ -240,13 +267,46 @@ public sealed partial class ServiceSettings
             if (IPAddress.TryParse(part, out var address) && !part.Contains('/')) network = new IPNetwork(address, address.GetAddressBytes().Length * 8);
             else if (!IPNetwork.TryParse(part, out network))
                 throw new SettingException($"{Section}:Proxies has {Shown(part)}, which is not an address such as 10.0.0.5, or a network such as 10.0.0.0/8. A host name cannot be used.");
-            if (network.PrefixLength == 0) throw new SettingException($"{Section}:Proxies has {Shown(part)}, which is every address. Then anyone could say who a visitor is.");
             // 10.0.0.5/8 would be read as all of 10.0.0.0/8, which is likely not what was meant.
             if (!IPAddress.TryParse(part.Split('/')[0], out var start) || !start.Equals(network.BaseAddress))
                 throw new SettingException($"{Section}:Proxies has {Shown(part)}, which is not the start of a network: that is {network}. For one address, leave out the slash and what follows it.");
+
+            // An IPv4 address that is written as IPv6, ::ffff:10.0.0.5, is that IPv4 address. A caller is compared in its plain form, so a network is too.
+            var isWrittenAsIPv6 = network.BaseAddress.IsIPv4MappedToIPv6 && network.PrefixLength >= MappedBits;
+            if (isWrittenAsIPv6) network = new IPNetwork(network.BaseAddress.MapToIPv4(), network.PrefixLength - MappedBits);
+            if (network.PrefixLength == 0)
+                throw new SettingException($"{Section}:Proxies has {Shown(part)}, which is every {(isWrittenAsIPv6 ? "IPv4 " : "")}address. Then anyone could say who a visitor is.");
+            var widest = network.BaseAddress.AddressFamily == AddressFamily.InterNetwork ? WidestIPv4 : WidestIPv6;
+            if (network.PrefixLength < widest)
+                throw new SettingException($"{Section}:Proxies has {Shown(part)}, which is wider than /{widest}{(isWrittenAsIPv6 ? $": it is {network}" : "")}. "
+                    + "No proxy's network is that large, and every address in it could say who a visitor is.");
             proxies.Add(network);
         }
+        RequireSmallShare(proxies, AddressFamily.InterNetwork, "IPv4");
+        RequireSmallShare(proxies, AddressFamily.InterNetworkV6, "IPv6");
         return [.. proxies];
+    }
+
+    /// <summary>
+    /// Many networks that are each allowed can still add up to every address, or to nearly all. So all of one kind together may hold at most one address
+    /// in 16 of that kind, which is far above all private networks together.
+    /// </summary>
+    private static void RequireSmallShare(List<IPNetwork> proxies, AddressFamily kind, string name)
+    {
+        var bits = kind == AddressFamily.InterNetwork ? 32 : 128;
+        var (held, end) = (BigInteger.Zero, BigInteger.Zero);
+        // A network starts where its size says, so two of them lie apart, or one is inside the other. In this order, one that is inside comes after the
+        // one that holds it, and starts before that one ends. It is not counted again.
+        foreach (var (start, size) in proxies.Where(p => p.BaseAddress.AddressFamily == kind)
+            .Select(p => (Start: new BigInteger(p.BaseAddress.GetAddressBytes(), isUnsigned: true, isBigEndian: true), Size: BigInteger.One << (bits - p.PrefixLength)))
+            .OrderBy(n => n.Start).ThenByDescending(n => n.Size))
+        {
+            if (start < end) continue;
+            (held, end) = (held + size, start + size);
+        }
+        if (held * LargestShare > BigInteger.One << bits)
+            throw new SettingException($"{Section}:Proxies names more than a sixteenth of all {name} addresses. Then nearly anyone could say who a visitor is. "
+                + "Name only the networks that the site's proxies are in.");
     }
 
     /// <summary>A value that is not secret, cut short, for a message.</summary>

@@ -48,6 +48,8 @@ function is_over_18(mixed $code, ?string $session): bool
         'header' => "Authorization: Bearer " . getenv('VERIFIER_SECRET') . "\r\nContent-Type: application/json\r\n",
         'content' => json_encode(['check' => CHECK, 'code' => $code, 'session' => $session]),
         'timeout' => 5,
+        // The service never sends this server elsewhere. PHP would follow a redirect by itself, and send the secret along to wherever it points.
+        'follow_location' => 0,
     ]]));
     if ($reply === false) {
         return false;

@@ -13,8 +13,8 @@ namespace ZeroProofly.Service.Tests;
 /// are skipped.
 /// </summary>
 /// <remarks>
-/// Every call from this computer reaches the service as one visitor, who has 60 calls a minute. All tests here together make about half of that. A wait
-/// asks the shop, which has no limit.
+/// Every call from this computer reaches the service as one visitor, who has 60 calls a minute. All tests here together stay under that: a visit is
+/// about five calls. A wait asks the shop, which has no limit.
 /// </remarks>
 public class ExampleTests(ExampleTests.Example example) : IClassFixture<ExampleTests.Example>
 {
@@ -226,6 +226,84 @@ public class ExampleTests(ExampleTests.Example example) : IClassFixture<ExampleT
         Assert.Contains("This is development: the proofs are pretend", logs);
         Assert.Contains("Checking /age-check for https://localhost:8443.", logs);
         Assert.DoesNotContain(example.Secret, logs);
+    }
+
+    /// <summary>
+    /// The secret is between the shop's server and the service. Nothing that a visitor gets holds it: no page, no header and no redirect, whatever the
+    /// visitor asked for and however the check went.
+    /// </summary>
+    [Fact]
+    public async Task Nothing_that_a_visitor_gets_holds_the_secret()
+    {
+        await example.StartedAsync();
+        var wallet = await example.WalletAsync();
+        using var browser = example.Browser();
+        var seen = new List<string>();
+        async Task SeeAsync(HttpClient from, HttpMethod method, string address)
+        {
+            using var reply = await from.SendAsync(new HttpRequestMessage(method, address));
+            seen.Add($"{method} {address} {(int)reply.StatusCode}\n{reply.Headers}{reply.Content.Headers}\n{await reply.Content.ReadAsStringAsync()}");
+        }
+
+        // Before a check, with a yes, with a no, and as a stranger with a code of their own making.
+        var pages = new[] { "/", "/age-checked", "/age-checked?code=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "/age-checked?code[]=a" };
+        foreach (var page in pages) await SeeAsync(browser, HttpMethod.Get, page);
+        var location = await VisitAsync(browser, wallet);
+        foreach (var page in new[] { location, "/", location, "/" }) await SeeAsync(browser, HttpMethod.Get, page);
+        using var other = example.Browser();
+        foreach (var page in new[] { location, "/" }) await SeeAsync(other, HttpMethod.Get, page);
+
+        // What a visitor might try: the shop's own file, files beside it, and addresses that the service has on its private port. The proxy sends all
+        // of these to the shop. The address for results is asked for through the proxy in another test.
+        foreach (var address in new[] { "/index.php", "/index.phps", "/index.php~", "/shop/index.php", "/.env", "/?debug=1", "/?phpinfo=1", "/nothing", "/health", "/openapi.yaml" })
+        {
+            await SeeAsync(other, HttpMethod.Get, address);
+            await SeeAsync(other, HttpMethod.Post, address);
+        }
+        Assert.Contains(seen, page => page.Contains(Yes));
+        Assert.Contains(seen, page => page.Contains(No));
+        Assert.Equal(30, seen.Count);
+
+        // As it is, as an address would hold it, and its start alone.
+        foreach (var secret in new[] { example.Secret, Uri.EscapeDataString(example.Secret), WebUtility.HtmlEncode(example.Secret), example.Secret[..16] })
+            Assert.All(seen, page => Assert.DoesNotContain(secret, page));
+    }
+
+    /// <summary>
+    /// The shop's server sends the secret to the service and to nobody else. PHP follows a redirect by itself unless told not to, and sends the same
+    /// headers again to wherever the reply points. So the shop does not follow one. Here a stand-in for the service answers with a redirect, and writes
+    /// down what reaches it.
+    /// </summary>
+    [Fact]
+    public async Task The_shop_does_not_send_the_secret_on_to_where_a_reply_points()
+    {
+        Docker.Image(); // Needs only Docker and PHP's image. Skipped where the other tests here are.
+        var secret = NewSecret();
+        const string StandIn = """
+            <?php
+            $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+            file_put_contents('/tmp/calls', $_SERVER['REQUEST_METHOD'] . ' ' . $path . ' ' . ($_SERVER['HTTP_AUTHORIZATION'] ?? 'no secret') . "\n", FILE_APPEND);
+            if ($path === '/zeroproofly/result') {
+                header('Location: http://127.0.0.1:9000/elsewhere', true, 307);
+                exit;
+            }
+            header('Content-Type: application/json');
+            echo '{"valid":true}';
+            """;
+        const string Script = """
+            printf '%s' "$STAND_IN" > /tmp/stand-in.php
+            php -S 127.0.0.1:9000 /tmp/stand-in.php >/dev/null 2>&1 &
+            VERIFIER=http://127.0.0.1:9000 php -S 127.0.0.1:8000 /shop/index.php >/dev/null 2>&1 &
+            for i in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:8000/ && break; sleep 0.2; done
+            curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H 'Cookie: __Host-zeroproofly=a-session' 'http://127.0.0.1:8000/age-checked?code=a-code'
+            cat /tmp/calls
+            """;
+
+        var output = await Docker.RunAsync(["run", "--rm", "-e", "STAND_IN", "-e", "VERIFIER_SECRET", "-v", $"{Path.Combine(Repo.Examples, "shop")}:/shop:ro", Docker.Php, "sh", "-c", Script],
+            ("STAND_IN", StandIn), ("VERIFIER_SECRET", secret));
+
+        // The shop asked once, with the secret, and sent the visitor on. Nothing went to the address that the reply pointed at.
+        Assert.Equal(["303 http://127.0.0.1:8000/", $"POST /zeroproofly/result Bearer {secret}"], output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
     }
 
     /// <summary>The example, running. Started once for all tests here, by the first that asks.</summary>

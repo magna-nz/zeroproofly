@@ -70,7 +70,7 @@
 <p>A website learns two things: the answer is yes, and who vouches for it. It does not receive a name, a date of birth, or anything in the proof that it could recognise the person by.</p>
 <p>This works with a <strong>zero-knowledge proof</strong>. That is a calculation that shows a statement is true, without showing why. You do not need to know the mathematics to use these libraries.</p>
 <figure><picture><source media="(prefers-reduced-motion: reduce)" srcset="how-it-works.png"><img src="how-it-works.gif" alt="Animation in five steps. A bank checks its own records and gives Alice&#39;s wallet a signed credential that says over 18. A wine shop asks if she is over 18. She agrees, and her wallet makes a new proof. The shop learns only that the answer is yes and that her bank signed it. Another site gets a different proof, and nothing in the two proofs shows that both came from Alice." width="960" height="540"></picture><figcaption>Alice proves that she is over 18. <a href="how-it-works.html">Read what happens in each step.</a></figcaption></figure>
-<div class="note"><p><strong>This is a preview.</strong> Nobody outside the project has reviewed its security. It has been tried by hand on only one real phone. Do not rely on it for anything important. <a href="status.html">See what works today.</a></p></div>
+<div class="note"><p><strong>This is a preview.</strong> <a href="status.html">See what works today.</a></p></div>
 <h3>What it is</h3>
 <p>ZeroProofly is a .NET library for the two server sides. <strong>Issuers</strong> give people credentials, with OpenID4VCI. <strong>Verifiers</strong> ask for zero-knowledge proofs and check them, with OpenID4VP or the browser's Digital Credentials API. <code>ZeroProofly.Longfellow</code> checks the mathematics.</p>
 <p>It is built on the same standards that the EU chose for age verification: ISO mdoc, OpenID4VCI, OpenID4VP and Longfellow. <strong>It is not a wallet, and nothing in it runs on a phone.</strong> It is not only for age: an issuer can also give <a href="facts.html">facts of its own</a>, such as "club member".</p>
@@ -113,7 +113,6 @@
 </ul>
 <h3>It does not suit you if</h3>
 <ul>
-<li>you need something for real visitors today. It is a preview, and we have tried it with only <a href="standards.html#wallets">two wallet apps</a>, on one real phone</li>
 <li>you need to know who the person is. This is made to hide that</li>
 <li>a law or contract names a certain product or approval. This has none.</li>
 </ul>

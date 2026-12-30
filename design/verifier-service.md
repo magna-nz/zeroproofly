@@ -1,6 +1,6 @@
 # Design: a verifier service in a container
 
-Status: **a proposal. Nothing is built.** Written 30 December 2026. [SPEC.md section 14](../SPEC.md#14-a-verifier-that-runs-beside-the-app) has the rules for handing a result to the site. This note has everything else: the image, its settings, how to host it, and the order to build it in. Where the two differ, the SPEC is right.
+Status: **being built, and not in a release.** Stage 1 of [the order below](#the-order-to-build-it-in) is done: the hand-over, in `ZeroProofly.Verifier.AspNetCore`. The rest is still a proposal. What was decided on the way is under [Decisions made while building](#decisions-made-while-building). Written 30 December 2026. [SPEC.md section 14](../SPEC.md#14-a-verifier-that-runs-beside-the-app) has the rules for handing a result to the site. This note has everything else: the image, its settings, how to host it, and the order to build it in. Where the two differ, the SPEC is right.
 
 ## In short
 
@@ -172,3 +172,27 @@ Each stage ends with its tests passing, and with one commit.
 - **Hosts that give a container one port.** The private address needs a second one.
 - **The setting names.** They are proposals.
 - **Whether a site's developers find one route easy enough.** Nobody outside the project has tried it.
+
+## Decisions made while building
+
+Where this note or the SPEC left a choice, this is what was chosen, and why.
+
+### Stage 1: the hand-over
+
+- **Three new public names, and no more.** `MapZeroProoflyHandOver(path, fact or policy, returnPath, browserApi)` maps a check, `MapZeroProoflyResult(options)` maps the address for the app's server, and `HandOverOptions` holds the private port and the secrets. The options are given in code, not read from settings by the library, because the service reads its own settings and can then name the one that is wrong.
+- **The hand-over uses the verifier's own store.** So with Redis, any instance can give a result that another one saved. Its keys start with `zeroproofly-handover` and the site's host, inside the hash.
+- **A check with a hand-over has a fixed path.** No part such as `{id}`, no `/` at the end, and not under `/zeroproofly`. The app names the check by this exact text, so one path has to be one check.
+- **Each check has its own return path, and no check is under another.** Two checks that came back to one page would leave the app unable to say which check a code is for, which is the one thing the check's path in the hash is there to stop. A check also cannot be over another check's return path, because the proxy sends everything under a check's path to the service.
+- **Paths hold only visible ASCII.** The SPEC named `?`, `#`, `\` and control characters. A space or a letter outside ASCII would have to be changed before it can go in a `Location` header, and then the app and the service could disagree about the text. Write such a path with `%` in the settings.
+- **Paths are compared without regard to letter case**, as ASP.NET Core matches addresses. The check's name in the hash is still the exact text from the settings.
+- **A wrong content type, a body over 1 KiB and a slow body all get `400`.** The SPEC says "`400` to anything else", so the address does not also answer `413`, `415` or `408`.
+- **Any method but `POST` gets `405` on the private port.** On the public port every method gets the same `404` as an address that does not exist.
+- **While the store cannot be reached, the app gets `503`** with `{"error":"temporarily_unavailable"}`, and the result stays. A `200` that said `NotAnswered` would have told the app that the visitor failed.
+- **A result that cannot be saved sends the visitor back with no code.** The proof was used up when it was read, so there is nothing to try again with. The app then gets `NotAnswered` and shows its own page, which is better than an error page from the service.
+- **The refusals are small JSON:** `{"error":"invalid_token"}` with `WWW-Authenticate: Bearer` for `401`, and `{"error":"invalid_request"}` for `400`. The names are the ones OAuth uses, which a developer may know.
+- **Only hashes of the secrets are kept in memory.** What the app's server sends is hashed, and compared with each of them in constant time, every one each time. So the time taken says nothing about a secret, its length, or which of the two matched.
+- **A secret is standard base64 with no white space.** The decoder would skip a line end, and the app's server would then send a text that is not the one in the settings. The service takes a line end off a secret that it reads from a file.
+- **`Authorization` given twice counts as no secret.** One proxy or library may read the first and another the last.
+- **A result is saved for a failed check and for `NotAnswered` too**, as the SPEC says. So the app always gets a code when the browser has a session, and cannot tell from the address alone how the check went.
+- **The attack tests for the hand-over are in `tests/ZeroProofly.AspNetCore.Tests/HandOverAttackTests.cs`**, not in `tests/ZeroProofly.Attacks.Tests`. Each one needs a web server with two listeners, and that project has no web server.
+- **`--minimum-expected-tests` goes up by the number of tests added**, in `ci.yml` and in `macos.yml`, as it did for earlier changes.

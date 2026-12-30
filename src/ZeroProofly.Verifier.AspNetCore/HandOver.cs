@@ -1,0 +1,253 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using ZeroProofly.AspNetCore;
+using ZeroProofly.Core;
+using ZeroProofly.Core.Jose;
+using ZeroProofly.Verifier.OpenId;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.Extensions.Logging;
+using Microsoft.Net.Http.Headers;
+
+namespace ZeroProofly.Verifier.AspNetCore;
+
+/// <summary>
+/// For a verifier that runs as a program of its own beside an app, which may be in any language (SPEC.md section 14). Says where and to whom a result is
+/// given. Use it with <c>MapZeroProoflyHandOver</c> and <c>MapZeroProoflyResult</c>.
+/// </summary>
+public sealed record HandOverOptions
+{
+    /// <summary>Where the app's server asks for a result, on the private listener only.</summary>
+    public const string ResultPath = "/zeroproofly/result";
+
+    /// <summary>
+    /// The port of the private listener, which only the app's server may reach. A result is given on this port and on no other. It is found from the
+    /// connection, never from the <c>Host</c> header, which the caller chooses. It must not be reachable from the internet.
+    /// </summary>
+    public required int PrivatePort { get; init; }
+
+    /// <summary>
+    /// What the app's server sends as <c>Authorization: Bearer</c>. Each is 32 random bytes or more, in base64. Give one, or two while one is replaced.
+    /// Secret: never put one in source control, a log or a page.
+    /// </summary>
+    public required IReadOnlyList<string> Secrets { get; init; }
+}
+
+/// <summary>Hands the result of a check to an app that runs beside this verifier: a code for the browser, and the result for the app's server (SPEC.md section 14).</summary>
+internal sealed class HandOver(string host, ITransactionStore store, TimeProvider clock, ILogger logger)
+{
+    private const string Reserved = "/zeroproofly";
+    private const string Bearer = "Bearer ";
+    private const int MaxBodyBytes = 1024;
+    private const int CodeSize = 32;
+    private const int MinSecretSize = 32;
+    private const int MaxSecrets = 2;
+    private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(2);
+
+    /// <summary>Also the reply for a result that was read before or has ended, and for a wrong code, session or check. An app cannot tell these apart.</summary>
+    internal const string NotAnswered = """{"valid":false,"failure":"NotAnswered","relay_protected":false,"facts":[]}""";
+
+    private readonly Lock _lock = new();
+    private readonly List<(string Path, string Return)> _checks = [];
+
+    /// <summary>Remembers a check and where its result goes, so that no path of one is also a path of another.</summary>
+    /// <exception cref="ArgumentException">A path is not allowed.</exception>
+    public void Register(string path, string returnPath)
+    {
+        RequireCheckPath(path);
+        RequireReturnPath(returnPath);
+        lock (_lock)
+        {
+            (string Path, string Return)[] all = [.. _checks, (path, returnPath)];
+            if (_checks.Any(c => IsAtOrUnder(path, c.Path) || IsAtOrUnder(c.Path, path)))
+                throw new ArgumentException($"The check {path} is the same as another check, or one is under the other. Each check needs a path of its own.", nameof(path));
+            // The proxy sends a check's path to this verifier, so a page of the app cannot be there.
+            if (all.Any(c => IsAtOrUnder(returnPath, c.Path)))
+                throw new ArgumentException($"The return path {returnPath} is under the check {all.First(c => IsAtOrUnder(returnPath, c.Path)).Path}. It must be a page of the app.", nameof(returnPath));
+            if (_checks.Any(c => IsAtOrUnder(c.Return, path)))
+                throw new ArgumentException($"The check {path} is over the return path {_checks.First(c => IsAtOrUnder(c.Return, path)).Return}, which must be a page of the app.", nameof(path));
+            // The app knows which check a result is for only by the page that the visitor came back to.
+            if (_checks.Any(c => string.Equals(c.Return, returnPath, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"The return path {returnPath} is already used by another check. Each check needs its own, or a proof of one fact could pass for another.", nameof(returnPath));
+            _checks.Add((path, returnPath));
+        }
+    }
+
+    /// <exception cref="ArgumentException">Not a path that a check with a hand-over can have.</exception>
+    internal static void RequireCheckPath(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        if (!IsOwnPath(path) || path.Length == 1 || path.EndsWith('/'))
+            throw new ArgumentException("A check's path must be like /age-check: one / first, none last, and no ?, #, \\, space or other character that an address cannot hold.", nameof(path));
+        // The app names a check by its path, so each path is one check.
+        if (path.Contains('{') || path.Contains('}') || path.Contains('*') || RoutePatternFactory.Parse(path).Parameters.Count > 0)
+            throw new ArgumentException("A check that hands its result to an app cannot have parts such as {id} in its path.", nameof(path));
+        if (IsAtOrUnder(path, Reserved)) throw new ArgumentException($"A check's path cannot be under {Reserved}, which the verifier uses itself.", nameof(path));
+    }
+
+    /// <exception cref="ArgumentException">Not a path that a visitor may be sent back to.</exception>
+    internal static void RequireReturnPath(string returnPath)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(returnPath);
+        if (!IsOwnPath(returnPath))
+            throw new ArgumentException("A return path must be like /age-checked: one / first, and no ?, #, \\, space or other character that an address cannot hold.", nameof(returnPath));
+        if (IsAtOrUnder(returnPath, Reserved)) throw new ArgumentException($"A return path cannot be under {Reserved}. It must be a page of the app.", nameof(returnPath));
+    }
+
+    /// <summary>
+    /// A path on this origin and nothing more. Two slashes or a backslash first would name another host, a ? or # would end the path early, and browsers drop
+    /// tabs and line ends before they read an address. Only visible ASCII, so that the address never has to be changed to send it.
+    /// </summary>
+    private static bool IsOwnPath(string path) => path is ['/', ..] and not ['/', '/', ..] && path.All(c => c is > ' ' and <= '~' and not ('?' or '#' or '\\'));
+
+    /// <summary>Addresses are matched without regard to case, so these are too.</summary>
+    private static bool IsAtOrUnder(string path, string parent) =>
+        path.Equals(parent, StringComparison.OrdinalIgnoreCase) || path.StartsWith(parent + "/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The hashes of the secrets, so that the texts are not kept.</summary>
+    /// <exception cref="ArgumentException">A secret is not allowed. The message never holds one.</exception>
+    internal static byte[][] ReadSecrets(IReadOnlyList<string>? secrets)
+    {
+        if (secrets is not { Count: >= 1 and <= MaxSecrets }) throw new ArgumentException($"Give 1 or {MaxSecrets} secrets.", nameof(secrets));
+        foreach (var secret in secrets)
+        {
+            var bytes = new byte[secret?.Length ?? 0];
+            // White space too, which the decoder would skip: the app's server would then send a text that is not this one.
+            if (string.IsNullOrEmpty(secret) || secret.Any(char.IsWhiteSpace) || !Convert.TryFromBase64String(secret, bytes, out var size))
+                throw new ArgumentException("A secret is not base64.", nameof(secrets));
+            CryptographicOperations.ZeroMemory(bytes);
+            if (size < MinSecretSize) throw new ArgumentException($"A secret is too short. It must be at least {MinSecretSize} random bytes in base64.", nameof(secrets));
+        }
+        if (secrets.Distinct(StringComparer.Ordinal).Count() != secrets.Count) throw new ArgumentException("The two secrets are the same.", nameof(secrets));
+        return [.. secrets.Select(Hash)];
+    }
+
+    private static byte[] Hash(string secret) => SHA256.HashData(Encoding.UTF8.GetBytes(secret));
+
+    /// <summary>
+    /// The last step of a check: saves the result under a new code, and sends the browser to the app's page with that code. The caller has already set
+    /// <c>Cache-Control</c> and <c>Referrer-Policy</c>.
+    /// </summary>
+    /// <param name="check">The check's path, from the app's own setup. Never from the request.</param>
+    /// <param name="returnPath">From the app's own setup. Never from the request.</param>
+    public async Task<IResult> SendBackAsync(HttpContext context, string check, string returnPath, ProofResult result)
+    {
+        var location = returnPath;
+        // A browser with no session has no result. The app then gets the same reply as for any unknown code.
+        if (BrowserProofs.ReadSession(context) is { } session)
+        {
+            var code = Base64Url.Encode(RandomNumberGenerator.GetBytes(CodeSize));
+            try
+            {
+                // One for each session, so the earlier one is dropped. Not cancelled, because the result was used up when it was read.
+                await store.TryAddAsync(Key("owner", session), Key("result", code, session, check), Write(result), clock.GetUtcNow() + Lifetime, ownerLimit: 1, CancellationToken.None);
+                location += "?code=" + code;
+            }
+            catch (Exception e)
+            {
+                // The visitor still goes back to the app, which is told that there is no result. Only the type, because a message could hold a connection string.
+                logger.LogWarning("A result could not be saved for the app. {Reason}", e.GetType().Name + ".");
+            }
+        }
+        context.Response.Headers.Location = location;
+        return Results.StatusCode(StatusCodes.Status303SeeOther);
+    }
+
+    /// <summary>For the app's server: gives a result once, to whoever has the secret, the code, the session and the check's path.</summary>
+    /// <param name="secrets">From <see cref="ReadSecrets"/>.</param>
+    public async Task RedeemAsync(HttpContext context, int privatePort, byte[][] secrets)
+    {
+        var (request, response) = (context.Request, context.Response);
+        // By the port that the connection came in on. On any other, this address does not exist.
+        if (context.Connection.LocalPort != privatePort)
+        {
+            response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+        response.Headers.CacheControl = "no-store";
+        response.Headers.XContentTypeOptions = "nosniff";
+        if (!HttpMethods.IsPost(request.Method))
+        {
+            response.Headers.Allow = HttpMethods.Post;
+            response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            return;
+        }
+        // Before the body is read, so that only the app's server can make this verifier do any work.
+        if (!HasSecret(request, secrets))
+        {
+            response.Headers[HeaderNames.WWWAuthenticate] = "Bearer";
+            await SendAsync(response, StatusCodes.Status401Unauthorized, """{"error":"invalid_token"}""");
+            return;
+        }
+        if (await ReadAsync(context) is not var (check, code, session))
+        {
+            await SendAsync(response, StatusCodes.Status400BadRequest, """{"error":"invalid_request"}""");
+            return;
+        }
+
+        byte[]? result;
+        try
+        {
+            // All three are in the key, so a wrong one finds nothing and takes nothing. Not cancelled half way, because a result can be read only once.
+            context.RequestAborted.ThrowIfCancellationRequested();
+            result = await store.TakeAsync(Key("result", code, session, check), CancellationToken.None);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning("A result could not be read for the app. {Reason}", e.GetType().Name + ".");
+            await SendAsync(response, StatusCodes.Status503ServiceUnavailable, """{"error":"temporarily_unavailable"}""");
+            return;
+        }
+        await SendAsync(response, StatusCodes.Status200OK, result is null ? NotAnswered : Encoding.UTF8.GetString(result));
+    }
+
+    /// <summary>Compares hashes, and every one of them, so that the time taken says nothing about a secret or which one it was.</summary>
+    private static bool HasSecret(HttpRequest request, byte[][] secrets)
+    {
+        if (request.Headers.Authorization is not [{ } header] || !header.StartsWith(Bearer, StringComparison.OrdinalIgnoreCase)) return false;
+        var given = Hash(header[Bearer.Length..]);
+        var isKnown = false;
+        foreach (var secret in secrets) isKnown |= CryptographicOperations.FixedTimeEquals(given, secret);
+        return isKnown;
+    }
+
+    /// <summary>Null for anything but a JSON object of at most 1 KiB, read by the rules of section 5, with these three as text.</summary>
+    private static async Task<(string Check, string Code, string Session)?> ReadAsync(HttpContext context)
+    {
+        if (!HttpText.IsType(HttpReplies.ContentType(context.Request), HttpText.Json)) return null;
+        if ((await HttpReplies.ReadAsync(context, MaxBodyBytes)).Body is not { } body) return null;
+        try
+        {
+            var json = StrictJson.ParseObject(body, MaxBodyBytes);
+            return StrictJson.Text(json, "check") is { } check && StrictJson.Text(json, "code") is { } code && StrictJson.Text(json, "session") is { } session ? (check, code, session) : null;
+        }
+        catch (MalformedJoseException)
+        {
+            return null;
+        }
+    }
+
+    private static Task SendAsync(HttpResponse response, int status, string json)
+    {
+        response.StatusCode = status;
+        response.ContentType = HttpText.Json;
+        return response.WriteAsync(json, response.HttpContext.RequestAborted);
+    }
+
+    /// <summary>What a result holds, and nothing else: no certificate, date or key.</summary>
+    internal static byte[] Write(ProofResult result)
+    {
+        var facts = new JsonArray();
+        if (result.IsValid)
+        {
+            foreach (var fact in result.Facts)
+                facts.Add((JsonNode)new JsonObject { ["doctype"] = fact.Claim.DocType, ["namespace"] = fact.Claim.Namespace, ["element"] = fact.Claim.Element, ["issuer_id"] = fact.IssuerId });
+        }
+        var reply = new JsonObject { ["valid"] = result.IsValid, ["failure"] = result.IsValid ? null : result.Failure.ToString(), ["relay_protected"] = result.RelayProtected, ["facts"] = facts };
+        return Encoding.UTF8.GetBytes(reply.ToJsonString());
+    }
+
+    /// <summary>The store holds only this hash, never a code or a session.</summary>
+    private byte[] Key(params string[] parts) => StoreKey.Hash(["zeroproofly-handover", host, .. parts]);
+}

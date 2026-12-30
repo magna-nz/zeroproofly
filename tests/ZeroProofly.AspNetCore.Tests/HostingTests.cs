@@ -475,7 +475,7 @@ public class HostingTests
     public void Only_these_types_are_public()
     {
         Assert.Equal(["AuthoritySetup", "IssuerHosting", "IssuerSetup"], typeof(IssuerHosting).Assembly.GetExportedTypes().Select(t => t.Name).Order());
-        Assert.Equal(["BrowserProofs", "VerifierHosting", "VerifierSetup"], typeof(VerifierHosting).Assembly.GetExportedTypes().Select(t => t.Name).Order());
+        Assert.Equal(["BrowserProofs", "HandOverOptions", "VerifierHosting", "VerifierSetup"], typeof(VerifierHosting).Assembly.GetExportedTypes().Select(t => t.Name).Order());
     }
 
     /// <summary>Sends exactly this text, which HttpClient would not.</summary>

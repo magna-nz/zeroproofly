@@ -406,7 +406,7 @@ The same day, the debug build also answered the `av://` link, with a credential 
 
 ## 14. A verifier that runs beside the app
 
-> **Proposed, not built.** Nothing in this section is in a release, and none of its rules has a test yet. It is here to be reviewed.
+> **Partly built, and not in a release.** The hand-over is built in `ZeroProofly.Verifier.AspNetCore`: the rules under "A check" and "Handing over the result" that are put on the service each have a test (`HandOverTests`, `HandOverAttackTests`). The service itself is not built yet, so the rules under "One origin, two listeners" about its settings, its rate limit and the proxy's header have no test. Nothing in this section is in a release.
 
 A site in any language can use a verifier that runs as a program of its own, for example in a container. Here the **service** is that program, and the **app** is the site that needs the fact. What a wallet or a browser sees stays as sections 7 and 13 say. This section adds only how the result gets from the service to the app. **This part is ours**, not a standard.
 
@@ -420,7 +420,12 @@ A site in any language can use a verifier that runs as a program of its own, for
 
 ### A check
 
-Each check in the settings has a path, such as `/age-check`, a policy (section 9) and a **return path**, such as `/age-checked`, which is a page of the app. A return path **must** start with one `/`, and have no `?`, `#`, `\` or control character. It is not under `/zeroproofly/` or a check's path.
+Each check in the settings has a path, such as `/age-check`, a policy (section 9) and a **return path**, such as `/age-checked`, which is a page of the app.
+
+- A return path **must** start with one `/`, and have no `?`, `#`, `\`, space, control character or character outside ASCII. It is not `/zeroproofly`, a check's path, or under either.
+- A check's path follows the same rules. It also has no part such as `{id}`, does not end with `/`, and is not another check's path, under one or over one. The app names a check by exactly this text.
+- Each check **must** have a return path of its own. The app knows which check a result is for only by the page that the visitor came back to.
+- Paths are compared without regard to letter case, as addresses are matched.
 
 The app's page starts a check as section 13 says, with a form that posts to the check's path. The service does the rest, up to reading the result (section 7).
 
@@ -428,11 +433,11 @@ The app's page starts a check as section 13 says, with a form that posts to the 
 
 Reading the result uses it up. The service then:
 
-1. Makes a **code** of 32 random bytes.
+1. Makes a **code** of 32 random bytes, written in base64url with no padding.
 2. Saves the result for 2 minutes, under a hash of the code, the browser's session and the check's path. An earlier one of that session is dropped.
 3. Sends the browser to the return path, with `303` and `?code=...`.
 
-It does this for a result that failed too, so that the app can tell the visitor. A browser with no session has no result, and is sent to the return path with no code.
+It does this for a result that failed too, so that the app can tell the visitor. A browser with no session has no result, and is sent to the return path with no code. So is a browser whose result could not be saved.
 
 The app's server then asks on the private listener:
 
@@ -453,11 +458,12 @@ Content-Type: application/json
 
 The service **must**:
 
-- Answer `404` to this address on the public listener.
-- Answer `401` without the secret, before it reads the body. The secret is 32 random bytes or more, in base64, and is compared in constant time. There may be two at once, so that it can be replaced.
+- Answer `404` to this address on the public listener, to every method. Which listener a call came in on is read from the connection's own port, never from the `Host` header or a forwarded header, which the caller chooses.
+- Answer `401` without the secret, before it reads the body. The secret is 32 random bytes or more, in base64, and is compared in constant time. There may be two at once, so that it can be replaced. A request with two `Authorization` headers has no secret.
 - Give a result once. After that, and after the 2 minutes, the reply is `{"valid":false,"failure":"NotAnswered","relay_protected":false,"facts":[]}`.
 - Give the same reply for a wrong code, session or check. Those leave an unread result in place.
-- Read the body by the rules of section 5, up to 1 KiB, and answer `400` to anything else.
+- Read the body by the rules of section 5, up to 1 KiB, and answer `400` to anything else: a larger body, another content type than `application/json`, or one of the three names missing or not text. Other names are ignored.
+- Answer `405` to any method but `POST`, and `503` while its store cannot be reached. Neither uses a result up.
 - Keep the code and the session only as a hash, and never log them or the secret (section 10).
 - Send the redirect and the reply with `Cache-Control: no-store`, and the redirect with `Referrer-Policy: no-referrer`.
 

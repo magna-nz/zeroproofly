@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Http;
 using ZeroProofly.Service.Tests.Support;
 using static ZeroProofly.Service.Tests.Support.World;
@@ -145,11 +145,13 @@ public class CommandTests
     public async Task Check_does_not_fetch_the_EUs_list()
     {
         var settings = await SettingsAsync(s => (s[S + "EuAgeList"], s[S + "Trust:Bank"], s[V + "Issuers:Bank"], s[S + "Checks:discount:Fact"]) = ("live", null, null, "age_over_21"));
-        Assert.Equal(0, (await RunAsync(["check", .. Args(settings)])).Exit);
-        await using var app = ServiceApp.Build(Args(settings), Local with { SettingsOnly = true });
-        Assert.Null(app.Services.GetService(typeof(IHttpClientFactory))); // Nothing here can fetch.
-        // The list can fetch without that, so it must not be here at all. Trusting it leaves a filter for its HTTP client behind, and there is none.
-        Assert.Empty(app.Services.GetServices<IHttpMessageHandlerBuilderFilter>());
+        // What the command itself builds, and not another like it.
+        WebApplicationBuilder? built = null;
+        using StringWriter output = new(), error = new();
+        Assert.Equal(0, await Commands.RunAsync(["check", .. Args(settings)], output, error, Local with { Change = builder => built = builder }, TestContext.Current.CancellationToken));
+        Assert.NotNull(built);
+        // Nothing there can fetch. The list can fetch without a factory, so it must not be there at all: trusting it leaves a filter for its HTTP client behind.
+        Assert.DoesNotContain(built.Services, service => service.ServiceType == typeof(IHttpClientFactory) || service.ServiceType == typeof(IHttpMessageHandlerBuilderFilter));
     }
 
     /// <summary>
@@ -208,16 +210,37 @@ public class CommandTests
             (exit, _, error) = await RunAsync(["health", "--" + S + "SecretsFolder", secrets]);
             Assert.Equal((0, ""), (exit, error));
 
+            // Which one is used when two places name a port is the same as for the service. The command line and not appsettings.json:
+            var other = Directory.CreateDirectory(Path.Combine(folder, "other")).FullName;
+            await File.WriteAllTextAsync(Path.Combine(other, "appsettings.json"), $$"""{ "ZeroProofly": { "Service": { "PrivatePort": {{FreePort()}} } } }""", TestContext.Current.CancellationToken);
+            (exit, _, error) = await RunAsync(["health", "--contentRoot", other, "--" + S + "PrivatePort", $"{world.PrivatePort}"]);
+            Assert.Equal((0, ""), (exit, error));
+            // The folder of secrets and not the command line:
+            (exit, _, error) = await RunAsync(["health", "--" + S + "SecretsFolder", secrets, "--" + S + "PrivatePort", $"{FreePort()}"]);
+            Assert.Equal((0, ""), (exit, error));
+
             // A folder that is not there. The service could not have started with it either.
             var none = Path.Combine(folder, "none");
             Assert.Equal((1, "", $"The settings cannot be read. ZeroProofly:Service:SecretsFolder is {none}, which is not a folder that this program can see.\n"),
                 await RunAsync(["health", "--" + S + "SecretsFolder", none]));
+
+            // A file that cannot be read as settings. Only what kind of failure it was is said, and nothing of the file.
+            await File.WriteAllTextAsync(Path.Combine(other, "appsettings.json"), """{ "ZeroProofly": { "Service": { "Secret": "not for the log" """, TestContext.Current.CancellationToken);
+            Assert.Equal((1, "", "The settings cannot be read. InvalidDataException.\n"), await RunAsync(["health", "--contentRoot", other]));
         }
         finally
         {
             Directory.Delete(folder, recursive: true);
         }
     }
+
+    /// <summary>The service does not start with such a port. So the command does not ask on the usual one in its place, where something else could answer.</summary>
+    [Theory]
+    [InlineData("65536")]
+    [InlineData("0")]
+    [InlineData("http")]
+    public async Task Health_refuses_a_port_that_the_service_refuses(string port) =>
+        Assert.Equal((1, "", "The settings cannot be read. ZeroProofly:Service:PrivatePort must be a whole number from 1 to 65535.\n"), await RunAsync(["health", "--" + S + "PrivatePort", port]));
 
     [Fact]
     public async Task Health_says_no_when_nothing_answers()

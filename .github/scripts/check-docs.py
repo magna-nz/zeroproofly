@@ -261,19 +261,21 @@ def check_service(pages):
         return ["service-api.html: the page is missing"]
     api = (ROOT / "service" / "openapi.yaml").read_text(encoding="utf-8")
     paths = api[api.index("\npaths:"):api.index("\ncomponents:")]
-    # The file is read by its lines and not as YAML, which Python cannot read without a package. Names may be in quotes of either kind or in none.
-    quote, names, path = "['\"]?", [], None
+    # The file is read by its lines and not as YAML, which Python cannot read without a package. A name may be in quotes of either kind or in none, and a
+    # comment may follow it. What YAML can write in yet another way is not found, so keep the file as plain as it is.
+    quote, tail, names, path = "['\"]?", r"[ \t]*(?:#.*)?", [], None
     for line in paths.splitlines():  # Each address, with each of its methods.
-        if match := re.fullmatch(rf"  {quote}(/[^'\":\s]*){quote}:\s*", line):
+        if match := re.fullmatch(rf"  {quote}(/[^'\":\s]*){quote}:{tail}", line):
             path = match[1]
-        elif path and (match := re.fullmatch(r"    (get|put|post|delete|options|head|patch|trace):\s*", line)):
+        elif path and (match := re.fullmatch(rf"    {quote}(get|put|post|delete|options|head|patch|trace){quote}:{tail}", line)):
             names.append(f"{match[1].upper()} {path}")
-    names += re.findall(rf"(?m)^\s+{quote}([1-5]\d\d){quote}:\s*$", paths)  # Each reply's status.
-    names += re.findall(rf"(?m)^\s+error:[ \t]*{quote}(\w+){quote}\s*$", paths)  # Each error's name that an example shows.
+    names += re.findall(rf"(?m)^\s+{quote}([1-5]\d\d){quote}:{tail}$", paths)  # Each reply's status.
+    names += re.findall(rf"(?m)^\s+error:[ \t]*{quote}([\w.-]+){quote}{tail}$", paths)  # Each error's name that an example shows.
     # Every list of the values that something can have: the errors, the failures, and what health can be. On one line, or one value to a line.
-    for inline, block in re.findall(r"(?m)^\s+enum:[ \t]*(?:\[(.*)\][ \t]*$|((?:\n\s+-[ \t]+\S.*)+))", api):
-        values = inline.split(",") if inline else re.findall(r"(?m)^\s+-[ \t]+(.*)$", block)
-        names += [value for value in (value.strip().strip("'\"") for value in values) if value not in ("", "null")]
+    for inline, block in re.findall(rf"(?m)^\s+enum:[ \t]*(?:\[(.*?)\]{tail}$|{tail}((?:\n\s+-[ \t]+\S.*)+))", api):
+        values = inline.split(",") if inline else re.findall(r"(?m)^\s+-[ \t]+(.*?)(?:[ \t]+#.*)?$", block)
+        # A null with no quotes is no name: it says that the value may be missing.
+        names += [value.strip("'\"") for value in (value.strip() for value in values) if value not in ("", "null", "~")]
     if len(names) < 20:
         return ["service/openapi.yaml: its addresses, replies and failures were not found. Change check_service with the file."]
     return [f"service-api.html: does not name {name}, which service/openapi.yaml has" for name in dict.fromkeys(names) if f"<code>{name}</code>" not in page.text]

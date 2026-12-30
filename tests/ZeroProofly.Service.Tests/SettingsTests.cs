@@ -472,6 +472,14 @@ public class SettingsTests
     public async Task A_path_that_is_not_allowed_is_refused_by_the_name_of_its_setting(string name, string path) =>
         Assert.StartsWith($"ZeroProofly:Service:Checks:age:{name} is not allowed. ", await BuildRefusalAsync(s => s[S + "Checks:age:" + name] = path));
 
+    /// <summary>The private port has two addresses of its own, and answers 405 there to any method but GET. A check at one of them would take that answer away.</summary>
+    [Theory]
+    [InlineData("/health")]
+    [InlineData("/Health")]
+    [InlineData("/openapi.yaml")]
+    public void A_check_cannot_be_at_an_address_that_the_private_port_has(string path) =>
+        Assert.Equal($"ZeroProofly:Service:Checks:age:Path is {path}, which the service's private port has for itself. Give the check another path.", Refusal(s => s[S + "Checks:age:Path"] = path));
+
     /// <summary>Two checks that get in each other's way. The refusal names the later of the two.</summary>
     [Theory]
     [InlineData("Return", "/discount-checked", "discount:Return")] // The other check's page.

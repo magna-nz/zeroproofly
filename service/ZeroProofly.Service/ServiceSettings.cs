@@ -151,6 +151,14 @@ public sealed partial class ServiceSettings
         };
     }
 
+    /// <summary>The private port alone, by the rule that <see cref="Read"/> has for it. The command that asks about health needs no more.</summary>
+    /// <exception cref="SettingException">It is not a port.</exception>
+    public static int ReadPrivatePort(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return Number(configuration.GetSection(Section), "PrivatePort", DefaultPrivatePort, 65535);
+    }
+
     /// <summary>The folder with one file for each secret setting, named like the environment variable. Null if there is none.</summary>
     /// <exception cref="SettingException">The folder that is named does not exist.</exception>
     public static string? SecretsFolder(IConfiguration configuration)
@@ -187,6 +195,10 @@ public sealed partial class ServiceSettings
             // The library checks both paths when the check is mapped, and its refusal is given this setting's name.
             var (path, back, element) = (Need("Path", "where the check starts, such as /age-check"), Need("Return", "the page of the site that the visitor goes back to, such as /age-checked"),
                 Need("Fact", "what the check asks for, such as age_over_18"));
+            // The private port has these two for itself, and answers 405 there to any method but GET. A check at one of them, in any case of letters, would
+            // take that answer away.
+            if (path.Equals(ServiceApp.HealthPath, StringComparison.OrdinalIgnoreCase) || path.Equals(ServiceApp.ApiFilePath, StringComparison.OrdinalIgnoreCase))
+                throw new SettingException($"{at}:Path is {path}, which the service's private port has for itself. Give the check another path.");
             var (docType, space) = (Text(check, "DocType"), Text(check, "Namespace"));
             if (docType is null != space is null)
                 throw new SettingException($"{at}:{(docType is null ? "DocType" : "Namespace")} is not set. A fact of your own needs both its document type and its namespace.");

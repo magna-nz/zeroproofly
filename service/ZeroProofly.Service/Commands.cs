@@ -1,4 +1,3 @@
-using System.Globalization;
 using ZeroProofly.Core.Keys;
 
 namespace ZeroProofly.Service;
@@ -101,11 +100,11 @@ public static class Commands
         int port;
         try
         {
-            // As the service reads them, so that a port that is set in a file is the port that is asked.
+            // As the service reads them, so that a port that is set in a file is the port that is asked, and what is no port is refused as the service refuses it.
             using var configuration = ServiceApp.NewBuilder(args).Configuration;
-            port = int.TryParse(configuration[$"{ServiceSettings.Section}:PrivatePort"]?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var set) ? set : ServiceSettings.DefaultPrivatePort;
+            port = ServiceSettings.ReadPrivatePort(configuration);
         }
-        catch (Exception e) when (IsAboutSettings(e) || e is IOException or InvalidDataException)
+        catch (Exception e) when (IsAboutSettings(e) || e is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             // Only a setting's own message, because another could hold what a file holds.
             error.WriteLine($"The settings cannot be read. {(e is SettingException ? e.Message : e.GetType().Name + ".")}");

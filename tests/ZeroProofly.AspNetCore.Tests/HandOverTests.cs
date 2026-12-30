@@ -347,7 +347,8 @@ public class HandOverTests
         var back = await AnswerAsync(browser, wallet);
         store.RefuseAdding = true;
         Assert.Equal(Return, await FinishAsync(browser, back[1], back[0]));
-        Assert.Contains("A result could not be saved for the app. The store did not save it.", site.Logs.From(LogLevel.Warning));
+        Assert.Equal(["A result could not be saved for the app. The store did not save it."], site.Logs.From(LogLevel.Warning).Where(line => line.Contains("result")));
+        Assert.DoesNotContain(browser.Session!, site.Logs.All);
     }
 
     [Fact]

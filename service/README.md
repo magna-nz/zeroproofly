@@ -101,7 +101,7 @@ The settings are environment variables. A setting that is missing, wrong or not 
 |---|---|
 | `ZeroProofly__Service__Address` | The site's public address, such as `https://shop.example` |
 | `ZeroProofly__Service__Secret` | What the site's server sends to read a result: 32 random bytes or more, in base64. Two with a space between them while you replace one |
-| `ZeroProofly__Service__Checks__<name>__Path` | Where a check starts, such as `/age-check`. There must be one check or more, each with a name of your choosing. A path is plain: no `%`, `?` or `#`, and no part that is empty, `.` or `..` |
+| `ZeroProofly__Service__Checks__<name>__Path` | Where a check starts, such as `/age-check`. There must be one check or more, each with a name of your choosing. A path is plain: no `%`, `?` or `#`, and no part that is empty, `.` or `..`. Not `/health` or `/openapi.yaml`, which the private port has |
 | `ZeroProofly__Service__Checks__<name>__Return` | The page of the site that the visitor comes back to, such as `/age-checked`. Each check has its own. It is plain in the same way, so a page whose address needs a `%` cannot be one |
 | `ZeroProofly__Service__Checks__<name>__Fact` | What the check asks for: `age_over_18`, or another age. For a fact of your own, also set `__DocType` and `__Namespace` |
 | `ZeroProofly__Service__Trust__<name>` | The facts that you believe from one issuer, such as `age_over_18`, with spaces between them. If two checks ask for facts with the same last part, write each one in full, as `<DocType>/<Namespace>/<Fact>`: `eu.europa.ec.av.1/eu.europa.ec.av.1/age_over_18` |
@@ -112,7 +112,7 @@ The settings are environment variables. A setting that is missing, wrong or not 
 | `ZeroProofly__Service__Proxies` | The addresses or networks of the site's proxy, such as `10.0.0.5` or `10.0.0.0/24`. Only these may say who a visitor is, so name no more than the proxy has. A network wider than `/8` for IPv4 or `/7` for IPv6 is refused, and so are networks that together hold more than one in 16 of all addresses. An IPv4 address written as IPv6, `::ffff:10.0.0.5`, is read as `10.0.0.5` |
 | `ZeroProofly__Service__Limits__Visitor` and `__Network` | Calls a minute for one visitor, 60 unless set, and for one IPv6 network, 600 unless set |
 | `ZeroProofly__Service__ChecksAtOnce` | How many proofs are checked at the same time. Unless set, the service works it out from the memory limit and the processors |
-| `ZeroProofly__Service__PublicPort` and `__PrivatePort` | 8080 and 8081 unless set |
+| `ZeroProofly__Service__PublicPort` and `__PrivatePort` | 8080 and 8081 unless set. Set them here or in a file, and not on the command line, which the image's own health check does not see |
 | `ZeroProofly__Service__SecretsFolder` | A folder with one file for each setting that is secret, named as the variable is. `/run/secrets` is used if it is there |
 | `ASPNETCORE_ENVIRONMENT` | `Development` only to try it: the proofs are then pretend. Leave it out for real visitors |
 

@@ -428,7 +428,7 @@ Each check in the settings has a path, such as `/age-check`, a policy (section 9
 
 - A return path **must** start with one `/`, and have no `?`, `#`, `\`, `%`, space, control character or character outside ASCII. No part of it is empty, `.` or `..`, as in `/a//b` or `/a/../b`. It is not `/zeroproofly`, a check's path, or under either.
 - A path is compared as it is written, so it **must not** have another way of being read. A browser takes out a part that is `.` or `..`, many proxies take out an empty part, and a `%` can stand for any character. So `/x/../age-check` and `/%61ge-check` are refused, and so is every other `%`: a page whose address needs one cannot be a return path.
-- A check's path follows the same rules. It also has no part such as `{id}`, does not end with `/`, and is not another check's path, under one or over one. The app names a check by exactly this text.
+- A check's path follows the same rules. It also has no part such as `{id}`, does not end with `/`, and is not another check's path, under one or over one. It is not `/health` or `/openapi.yaml` either, in any case of letters, because the private listener has those. The app names a check by exactly this text.
 - Each check **must** have a return path of its own. The app knows which check a result is for only by the page that the visitor came back to.
 - Paths are compared without regard to letter case, as addresses are matched.
 

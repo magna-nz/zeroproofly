@@ -434,11 +434,12 @@ The owner asked for all three, and for the README's link. They take the place of
 
 ### After a second review, before the pull request, 30 December 2026
 
-Another reviewer read the whole branch and named sixteen things. Each was tried here first.
+Another reviewer read the whole branch and named sixteen things, and then thirteen in what was changed for the first sixteen. Each was tried here first.
 
 **Changed**
 
-- **The command `health` reads its port as the service does.** It read the environment and the command line only, so a private port that was set in `appsettings.json` or in the folder of secrets made a service that was well look unhealthy, and the container with it.
+- **The command `health` reads its port as the service does.** It read the environment and the command line only, so a private port that was set in `appsettings.json` or in the folder of secrets made a service that was well look unhealthy, and the container with it. What is no port is refused as the service refuses it, and the command does not ask on 8081 in its place. Settings that cannot be read end it with one line.
+- **A check cannot be at `/health` or `/openapi.yaml`,** in any case of letters. The private port answered `404` and not `405` to a `POST` there, against section 14.
 - **A name under `ZeroProofly:Verifier` that is not one is refused,** as under `ZeroProofly:Service`. A name spelled wrong beside the right one was left out without a word.
 - **`age_over_00` is refused with its document type written out too.** The command `check` passed it, and the service with the EU's list then refused to start.
 - **A store that says it saved nothing gives the visitor no code.** The hand-over did not look at the store's answer. No store here says no for a new random code, so nothing went wrong before.
@@ -449,7 +450,10 @@ Another reviewer read the whole branch and named sixteen things. Each was tried 
 **Not changed**
 
 - **Two runs of `new-secrets.sh` at the same moment can both write.** It is run by hand, once. One after another, the second is refused.
-- **`/health` reads from the store and does not write.** A store that is full answers a read, so health says yes while checks fail with `503`. A write at every ask is the cost of knowing, and the starter's Redis has no limit to reach.
-- **A check may be named `/health` or `/openapi.yaml`.** Both ports still do their own work. Only a `POST` to that path on the private port gets a `404` where it would get a `405`.
+- **`/health` reads from the store and does not write.** A store that is full answers a read, so health says yes while a check that starts then fails. A write at every ask is the cost of knowing, and the starter's Redis has no limit to reach.
+- **A full store is answered with `500` and not `503`** when a check starts. It is as temporary as a store that cannot be reached, so `503` would be the better answer. It is left for a change of its own.
+- **The image's health check does not see a port that is set on the command line.** Docker runs the command with nothing after it. The README says to set the ports in the environment or a file.
+- **The command `health` follows a redirect.** The port is the service's own, and the service sends none.
+- **A folder of secrets that is not there is named in the refusal,** by `health` as by the service. It is a path that the settings give, and no secret.
 - **A setting's spaces at its ends are cut off before it is read,** a path's too. The path that is used is the one that is checked.
 - **A check's path may be so long that no request for its result fits in 1 KiB.** A thousand letters is not a path that anyone gives a check.

@@ -202,7 +202,8 @@ public partial class StarterTests(StarterTests.Starter starter) : IClassFixture<
         Assert.Equal(["caddy", "redis", "verifier"], services.EnumerateObject().Select(s => s.Name).Order());
         // On the server's own ports 80 and 443, and on every address of it.
         var ports = services.GetProperty("caddy").GetProperty("ports").EnumerateArray().ToArray();
-        Assert.Equal([(80, "80"), (443, "443")], ports.Select(p => (p.GetProperty("target").GetInt32(), p.GetProperty("published").GetString())).Order());
+        Assert.Equal([(80, "80", "tcp"), (443, "443", "tcp")],
+            ports.Select(p => (p.GetProperty("target").GetInt32(), p.GetProperty("published").GetString(), p.GetProperty("protocol").GetString())).Order());
         Assert.DoesNotContain(ports, p => p.TryGetProperty("host_ip", out _));
         Assert.False(services.GetProperty("verifier").TryGetProperty("ports", out _) || services.GetProperty("redis").TryGetProperty("ports", out _));
         // Nothing says development.

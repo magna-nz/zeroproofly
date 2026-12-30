@@ -2,7 +2,10 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Http;
+using Microsoft.Extensions.Logging;
 using ZeroProofly.Service.Tests.Support;
 using static ZeroProofly.Service.Tests.Support.World;
 
@@ -220,18 +223,66 @@ public class CommandTests
             Assert.Equal((0, ""), (exit, error));
 
             // A folder that is not there. The service could not have started with it either.
-            var none = Path.Combine(folder, "none");
-            Assert.Equal((1, "", $"The settings cannot be read. ZeroProofly:Service:SecretsFolder is {none}, which is not a folder that this program can see.\n"),
-                await RunAsync(["health", "--" + S + "SecretsFolder", none]));
-
-            // A file that cannot be read as settings. Only what kind of failure it was is said, and nothing of the file.
-            await File.WriteAllTextAsync(Path.Combine(other, "appsettings.json"), """{ "ZeroProofly": { "Service": { "Secret": "not for the log" """, TestContext.Current.CancellationToken);
-            Assert.Equal((1, "", "The settings cannot be read. InvalidDataException.\n"), await RunAsync(["health", "--contentRoot", other]));
+            Assert.Equal((1, "", "The settings cannot be read. ZeroProofly:Service:SecretsFolder is no-such-folder, which is not a folder that this program can see.\n"),
+                await RunAsync(["health", "--" + S + "SecretsFolder", "no-such-folder"]));
         }
         finally
         {
+            Remove(folder);
+        }
+    }
+
+    /// <summary>A watch on a settings file can outlive the command for a moment, and Windows does not delete a folder that is watched. It is a temporary one.</summary>
+    private static void Remove(string folder)
+    {
+        try
+        {
             Directory.Delete(folder, recursive: true);
         }
+        catch (IOException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// A settings file that was filled in wrong is the likeliest mistake of all. Every command names the file in a line, and shows nothing that is in it.
+    /// </summary>
+    [Fact]
+    public async Task A_settings_file_that_cannot_be_read_is_named_in_a_line()
+    {
+        var folder = Directory.CreateTempSubdirectory("zeroproofly-settings-").FullName;
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(folder, "appsettings.json"), """{ "ZeroProofly": { "Service": { "Secret": "not for the log" """, TestContext.Current.CancellationToken);
+            foreach (var (command, start) in new (string[], string)[] { (["check"], "A setting is wrong. "), ([], "The service cannot start. "), (["health"], "The settings cannot be read. ") })
+            {
+                var (exit, output, error) = await RunAsync([.. command, "--contentRoot", folder]);
+                Assert.Equal((1, ""), (exit, output));
+                var lines = error.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+                Assert.StartsWith(start, lines[0]);
+                Assert.Contains("appsettings.json", lines[0]);
+                Assert.Equal(command.Length == 1 && command[0] == "health" ? [] : [Hint], lines[1..]);
+                Assert.DoesNotContain("not for the log", error);
+            }
+        }
+        finally
+        {
+            Remove(folder);
+        }
+    }
+
+    /// <summary>Only the service's own 200 is healthy. Another program on that port, which sends the command elsewhere, is not the service.</summary>
+    [Fact]
+    public async Task Health_follows_no_redirect()
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        await using var other = builder.Build();
+        other.MapGet(ServiceApp.HealthPath, () => Results.Redirect("/elsewhere"));
+        other.MapGet("/elsewhere", () => "Healthy");
+        await other.StartAsync(TestContext.Current.CancellationToken);
+        Assert.Equal((1, "", "\n"), await RunAsync(["health", "--" + S + "PrivatePort", $"{new Uri(other.Urls.Single()).Port}"]));
     }
 
     /// <summary>The service does not start with such a port. So the command does not ask on the usual one in its place, where something else could answer.</summary>

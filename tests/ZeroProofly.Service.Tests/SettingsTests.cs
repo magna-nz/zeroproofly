@@ -408,8 +408,12 @@ public class SettingsTests
         {
             IConfiguration With(string? path) => new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [S + "SecretsFolder"] = path }).Build();
             Assert.Equal(folder, ServiceSettings.SecretsFolder(With(folder)));
-            Assert.Equal($"ZeroProofly:Service:SecretsFolder is {folder}-missing, which is not a folder that this program can see.",
+            // A long name is cut short, like any value in a message, and a name of several lines is shown on one.
+            Assert.True(folder.Length > 40);
+            Assert.Equal($"ZeroProofly:Service:SecretsFolder is {folder[..40]}…, which is not a folder that this program can see.",
                 Assert.Throws<SettingException>(() => ServiceSettings.SecretsFolder(With(folder + "-missing"))).Message);
+            Assert.Equal("ZeroProofly:Service:SecretsFolder is no such  folder, which is not a folder that this program can see.",
+                Assert.Throws<SettingException>(() => ServiceSettings.SecretsFolder(With("no such\r\nfolder"))).Message);
             // With none named, the usual one is used where it is there.
             Assert.Equal(Directory.Exists("/run/secrets") ? "/run/secrets" : null, ServiceSettings.SecretsFolder(With(null)));
         }
@@ -477,6 +481,7 @@ public class SettingsTests
     [InlineData("/health")]
     [InlineData("/Health")]
     [InlineData("/openapi.yaml")]
+    [InlineData("/OpenAPI.yaml")]
     public void A_check_cannot_be_at_an_address_that_the_private_port_has(string path) =>
         Assert.Equal($"ZeroProofly:Service:Checks:age:Path is {path}, which the service's private port has for itself. Give the check another path.", Refusal(s => s[S + "Checks:age:Path"] = path));
 

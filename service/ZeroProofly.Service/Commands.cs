@@ -45,8 +45,12 @@ public static class Commands
         }
     }
 
-    /// <summary>The library's refusals name a setting too, so only the message is shown.</summary>
-    private static bool IsAboutSettings(Exception e) => e is SettingException or InvalidOperationException or ArgumentException or PlatformNotSupportedException or FormatException;
+    /// <summary>
+    /// The library's refusals name a setting too, so only the message is shown. The last three are a file of settings or of secrets that cannot be read:
+    /// their messages name the file, and show nothing that is in it.
+    /// </summary>
+    private static bool IsAboutSettings(Exception e) => e is SettingException or InvalidOperationException or ArgumentException or PlatformNotSupportedException or FormatException
+        or InvalidDataException or IOException or UnauthorizedAccessException;
 
     private static async Task<int> ServeAsync(string[] args, TextWriter error, BuildOptions? options, CancellationToken ct)
     {
@@ -104,13 +108,14 @@ public static class Commands
             using var configuration = ServiceApp.NewBuilder(args).Configuration;
             port = ServiceSettings.ReadPrivatePort(configuration);
         }
-        catch (Exception e) when (IsAboutSettings(e) || e is IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception e) when (IsAboutSettings(e))
         {
-            // Only a setting's own message, because another could hold what a file holds.
-            error.WriteLine($"The settings cannot be read. {(e is SettingException ? e.Message : e.GetType().Name + ".")}");
+            error.WriteLine($"The settings cannot be read. {e.Message}");
             return 1;
         }
-        using var http = new HttpClient { Timeout = HealthTimeout };
+        // Straight to this computer. A proxy that the environment names could answer in the service's place, or not at all, and only the service's own
+        // 200 is healthy, so no redirect is followed.
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = HealthTimeout };
         try
         {
             using var reply = await http.GetAsync($"http://127.0.0.1:{port}{ServiceApp.HealthPath}", ct);

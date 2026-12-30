@@ -162,6 +162,10 @@ public class ImageTests
 
         // Docker's own view, from the health check in the image. And the same command by hand.
         Assert.Equal((0, Healthy, ""), await Docker.TryAsync(["exec", site.Service, "/app/zeroproofly-verifier", "health"]));
+        // With a proxy in the environment, as Docker gives every container on a network that needs one. The command asks this computer and not the proxy.
+        const string Proxy = "http://127.0.0.1:9";
+        Assert.Equal((0, Healthy, ""), await Docker.TryAsync(
+            ["exec", "-e", $"HTTP_PROXY={Proxy}", "-e", $"http_proxy={Proxy}", "-e", $"ALL_PROXY={Proxy}", site.Service, "/app/zeroproofly-verifier", "health"]));
         using HttpClient server = new() { BaseAddress = new($"http://127.0.0.1:{site.PrivatePort}") }, proxy = new() { BaseAddress = new($"http://127.0.0.1:{site.PublicPort}") };
         Assert.Equal(Healthy, await server.GetStringAsync("/health"));
         // The image gives the API file that it was built with, and that is the one in this repository.

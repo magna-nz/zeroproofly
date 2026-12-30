@@ -165,7 +165,7 @@ public sealed partial class ServiceSettings
     {
         const string Usual = "/run/secrets";
         if (Text(configuration.GetSection(Section), "SecretsFolder") is not { } folder) return Directory.Exists(Usual) ? Usual : null;
-        return Directory.Exists(folder) ? folder : throw new SettingException($"{Section}:SecretsFolder is {folder}, which is not a folder that this program can see.");
+        return Directory.Exists(folder) ? folder : throw new SettingException($"{Section}:SecretsFolder is {Shown(folder)}, which is not a folder that this program can see.");
     }
 
     private static string? Text(IConfiguration section, string name) => section[name] is { } text && !string.IsNullOrWhiteSpace(text) ? text.Trim() : null;
@@ -326,6 +326,10 @@ public sealed partial class ServiceSettings
                 + "Name only the networks that the site's proxies are in.");
     }
 
-    /// <summary>A value that is not secret, cut short, for a message.</summary>
-    private static string Shown(string value) => value.Length <= 40 ? value : value[..40] + "…";
+    /// <summary>A value that is not secret, on one line and cut short, for a message.</summary>
+    private static string Shown(string value)
+    {
+        var line = string.Concat(value.Select(c => char.IsControl(c) ? ' ' : c));
+        return line.Length <= 40 ? line : line[..40] + "…";
+    }
 }

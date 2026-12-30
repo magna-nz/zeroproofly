@@ -63,11 +63,6 @@ public static class ServiceApp
         return bytes.ToArray();
     }
 
-    /// <summary>Reads the settings and makes the program. It does not listen until it is started.</summary>
-    /// <param name="args">More settings, as <c>--Name value</c>.</param>
-    /// <exception cref="SettingException">A setting of the service is missing or wrong.</exception>
-    /// <exception cref="InvalidOperationException">The library refused a key, a certificate or an issuer's text. The message names the setting.</exception>
-    /// <exception cref="PlatformNotSupportedException">Outside development, on anything but Linux x64, where real proofs cannot be checked.</exception>
     /// <summary>
     /// Every place that a setting can come from, in the order that the service reads them: <c>appsettings.json</c>, the environment, the command line, and
     /// last the folder of secrets. The command that asks about health reads its port from here too, or it would ask on another port than the service is on.
@@ -86,6 +81,11 @@ public static class ServiceApp
         return builder;
     }
 
+    /// <summary>Reads the settings and makes the program. It does not listen until it is started.</summary>
+    /// <param name="args">More settings, as <c>--Name value</c>.</param>
+    /// <exception cref="SettingException">A setting of the service is missing or wrong.</exception>
+    /// <exception cref="InvalidOperationException">The library refused a key, a certificate or an issuer's text. The message names the setting.</exception>
+    /// <exception cref="PlatformNotSupportedException">Outside development, on anything but Linux x64, where real proofs cannot be checked.</exception>
     public static WebApplication Build(string[] args, BuildOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(args);

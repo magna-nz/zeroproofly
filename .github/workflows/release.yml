@@ -97,7 +97,7 @@ jobs:
 
   # The verifier service's image, for sites that are not in .NET. It goes to GitHub's own registry with this run's own token, so no secret is stored.
   # It is the image that the service job of ci.yml built and tested, not a second build.
-  # The first time, the registry makes the package private. Make it public once, in the package's settings on GitHub.
+  # The package is public, as this repository is.
   image:
     needs: publish
     runs-on: ubuntu-latest

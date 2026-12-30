@@ -415,8 +415,10 @@ The owner asked for all three, and for the README's link. They take the place of
 - **It pushes the image that the tests ran,** not a second build. `ci.yml` keeps that image as a file when the release workflow calls it, in two steps with no pipe, so that an image that cannot be saved fails there and not after the packages are out. The job refuses an image whose labels name another commit or another version than the tag.
 - **The tags are the version, and `latest` for a version with no dash.** A preview does not become what people get who name no version. `latest` is the last one pushed, not the highest: a fix to an older version would move it back.
 - **It logs in with the run's own token,** and only that job may write packages. No key is stored anywhere.
-- **The first push makes a private package.** The owner makes it public once, in the package's settings on GitHub.
-- **Not run.** A workflow for tags cannot run before a tag. Its steps were run by hand on one computer, without the login and the push: the image with its labels, the file, the two refusals, and which tags a version gets.
+- **Before a release, its steps were run by hand on one computer,** without the login and the push: the image with its labels, the file, the two refusals, and which tags a version gets.
+- **The first release with the image was 0.4.0, on 30 December 2026.** [The package](https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier) is public, as the repository is. Nothing had to be set.
+- **The job's first run was refused.** The registry took the layers and the image, made the package, and then answered `denied`. Run again with "Re-run failed jobs", the job pushed `0.4.0` and `latest`. Our guess, which we did not look into: a package that the registry has just made is not ready for the next upload at once. A later release pushes to a package that is there.
+- **Checked afterwards with no login:** both tags name one image, for Linux x64, whose labels name the tag's commit and version 0.4.0. It was pulled and run, and the starter's script and its `check` step ran with it.
 - **Not done:** a rebuild on a schedule for security fixes in the base image, which [Decisions](#decisions) names as the cost of publishing, and a signature or a record of where the image was built.
 
 **The docs pages**, `docs/service*.html`

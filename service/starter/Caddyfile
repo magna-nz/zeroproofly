@@ -1,0 +1,18 @@
+# Caddy answers HTTPS for your site, fetches the certificate by itself, and sends the service's paths to the service. Everything else is your site's.
+# Write your host in place of shop.example. Its name must lead to this server, and ports 80 and 443 must be open, or Caddy gets no certificate.
+shop.example {
+	# Caddy has no limit of its own on the size of a request, so a wallet's answer, which can be larger than a megabyte, needs nothing here.
+
+	# /zeroproofly, and each check with what is under it. Not every path that starts with the same letters: /age-checked is your site's.
+	# A check that you add to appsettings.json needs its path here too.
+	@verifier path /zeroproofly/* /age-check /age-check/*
+	handle @verifier {
+		# Caddy puts the visitor's address into X-Forwarded-For, and drops what a visitor wrote there.
+		reverse_proxy verifier:8080
+	}
+
+	handle {
+		# Your site: its name on the network in compose.yaml, and its port.
+		reverse_proxy site:8000
+	}
+}

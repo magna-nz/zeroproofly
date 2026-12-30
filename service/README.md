@@ -2,7 +2,7 @@
 
 A site in any language can ask a visitor's wallet for a proof, such as a proof of being over 18, without writing any .NET. The verifier runs beside the site as a program of its own, in a container. The site adds a form to a page, and one route.
 
-**Preview, and not in a release.** The image is not published anywhere: you build it from this folder. Our own test wallet app answers it with real proofs, on an Android emulator, in [the Android test](../interop/android/README.md). Multipaz's own wallet app and the EU's app have answered it through Chrome, [by hand](../design/verifier-service.md#with-two-wallet-apps-and-chrome-by-hand-30-december-2026), in test builds on an emulator. No real phone has. No outside security expert has reviewed it. [SPEC.md section 14](../SPEC.md#14-a-verifier-that-runs-beside-the-app) has the rules, and [the design note](../design/verifier-service.md) the reasons.
+**Preview, and not in a release.** The first release that has the service publishes its image as `ghcr.io/magna-nz/zeroproofly-verifier`. Until then you build it from this folder. Our own test wallet app answers it with real proofs, on an Android emulator, in [the Android test](../interop/android/README.md). Multipaz's own wallet app and the EU's app have answered it through Chrome, [by hand](../design/verifier-service.md#with-two-wallet-apps-and-chrome-by-hand-30-december-2026), in test builds on an emulator. No real phone has. No outside security expert has reviewed it. [SPEC.md section 14](../SPEC.md#14-a-verifier-that-runs-beside-the-app) has the rules, and [the design note](../design/verifier-service.md) the reasons.
 
 ## How it fits
 
@@ -133,13 +133,52 @@ docker run --rm zeroproofly-verifier new-key shop.example
 
 ## For real visitors
 
-Build the image from the top of the repository. It is for `linux/amd64` only, because the library that checks proofs is. On an Apple computer it runs emulated, which is for trying it only.
+### The image
+
+Each release publishes the image, with the release's version as its tag, and `latest` for a release that is not a preview:
+
+```sh
+docker pull ghcr.io/magna-nz/zeroproofly-verifier:latest
+```
+
+Name a version in place of `latest` where you run it, so that an update is a step of your own. No release has the service yet. Until one has, build the image from the top of the repository:
 
 ```sh
 docker build --platform linux/amd64 -f service/Dockerfile -t zeroproofly-verifier .
 ```
 
-Then it needs:
+It is for `linux/amd64` only, because the library that checks proofs is. On an Apple computer it runs emulated, which is for trying it only.
+
+### The starter
+
+[starter](starter) is a folder to copy to one Linux x64 server. It runs the service, Redis and Caddy with Docker Compose, beside your site. You fill in two files, and a script makes what is secret:
+
+1. **`appsettings.json`**: your site's address, your checks, and whom you trust. It has the settings of the table above, with each `__` as a level of JSON. As it comes, it has one check, for over 18, and trusts the issuers on the EU's list.
+2. **`Caddyfile`**: your host, and where your site is. A check that you add needs its path here too.
+3. **`./new-secrets.sh shop.example`**, once, with your host. It writes `.env`: what your site's server sends to read a result, the store's password, and the service's key. Only you can read the file. Keep it out of source control.
+4. **`docker compose run --rm --no-deps verifier check`** says which setting is wrong, if one is.
+5. **`docker compose up -d`**.
+
+```sh
+cp -r service/starter shop && cd shop
+# Fill in appsettings.json and Caddyfile. Then:
+./new-secrets.sh shop.example
+docker compose run --rm --no-deps verifier check
+docker compose up -d
+```
+
+- **With an image that you built**, set `ZEROPROOFLY_IMAGE` to its name before steps 3 to 5.
+- **Your site's server** reads results at `http://verifier:8081`, and sends `ZEROPROOFLY_SECRET` from `.env`. `compose.yaml` shows where a site that runs there too goes.
+- **The key's certificate lasts a year.** Before then, make the next one with `docker compose run --rm --no-deps verifier new-key shop.example --replacement`. In `.env`, put each of its two texts after the one in use, with a space between them.
+- **A setting in `compose.yaml` or `.env` is used and not the same one in `appsettings.json`.** So keep each setting in one place.
+- **A variable that your shell has is used and not the one in `.env`.** If you tried the example in the same shell, run `unset ZEROPROOFLY_SECRET` first.
+- **Only Caddy can be reached from outside**, on ports 80 and 443. The service's port 8081 and Redis are on the network of the three alone.
+
+`StarterTests` copy the folder, fill it in for `localhost`, and do these five steps with the built image. They also run the script with each of its steps failing: it then writes nothing.
+
+### By hand
+
+Without the starter, the service needs:
 
 - **A key**, from `new-key`, for the site's host. Keep the key secret.
 - **Redis** 6.2 or later, or Valkey, with the `noeviction` policy, a password, and TLS wherever others share the network. The service says that it is not healthy with another policy.

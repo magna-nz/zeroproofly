@@ -403,3 +403,90 @@ The same day, the debug build also answered the `av://` link, with a credential 
 **On a real phone**, the released EU app answered the `av://` link, and Multipaz's normal wallet app answered an `openid4vp://` link with a proof. This API did not work there, because Play services could not read its own store of credentials. [The details.](design/eu-age-trust.md#both-wallets-on-a-real-phone-28-december-2026)
 
 **Not tested:** this API working on a real phone, or in any real browser but Chrome on Android, `openid4vp-v1-signed` in a real browser, and an EU issuer in production, such as Denmark's AltID.
+
+## 14. A verifier that runs beside the app
+
+> **Proposed, not built.** Nothing in this section is in a release, and none of its rules has a test yet. It is here to be reviewed.
+
+A site in any language can use a verifier that runs as a program of its own, for example in a container. Here the **service** is that program, and the **app** is the site that needs the fact. What a wallet or a browser sees stays as sections 7 and 13 say. This section adds only how the result gets from the service to the app. **This part is ours**, not a standard.
+
+### One origin, two listeners
+
+- The service **must** be served under the app's own origin. The app's proxy sends it `/zeroproofly/...` and each check's path with everything under it, and sends everything else to the app. A subdomain or another address does not work, because the session cookie, the `Sec-Fetch-Site` checks and the origin in the transcripts (section 13) all need one origin.
+- The origin, the checks and their return paths **must** come from the service's settings, never from a request.
+- The service has a **public** listener, which the proxy calls, and a **private** one, which only the app's server calls. The private one **must not** be reachable from the internet.
+- The service **must** limit how often each visitor may call it, as section 10 asks of an app. It takes a visitor's address from the proxy's header only when the call comes from a proxy that its settings name.
+- The app **must not** set or change a cookie whose name starts with `__Host-zeroproofly`.
+
+### A check
+
+Each check in the settings has a path, such as `/age-check`, a policy (section 9) and a **return path**, such as `/age-checked`, which is a page of the app. A return path **must** start with one `/`, and have no `?`, `#`, `\` or control character. It is not under `/zeroproofly/` or a check's path.
+
+The app's page starts a check as section 13 says, with a form that posts to the check's path. The service does the rest, up to reading the result (section 7).
+
+### Handing over the result
+
+Reading the result uses it up. The service then:
+
+1. Makes a **code** of 32 random bytes.
+2. Saves the result for 2 minutes, under a hash of the code, the browser's session and the check's path. An earlier one of that session is dropped.
+3. Sends the browser to the return path, with `303` and `?code=...`.
+
+It does this for a result that failed too, so that the app can tell the visitor. A browser with no session has no result, and is sent to the return path with no code.
+
+The app's server then asks on the private listener:
+
+```
+POST /zeroproofly/result
+Authorization: Bearer <secret>
+Content-Type: application/json
+
+{"check":"/age-check","code":"...","session":"<the value of the cookie __Host-zeroproofly>"}
+```
+
+```json
+{"valid":true,"failure":null,"relay_protected":true,
+ "facts":[{"doctype":"eu.europa.ec.av.1","namespace":"eu.europa.ec.av.1","element":"age_over_18","issuer_id":"https://bank.example"}]}
+```
+
+`failure` is null for a yes. Otherwise it is the failure's name, such as `Declined` or `CheckUnavailable`, and `facts` is empty. The reply holds what a result holds (section 7), and nothing else.
+
+The service **must**:
+
+- Answer `404` to this address on the public listener.
+- Answer `401` without the secret, before it reads the body. The secret is 32 random bytes or more, in base64, and is compared in constant time. There may be two at once, so that it can be replaced.
+- Give a result once. After that, and after the 2 minutes, the reply is `{"valid":false,"failure":"NotAnswered","relay_protected":false,"facts":[]}`.
+- Give the same reply for a wrong code, session or check. Those leave an unread result in place.
+- Read the body by the rules of section 5, up to 1 KiB, and answer `400` to anything else.
+- Keep the code and the session only as a hash, and never log them or the secret (section 10).
+- Send the redirect and the reply with `Cache-Control: no-store`, and the redirect with `Referrer-Policy: no-referrer`.
+
+The app **must**:
+
+- Ask from its server, never from a page. The secret never goes to a browser.
+- Name the check that this return path is for. The name comes from the app's own code, not from the request. Otherwise a proof of one fact could pass for another.
+- Send the cookie's value as the browser sent it. The name is exactly `__Host-zeroproofly`. One in other letters, such as `__host-zeroproofly`, is another cookie, which a subdomain could have set.
+- Take only `"valid":true` as a yes. Any other reply, an error or no reply is a no.
+- Keep what it decides in its own session. The result cannot be read again.
+- Reach the private listener over a network that only it and the service use, or over TLS that it checks.
+
+| Part | What it stops |
+|---|---|
+| The code works once | An address that was logged or passed on gives nothing later |
+| The session | A code that reaches another browser gives nothing there |
+| The check's path | A proof that someone is over 18 passing where over 65 is needed |
+| The private listener and the secret | A stranger reading results |
+
+### Not offered
+
+- A QR code for another device. Nothing here waits for a phone, so `relay_protected` is true in every valid reply. It is there so that an app need not change if this is added.
+- Pages of the app's own that start a proof, as `BrowserProofs` allows.
+- One service for several origins.
+
+### What this adds to the known limits
+
+| Limit | What helps |
+|---|---|
+| **The app believes whatever answers at the private address.** Someone who can answer there can say yes to everyone | A network that only the app and the service use |
+| **The code is in an address**, so the proxy's log may keep it | Alone it gives nothing: it needs the session too, and works once |
+| **The app's server sees the session cookie.** It could before, as it is on the same origin | The cookie holds only a random number, which ties a browser to a check |

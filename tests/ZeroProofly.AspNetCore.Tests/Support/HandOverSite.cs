@@ -49,9 +49,11 @@ internal sealed class HandOverSite : IAsyncDisposable
         MdocClaim[]? trustedFor = null, ITransactionStore? store = null, Action<WebApplication>? map = null)
     {
         secrets ??= [NewSecret()];
-        // The private port must be known before the site starts. It is bound here once, and the web server listens on this same socket, so that the port is never
-        // free in between: the public listener starts first, on any free port, and other tests look for free ports too.
+        // The private port must be known before the site starts. It is bound here once, and the web server gets this same socket, so that the port is never free
+        // in between: the public listener starts first, on any free port, and other tests look for free ports too. It listens at once, because on Linux another
+        // socket can still take a port that is only bound.
         var privateSocket = SocketTransportOptions.CreateDefaultBoundListenSocket(new IPEndPoint(IPAddress.Loopback, 0));
+        privateSocket.Listen();
         var privatePort = ((IPEndPoint)privateSocket.LocalEndPoint!).Port;
         var (builder, logs) = LiveApp.CreateBuilder("Production");
         builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, privatePort)); // Plain HTTP, as on a network that only the app and the verifier use.

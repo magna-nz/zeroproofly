@@ -1,0 +1,68 @@
+# The verifier service beside a small shop, on one computer: Caddy answers HTTPS, and sends the service's paths to the service.
+#
+#   export ZEROPROOFLY_SECRET=$(openssl rand -base64 32)
+#   docker compose up --build
+#
+# Then open https://localhost:8443. Caddy makes its own certificate, so the browser warns once.
+#
+# This is for trying how the parts fit, and for the test that drives it. It runs in development: the proofs are pretend, and the key is a throwaway
+# one. No wallet on a phone can answer it, and it says nothing about a real person. ../README.md says what a real one needs.
+name: zeroproofly-example
+
+services:
+  # The site's proxy. It has a fixed address, because the service must be told which address may say who a visitor is.
+  caddy:
+    image: caddy:2.10-alpine
+    ports: ["127.0.0.1:8443:8443"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
+    networks:
+      site: { ipv4_address: 172.30.14.2 }
+    depends_on: [verifier, shop]
+
+  # The site. One file of PHP, run by PHP's own web server, which is for trying things only.
+  shop:
+    image: php:8.4-cli-alpine
+    command: ["php", "-S", "0.0.0.0:8000", "/shop/index.php"]
+    user: nobody
+    volumes: ["./shop:/shop:ro"]
+    environment:
+      # The service's private port. Only the shop's server calls it. Nothing publishes it.
+      VERIFIER: http://verifier:8081
+      VERIFIER_SECRET: ${ZEROPROOFLY_SECRET:?Make a secret first. The top of compose.yaml says how.}
+    networks: [site]
+
+  verifier:
+    image: zeroproofly-verifier
+    build: { context: ../.., dockerfile: service/Dockerfile }
+    # The proof checker runs on Linux x64 only. On another kind of computer this runs emulated.
+    platform: linux/amd64
+    # Always set a limit. A proof check needs up to 200 MB, and the service works out from the limit how many it may check at once.
+    mem_limit: 1g
+    environment:
+      # Only for trying it: pretend proofs and a throwaway key. Leave this out for real visitors.
+      ASPNETCORE_ENVIRONMENT: Development
+      ZeroProofly__Service__Address: https://localhost:8443
+      ZeroProofly__Service__Secret: ${ZEROPROOFLY_SECRET:?Make a secret first. The top of compose.yaml says how.}
+      ZeroProofly__Service__Redis: redis:6379
+      ZeroProofly__Service__Proxies: 172.30.14.2
+      ZeroProofly__Service__Checks__age__Path: /age-check
+      ZeroProofly__Service__Checks__age__Return: /age-checked
+      ZeroProofly__Service__Checks__age__Fact: age_over_18
+      # The EU's test issuers, which give a credential to anyone. For real visitors: live.
+      ZeroProofly__Service__EuAgeList: test
+    networks: [site]
+    depends_on: [redis]
+
+  # The service keeps nothing itself. Redis must not throw anything away to make room, and the service says that it is not healthy if Redis would.
+  # Only this network reaches this one. For real visitors it also needs a password, and TLS wherever others share the network.
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--maxmemory-policy", "noeviction"]
+    networks: [site]
+
+networks:
+  # Only the site and the service are on it. In a real one, the internet must not reach the service's port 8081.
+  site:
+    ipam:
+      # The others get their addresses from the upper half, so that none of them takes Caddy's.
+      config: [{ subnet: 172.30.14.0/24, ip_range: 172.30.14.128/25 }]

@@ -253,6 +253,32 @@ public class HostingTests
         Assert.Contains(TimeSpan.FromSeconds(30), clock.Timers);
     }
 
+    /// <summary>
+    /// A body that the web server cannot read, such as a chunk whose size is not a number, is the sender's mistake, like one that is too large or too
+    /// slow. It is refused with a 400, and it is no failure of the app: anyone can send one, and each would otherwise be an error in the app's log.
+    /// </summary>
+    [Theory]
+    [InlineData("id.example", "ZZ")]
+    [InlineData("shop.example", "ZZ")]
+    // Larger than any number. The web server fails on this one in another way.
+    [InlineData("id.example", "FFFFFFFFFFFFFFFFFF")]
+    [InlineData("shop.example", "FFFFFFFFFFFFFFFFFF")]
+    public async Task A_body_that_the_web_server_cannot_read_is_refused_and_is_no_failure(string host, string size)
+    {
+        await using var app = await LiveApp.StartAsync();
+        using var http = app.Browser();
+        var path = host == "id.example" ? "/token" : await AnswerPathAsync(http, await LiveApp.PostAsync(http, "/ask?flow=SameDevice"));
+        await using var connection = await StartRequestAsync(app,
+            $"POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/x-www-form-urlencoded\r\nTransfer-Encoding: chunked\r\n\r\n{size}\r\ngrant_type=x\r\n0\r\n\r\n");
+        using var reader = new StreamReader(connection, Encoding.ASCII);
+        var answer = await reader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.StartsWith("HTTP/1.1 400 ", answer);
+        Assert.Contains("""{"error":"invalid_request"}""", answer);
+        foreach (var level in new[] { LogLevel.Error, LogLevel.Critical }) Assert.Empty(app.Logs.From(level));
+        Assert.DoesNotContain("An unhandled exception", app.Logs.All);
+    }
+
     [Fact]
     public async Task An_unfinished_batch_request_is_given_up_too_and_the_token_still_works()
     {
@@ -475,7 +501,7 @@ public class HostingTests
     public void Only_these_types_are_public()
     {
         Assert.Equal(["AuthoritySetup", "IssuerHosting", "IssuerSetup"], typeof(IssuerHosting).Assembly.GetExportedTypes().Select(t => t.Name).Order());
-        Assert.Equal(["BrowserProofs", "VerifierHosting", "VerifierSetup"], typeof(VerifierHosting).Assembly.GetExportedTypes().Select(t => t.Name).Order());
+        Assert.Equal(["BrowserProofs", "HandOverOptions", "VerifierHosting", "VerifierSetup"], typeof(VerifierHosting).Assembly.GetExportedTypes().Select(t => t.Name).Order());
     }
 
     /// <summary>Sends exactly this text, which HttpClient would not.</summary>

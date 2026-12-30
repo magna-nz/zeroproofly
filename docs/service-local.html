@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up for Local · Verifier as a service · ZeroProofly</title>
+<meta name="description" content="Run the ZeroProofly verifier service's example on your own computer, with Docker.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#steps">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+<li><a href="what-people-see.html">What people see</a></li>
+<li><a href="science.html">The science</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><span class="nav-sub-label">Where to start</span><ul class="start-nav">
+<li><a href="start-eu-issuer.html">Issuing to the EU's age app</a></li>
+<li><a href="start-issuer.html">Issuing to a Multipaz wallet</a></li>
+<li><a href="start-eu-verifier.html">Accepting the EU's age app</a></li>
+<li><a href="start-verifier.html">Accepting a Multipaz wallet</a></li>
+</ul></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><span class="nav-sub-label">Verifier as a service</span><ul class="start-nav">
+<li><a href="service.html">Overview</a></li>
+<li><a href="service-local.html" aria-current="page">Set up for Local</a><ul class="sub-nav"><li><a href="#steps">Steps</a></li><li><a href="#limits">What it cannot do</a></li></ul></li>
+<li><a href="service-production.html">Set up for Production</a></li>
+<li><a href="service-site.html">Add to your site</a></li>
+<li><a href="service-endpoints.html">Endpoints</a></li>
+<li><a href="service-api.html">API</a></li>
+</ul></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="steps">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Verifier as a service</div>
+<h1>Set up for Local <a class="anchor" href="#steps" aria-label="Link to this section">#</a></h1>
+<p class="lede">Run the example on your own computer. You need Docker.</p>
+<ol>
+<li>Clone <a href="https://github.com/magna-nz/zeroproofly">the repository</a>.</li>
+<li>Make a secret, and start the example. The first start builds the image, which takes a few minutes.</li>
+<li>Open <code>https://localhost:8443</code>. The browser warns once, because Caddy makes its own certificate.</li>
+</ol>
+<p>It starts four containers: a small shop in PHP, Caddy, Redis and the service. The files are in <a href="https://github.com/magna-nz/zeroproofly/tree/main/service/examples">service/examples</a>.</p>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Start it</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">cd service/examples
+export ZEROPROOFLY_SECRET=$(openssl rand -base64 32)
+docker compose up --build</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Stop it</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">docker compose down</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="limits">
+<div class="row">
+<div class="prose">
+<h2>What it cannot do <a class="anchor" href="#limits" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong>No wallet on a phone can answer it.</strong> The example runs in development: its proofs are pretend, and its key is a throwaway one.</li>
+<li><strong>The button leads nowhere on your computer.</strong> It opens a link for a wallet, and a computer has none.</li>
+</ul>
+<p>So it shows how the parts fit, and <a href="https://github.com/magna-nz/zeroproofly/blob/main/service/examples/shop/index.php">what a site's code looks like</a>. The repository's tests start these same files, and a pretend wallet takes a visitor to a yes.</p>
+<p>For a real wallet, <a href="service-production.html">set up for production</a>. Never set <code>Development</code> there: anyone would pass.</p>
+</div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="service.html"><span>Previous</span>Overview</a><a class="next" href="service-production.html"><span>Next</span>Set up for Production</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

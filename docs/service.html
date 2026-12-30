@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview · Verifier as a service · ZeroProofly</title>
+<meta name="description" content="What the ZeroProofly verifier service is, and where it runs: a container beside a site in any language.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#about">Skip to content</a>
+<header class="topbar">
+<img src="mark.svg" alt="">
+<a class="title" href="index.html">ZeroProofly</a>
+<span class="sub">Documentation</span>
+<span class="spacer"></span>
+<a class="toplink extra" href="https://github.com/magna-nz/zeroproofly/blob/main/SPEC.md">Specification</a>
+<a class="toplink" href="https://github.com/magna-nz/zeroproofly">GitHub</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="pages">Menu</button>
+</header>
+<div class="layout">
+<nav class="sidebar" id="pages" aria-label="Pages">
+<div class="nav-group"><ul>
+<li><a href="index.html">Introduction</a></li>
+<li><a href="how-it-works.html">How it works</a></li>
+<li><a href="what-people-see.html">What people see</a></li>
+<li><a href="science.html">The science</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Getting started</p><ul>
+<li><a href="install.html">Your first proof</a></li>
+<li><span class="nav-sub-label">Where to start</span><ul class="start-nav">
+<li><a href="start-eu-issuer.html">Issuing to the EU's age app</a></li>
+<li><a href="start-issuer.html">Issuing to a Multipaz wallet</a></li>
+<li><a href="start-eu-verifier.html">Accepting the EU's age app</a></li>
+<li><a href="start-verifier.html">Accepting a Multipaz wallet</a></li>
+</ul></li>
+<li><a href="testing.html">Testing without a phone</a></li>
+<li><a href="going-live.html">Going live</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Guides</p><ul>
+<li><a href="issuer.html">Issuing</a></li>
+<li><a href="site.html">Asking for a proof</a></li>
+<li><a href="checking.html">Checking the proofs</a></li>
+<li><span class="nav-sub-label">Verifier as a service</span><ul class="start-nav">
+<li><a href="service.html" aria-current="page">Overview</a><ul class="sub-nav"><li><a href="#about">What it is</a></li><li><a href="#network">Where it runs</a></li><li><a href="#next">Next</a></li></ul></li>
+<li><a href="service-local.html">Set up for Local</a></li>
+<li><a href="service-production.html">Set up for Production</a></li>
+<li><a href="service-site.html">Add to your site</a></li>
+<li><a href="service-endpoints.html">Endpoints</a></li>
+<li><a href="service-api.html">API</a></li>
+</ul></li>
+<li><a href="facts.html">Facts of your own</a></li>
+<li><a href="trust.html">Trust lists</a></li>
+</ul></div>
+<div class="nav-group"><p class="nav-label">Reference</p><ul>
+<li><a href="security.html">Security and limits</a></li>
+<li><a href="standards.html">Standards</a></li>
+<li><a href="status.html">Status</a></li>
+</ul></div>
+</nav>
+<main class="main">
+<section class="section" id="about">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">Verifier as a service</div>
+<h1>Overview <a class="anchor" href="#about" aria-label="Link to this section">#</a></h1>
+<p class="lede">The verifier as a container that runs beside your site. Your site can be in any language. It adds a form to a page, and one route.</p>
+<ol>
+<li>The form posts to a check's path, such as <code>/age-check</code>.</li>
+<li>The service asks the visitor's wallet, checks the proof, and sends the browser back to your site with a code.</li>
+<li>Your site's server asks the service for the result, once, with the code and a secret.</li>
+</ol>
+<p>It is the same verifier as in <a href="site.html">Asking for a proof</a>. It is a verifier only: there is no issuer in a container.</p>
+<div class="note"><p><strong>Preview, and not in a release.</strong> No image is published yet, so you build it from the repository. It has been tested with wallet apps on Android emulators, and not on a real phone. Nobody outside the project has reviewed it.</p></div>
+</div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">The parts</span><span class="cb-lang">text</span></div><pre><code class="language-text">visitor's browser and wallet
+     |  HTTPS, your site's own address
+ your proxy     (the only public part)
+     |
+     +-- /zeroproofly/... and /age-check...
+     |        -&gt; the service, port 8080
+     |
+     +-- everything else
+              -&gt; your site
+                    |  asks for the result
+           the service, port 8081
+                    |
+                  Redis</code></pre></div></div>
+</div>
+</section>
+<section class="section" id="network">
+<div class="row">
+<div class="prose">
+<h2>Where it runs <a class="anchor" href="#network" aria-label="Link to this section">#</a></h2>
+<p>In a private network, beside your site. <strong>Only your proxy is public.</strong></p>
+<ul>
+<li><strong>Your proxy</strong> sends <code>/zeroproofly/...</code> and each check's path to port 8080, and everything else to your site. The service must be under your site's own address. A subdomain does not work.</li>
+<li><strong>Port 8080</strong> is for your proxy only.</li>
+<li><strong>Port 8081</strong> is for your site's server only. Never let the internet reach it.</li>
+<li><strong>Redis</strong> is for the service only, with a password. It holds each check between its steps.</li>
+<li><strong>Outgoing HTTPS</strong> is needed only if you trust <a href="trust.html">the EU's list</a>, which the service fetches.</li>
+</ul>
+<p>One service is for one site. More than one copy can run, with one Redis between them.</p>
+</div>
+</div>
+</section>
+<section class="section" id="next">
+<div class="row">
+<div class="prose">
+<h2>Next <a class="anchor" href="#next" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><a href="service-local.html">Set up for Local</a>: run the example on your computer.</li>
+<li><a href="service-production.html">Set up for Production</a>: run it on your server.</li>
+<li><a href="service-site.html">Add to your site</a>: the form, and the one route.</li>
+<li><a href="service-endpoints.html">Endpoints</a>: every address on both ports.</li>
+<li><a href="service-api.html">API</a>: what your site's server calls, with each reply.</li>
+</ul>
+</div>
+</div>
+</section>
+<nav class="pager" aria-label="Previous and next page"><a class="prev" href="checking.html"><span>Previous</span>Checking the proofs</a><a class="next" href="service-local.html"><span>Next</span>Set up for Local</a></nav>
+<footer class="site-foot">
+<p>ZeroProofly is a preview, and nobody outside the project has reviewed it. Source and issues are at <a href="https://github.com/magna-nz/zeroproofly">github.com/magna-nz/zeroproofly</a>. Free to use under the <a href="https://github.com/magna-nz/zeroproofly/blob/main/LICENSE">MIT licence</a>.</p>
+</footer>
+</main>
+</div>
+<script src="site.js"></script>
+</body>
+</html>

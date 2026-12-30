@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <!-- To read service/openapi.yaml in the test that checks the service against it. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
+    <ProjectReference Include="../../service/ZeroProofly.Service/ZeroProofly.Service.csproj" />
+    <!-- A bank, for the pretend wallet to collect from. -->
+    <ProjectReference Include="../../src/ZeroProofly.Issuer.AspNetCore/ZeroProofly.Issuer.AspNetCore.csproj" />
+    <ProjectReference Include="../../src/ZeroProofly.Testing/ZeroProofly.Testing.csproj" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

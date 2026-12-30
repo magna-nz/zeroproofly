@@ -1,0 +1,3 @@
+# Everything that is secret. new-secrets.sh makes it.
+.env
+.env.new

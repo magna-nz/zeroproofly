@@ -1,7 +1,7 @@
-# Publishes the NuGet packages. To release:
+# Publishes the NuGet packages, and the verifier service's image. To release:
 #   1. Merge a pull request that sets <Version> in Directory.Build.props, such as 0.1.0-preview.1.
 #   2. Tag that commit on main v0.1.0-preview.1, and push the tag.
-#   3. Approve the publish job, when GitHub asks.
+#   3. Approve the publish job, when GitHub asks. The image is pushed after the packages, so this approves both.
 # If it stops halfway, choose "Re-run failed jobs", so that it goes on with the same packages.
 name: release
 
@@ -30,6 +30,8 @@ jobs:
   test:
     needs: version
     uses: ./.github/workflows/ci.yml
+    with:
+      keep-image: true # For the image job below.
 
   pack:
     needs: test
@@ -92,6 +94,43 @@ jobs:
           push() { dotnet nuget push "$@" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate; }
           for package in packages/*.nupkg; do push "$package" --no-symbols; done
           for symbols in packages/*.snupkg; do push "$symbols"; done
+
+  # The verifier service's image, for sites that are not in .NET. It goes to GitHub's own registry with this run's own token, so no secret is stored.
+  # It is the image that the service job of ci.yml built and tested, not a second build.
+  # The first time, the registry makes the package private. Make it public once, in the package's settings on GitHub.
+  image:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    env:
+      IMAGE: ghcr.io/magna-nz/zeroproofly-verifier # A registry takes lower case only.
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+      - name: Refuse an image of another commit or version
+        run: |
+          docker load --input image.tar.gz
+          label() { docker image inspect --format "{{ index .Config.Labels \"org.opencontainers.image.$1\" }}" zeroproofly-verifier:ci; }
+          [ "$(label revision)" = "$GITHUB_SHA" ] || { echo "::error::The image was built from commit $(label revision), and not from this one."; exit 1; }
+          [ "$(label version)" = "${GITHUB_REF_NAME#v}" ] || { echo "::error::The image says version $(label version), and the tag says ${GITHUB_REF_NAME#v}."; exit 1; }
+      - name: Push the image
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          docker tag zeroproofly-verifier:ci "$IMAGE:$version"
+          docker push "$IMAGE:$version"
+          # A version with a dash is a prerelease, as for the notes below. It does not become what people get who name no version.
+          # latest is the last one pushed, not the highest. After a fix to an older version, or this job run again for one, move it back by hand.
+          if [[ "$version" != *-* ]]; then
+            docker tag zeroproofly-verifier:ci "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi
+          echo "Pushed \`$(docker image inspect --format '{{ index .RepoDigests 0 }}' "$IMAGE:$version")\` as $version." >> "$GITHUB_STEP_SUMMARY"
 
   notes:
     needs: publish

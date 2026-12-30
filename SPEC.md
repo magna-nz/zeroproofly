@@ -403,3 +403,106 @@ The same day, the debug build also answered the `av://` link, with a credential 
 **On a real phone**, the released EU app answered the `av://` link, and Multipaz's normal wallet app answered an `openid4vp://` link with a proof. This API did not work there, because Play services could not read its own store of credentials. [The details.](design/eu-age-trust.md#both-wallets-on-a-real-phone-28-december-2026)
 
 **Not tested:** this API working on a real phone, or in any real browser but Chrome on Android, `openid4vp-v1-signed` in a real browser, and an EU issuer in production, such as Denmark's AltID.
+
+## 14. A verifier that runs beside the app
+
+> **Built, and not in a release.** The hand-over is built in `ZeroProofly.Verifier.AspNetCore`, and the service in `service/ZeroProofly.Service`. Each rule here that is put on the service has a test: `HandOverTests` and `HandOverAttackTests` for a check and the hand-over, and `ServiceTests`, `ServiceAttackTests`, `SettingsTests`, `VisitorAddressTests`, `FailureTests`, `RedisTests` and `ProxyTests` for the two listeners, the settings, the rate limit, the proxy's header and what a failure may say. `service/Dockerfile` builds the container image that the service runs in. `ImageTests` start that image as for real visitors, and `ExampleTests` start the example in `service/examples`, where a shop in PHP follows the rules for the app below. `StarterTests` start the files in `service/starter`, which are for real visitors. `service/openapi.yaml` describes what the app's server calls, and `ApiFileTests` check the service's real replies against it. In `interop/android`, a test wallet app on an Android emulator answers the service's image with real proofs. Two wallet apps of others have answered it through Chrome, by hand, in test builds on an emulator. No real phone has. Nothing in this section is in a release, and the image is not published.
+
+A site in any language can use a verifier that runs as a program of its own, for example in a container. Here the **service** is that program, and the **app** is the site that needs the fact. What a wallet or a browser sees stays as sections 7 and 13 say. This section adds only how the result gets from the service to the app. **This part is ours**, not a standard.
+
+### One origin, two listeners
+
+- The service **must** be served under the app's own origin. The app's proxy sends it `/zeroproofly/...` and each check's path with everything under it, and sends everything else to the app. A subdomain or another address does not work, because the session cookie, the `Sec-Fetch-Site` checks and the origin in the transcripts (section 13) all need one origin.
+- The origin, the checks and their return paths **must** come from the service's settings, never from a request. A setting that is missing or not allowed **must** stop the service from starting.
+- The service has a **public** listener, which the proxy calls, and a **private** one, which only the app's server calls. The private one **must not** be reachable from the internet. It also says whether the service is healthy, at `GET /health`, and gives a description of its own addresses, at `GET /openapi.yaml`. Each of these two answers `GET` only, and `405` to any other method.
+- What one listener answers **must not** exist on the other. An address for browsers and wallets answers `404` on the private listener, as the private addresses do on the public one. The private listener has no rate limit, so nothing that a visitor can call may be there.
+- The service **must** limit how often each visitor may call it, as section 10 asks of an app. It takes a visitor's address from the proxy's header only when the call comes from a proxy that its settings name. The header is `X-Forwarded-For`, and the visitor is the last address in it that is not a named proxy's. So an address that a visitor writes into the header changes nothing. With no proxy named, the header is not read.
+- Settings that name every address as a proxy **must** stop the service from starting. So **must** settings that name far more addresses than a site's proxies can have: a network wider than `/8` for IPv4 or `/7` for IPv6, or networks that together hold more than one in 16 of all IPv4 addresses, or of all IPv6 addresses. `0.0.0.0/1 128.0.0.0/1` names every address too, and so do 256 networks of `/8`. All private networks together, `10.0.0.0/8` and `fc00::/7` among them, are far below this.
+- An IPv4 address can be written as an IPv6 one, `::ffff:10.0.0.5`, and a listener on every address gets an IPv4 caller in that form. The service **must** read it as the IPv4 address that it is: in the settings, as the caller, and in the header. An IPv6 network **must not** hold an IPv4 address, however it is written.
+- A request that the web server cannot read is the caller's mistake, on both listeners: a body in chunks with a size that is not a number, for example. The service **must** answer `400`, read nothing more on that connection, and write no error to its log for it. Anyone can send such a request, on the public listener with no secret and no cookie.
+- The app **must not** set or change a cookie whose name starts with `__Host-zeroproofly`.
+
+### A check
+
+Each check in the settings has a path, such as `/age-check`, a policy (section 9) and a **return path**, such as `/age-checked`, which is a page of the app.
+
+- A return path **must** start with one `/`, and have no `?`, `#`, `\`, `%`, space, control character or character outside ASCII. No part of it is empty, `.` or `..`, as in `/a//b` or `/a/../b`. It is not `/zeroproofly`, a check's path, or under either.
+- A path is compared as it is written, so it **must not** have another way of being read. A browser takes out a part that is `.` or `..`, many proxies take out an empty part, and a `%` can stand for any character. So `/x/../age-check` and `/%61ge-check` are refused, and so is every other `%`: a page whose address needs one cannot be a return path.
+- A check's path follows the same rules. It also has no part such as `{id}`, does not end with `/`, and is not another check's path, under one or over one. It is not `/health` or `/openapi.yaml` either, in any case of letters, because the private listener has those. The app names a check by exactly this text.
+- Each check **must** have a return path of its own. The app knows which check a result is for only by the page that the visitor came back to.
+- Paths are compared without regard to letter case, as addresses are matched.
+
+The app's page starts a check as section 13 says, with a form that posts to the check's path. The service does the rest, up to reading the result (section 7).
+
+### Handing over the result
+
+Reading the result uses it up. The service then:
+
+1. Makes a **code** of 32 random bytes, written in base64url with no padding.
+2. Saves the result for 2 minutes, under a hash of the code, the browser's session and the check's path. An earlier one of that session is dropped.
+3. Sends the browser to the return path, with `303` and `?code=...`.
+
+It does this for an answer that failed too, such as `Declined` or `UntrustedIssuer`, so that the app can tell the visitor.
+
+`NotAnswered` is not an answer. Nothing was read: the response code was wrong or was used before, the proof belongs to another check, or the browser has no session. The service **must not** save anything then. It sends the browser to the return path with no code, where the app has nothing to ask for. A browser whose result could not be saved is sent there with no code too.
+
+Saving drops the session's earlier result, so a finish with nothing to show would otherwise lose a result that the app has not read yet. Any site can cause such a finish. It cannot post to the last step itself, but it can send the visitor to `/zeroproofly/return`, whose script then posts from the app's own origin. So can a visitor who goes back a page, or a browser that sends the last step twice. With this rule, only an answer to the session's own request drops the session's earlier result.
+
+The app's server then asks on the private listener:
+
+```
+POST /zeroproofly/result
+Authorization: Bearer <secret>
+Content-Type: application/json
+
+{"check":"/age-check","code":"...","session":"<the value of the cookie __Host-zeroproofly>"}
+```
+
+```json
+{"valid":true,"failure":null,"relay_protected":true,
+ "facts":[{"doctype":"eu.europa.ec.av.1","namespace":"eu.europa.ec.av.1","element":"age_over_18","issuer_id":"https://bank.example"}]}
+```
+
+`failure` is null for a yes. Otherwise it is the failure's name, such as `Declined` or `CheckUnavailable`, and `facts` is empty. The reply holds what a result holds (section 7), and nothing else.
+
+The service **must**:
+
+- Answer `404` to this address on the public listener, to every method. Which listener a call came in on is read from the connection's own port, never from the `Host` header or a forwarded header, which the caller chooses.
+- Answer `401` without the secret, before it reads the body. The secret is 32 random bytes or more, in base64, and is compared in constant time. There may be two at once, so that it can be replaced. A request with two `Authorization` headers has no secret.
+- Give a result once. After that, and after the 2 minutes, the reply is `{"valid":false,"failure":"NotAnswered","relay_protected":false,"facts":[]}`.
+- Give the same reply for a wrong code, session or check. Those leave an unread result in place.
+- Read the body by the rules of section 5, up to 1 KiB, and answer `400` to anything else: a larger body, a body that the web server cannot read, another content type than `application/json`, or one of the three names missing or not text. Other names are ignored.
+- Answer `405` to any method but `POST`, and `503` while its store cannot be reached. A `405` uses no result up. Before a `503` the service asks its store for the result once, and does not ask again. So a `503` uses no result up either, with one exception that the service cannot rule out: the store took the result, and its reply to the service was lost. See the limits below.
+- Keep the code and the session only as a hash, and never log them or the secret (section 10).
+- Send the redirect and the reply with `Cache-Control: no-store`, and the redirect with `Referrer-Policy: no-referrer`.
+
+The app **must**:
+
+- Ask from its server, never from a page. The secret never goes to a browser.
+- Name the check that this return path is for. The name comes from the app's own code, not from the request. Otherwise a proof of one fact could pass for another.
+- Send the cookie's value as the browser sent it. The name is exactly `__Host-zeroproofly`. One in other letters, such as `__host-zeroproofly`, is another cookie, which a subdomain could have set. Some languages give an app its cookies with the letter case ignored or with characters in a name changed. Such an app **must** read the `Cookie` header itself.
+- Take only `"valid":true` as a yes. Any other reply, an error or no reply is a no.
+- Keep what it decides in its own session. The result cannot be read again.
+- Reach the private listener over a network that only it and the service use, or over TLS that it checks.
+
+| Part | What it stops |
+|---|---|
+| The code works once | An address that was logged or passed on gives nothing later |
+| The session | A code that reaches another browser gives nothing there |
+| The check's path | A proof that someone is over 18 passing where over 65 is needed |
+| The private listener and the secret | A stranger reading results |
+
+### Not offered
+
+- A QR code for another device. Nothing here waits for a phone, so `relay_protected` is true in every valid reply. It is there so that an app need not change if this is added.
+- Pages of the app's own that start a proof, as `BrowserProofs` allows.
+- One service for several origins.
+
+### What this adds to the known limits
+
+| Limit | What helps |
+|---|---|
+| **The app believes whatever answers at the private address.** Someone who can answer there can say yes to everyone | A network that only the app and the service use |
+| **The code is in an address**, so the proxy's log may keep it | Alone it gives nothing: it needs the session too, and works once |
+| **The app's server sees the session cookie.** It could before, as it is on the same origin | The cookie holds only a random number, which ties a browser to a check |
+| **A result can be lost on its way to the app.** The store gives a result once. It is gone if the store's reply to the service is lost, which the app sees as a `503`, or if the app stops waiting for the service's reply, as an app with a time limit of a few seconds does | The loss turns a yes into a no, never a no into a yes. The visitor does the check again |

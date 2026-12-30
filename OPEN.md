@@ -1,6 +1,6 @@
 # Open questions and loose ends
 
-Last updated 29 December 2026. Every pull request that answers or adds one updates this page. [STATUS.md](STATUS.md) says what works and what is not done yet. This page holds what nobody has answered yet, and the smaller gaps that the tests do not cover.
+Last updated 30 December 2026. Every pull request that answers or adds one updates this page. [STATUS.md](STATUS.md) says what works and what is not done yet. This page holds what nobody has answered yet, and the smaller gaps that the tests do not cover.
 
 ## Questions that need an answer from outside
 
@@ -43,4 +43,10 @@ Last updated 29 December 2026. Every pull request that answers or adds one updat
 - **Development defaults make no throwaway authority** for trying EU issuing locally.
 - **A very short `MaxAge` with slow history storage** can refuse EU issuers for a short time after a refresh.
 - **Shared keys are compared only across services recognised now**, not ones whose recognition starts later.
-- **One test may depend on timing:** `A_store_that_keeps_history_keeps_the_lists_sequence` failed once during a mutation run and has passed in every normal run since.
+- **One test depends on timing:** `A_store_that_keeps_history_keeps_the_lists_sequence` failed once during a mutation run, and once more in a whole run on 30 December 2026, with `Collection was modified` at the line that reads the log. So it reads the log's lines while the list is still being fetched in the background. It passed three runs straight after.
+- **The verifier service's example cannot be answered by a person.** It runs in development, where only the pretend wallet of `ZeroProofly.Testing` can answer, and that is a library for tests. Someone who tries the example sees the shop and the button, and no yes. A small program that plays the wallet would show the rest.
+- **The base images of the verifier service's image are named by digest, and nothing reminds anyone to renew them.** They are in [service/Dockerfile](service/Dockerfile), and a newer one has the security fixes of .NET and Ubuntu.
+- **The verifier service needs two ports, and some hosts give a container one.** Nobody has tried it on such a host.
+- **A browser that sends no `Sec-Fetch-Site` lets another site start a check.** Chrome has sent it since 2019, Firefox since 2021 and Safari since 2023. An older one posts another site's form to a check's path with no cookie, because the cookie is `SameSite=Lax`, and gets a new session cookie in the reply. This was read from the code, and not tried in such a browser. A result of the old session that the app has not read yet can then no longer be asked for. It turns a yes into a no, never the other way, and it is in the start of a check (SPEC.md section 13), with or without the verifier service.
+- **A result can be lost between the store and the app.** The store gives a result once. If its reply is lost, or the app stops waiting, the result is gone and the visitor has to do the check again. SPEC.md section 14 has it as a limit. Keeping a taken result for a short time, so that the same call can get it again, would close it, and would need a rule for who may ask again.
+- **The verifier service has met Chrome and wallet apps of others only by hand, on an emulator.** On 30 December 2026 Multipaz's own app and the EU's app answered it through Chrome, in test builds ([the record](design/verifier-service.md#with-two-wallet-apps-and-chrome-by-hand-30-december-2026)). No test repeats that: in the Android test our own test app answers, and the test stands in for the browser. A real phone, the apps' released builds, and browsers other than Chrome are untested with the service.

@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds the test wallet, starts an Android emulator, our issuers and sites, uses the wallet as its owner would, checks what the sites got, and stops everything that it started.
+# Builds the test wallet and the verifier service's image, starts an Android emulator, our issuers and sites, uses the wallet as its owner would, checks what
+# the sites got, and stops everything that it started.
 # usage: run [--phone SERIAL] [--pictures FOLDER]
 # Needs .NET 10, Docker, Gradle 8.12 or later, a JDK in JAVA_HOME (17 or later), and the Android SDK in ANDROID_HOME.
 set -eu
@@ -22,9 +23,11 @@ done
 emulator=
 wallet=
 proofs=
+service=
+image=zeroproofly-verifier:interop
 checker=$(mktemp -d)
 stop() {
-    for started in $wallet $proofs $emulator; do
+    for started in $wallet $proofs $service $emulator; do
         kill "$started" 2>/dev/null || true
         wait "$started" 2>/dev/null || true
     done
@@ -62,11 +65,15 @@ cp "$authority/ca.pem" "$here/src/debug/res/raw/test_ca.pem"
 wallet=$!
 (cd "$here/../checker" && exec dotnet publish -c Release -r linux-x64 --self-contained false -o "$checker/app" -v quiet --nologo) & # The proof library is only built for Linux x64.
 proofs=$!
+(cd "$here/../.." && exec docker build -q --platform linux/amd64 -f service/Dockerfile -t "$image" . >/dev/null) & # The verifier service, as a site runs it.
+service=$!
 dotnet build "$here/trial" -c Release -v quiet --nologo
 wait "$wallet"
 wallet=
 wait "$proofs"
 proofs=
+wait "$service"
+service=
 
 if [ -n "$emulator" ]; then
     waited=0
@@ -79,4 +86,4 @@ if [ -n "$emulator" ]; then
     if ! kill -0 "$emulator" 2>/dev/null; then echo "The emulator stopped:" >&2; tail -20 "$checker/emulator.log" >&2; exit 1; fi
     for name in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb" -s "$phone" shell settings put global "$name" 0; done
 fi
-dotnet run --project "$here/trial" -c Release --no-build -- "$adb" "$phone" "$here/build/outputs/apk/debug/wallet-debug.apk" "$authority" "$checker/app" ${pictures:+"$pictures"}
+dotnet run --project "$here/trial" -c Release --no-build -- "$adb" "$phone" "$here/build/outputs/apk/debug/wallet-debug.apk" "$authority" "$checker/app" "$image" ${pictures:+"$pictures"}

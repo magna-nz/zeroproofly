@@ -1,0 +1,11 @@
+# Only what the Dockerfile copies is sent to the build.
+*
+!Directory.Build.props
+!Directory.Build.targets
+!global.json
+!LICENSE
+!src
+!service/openapi.yaml
+!service/ZeroProofly.Service
+**/bin
+**/obj

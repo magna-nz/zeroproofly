@@ -1,0 +1,81 @@
+# The verifier service for real visitors, beside your own site, on one Linux x64 server. Caddy answers HTTPS for your host, and sends the service's
+# paths to the service. Copy this folder, and then:
+#
+#   1. appsettings.json   Your site's address, your checks, and whom you trust. ../README.md has every setting.
+#   2. Caddyfile          Your host, and where your site is.
+#   3. ./new-secrets.sh shop.example       Once, with your host. It writes .env, which holds everything that is secret.
+#   4. docker compose run --rm --no-deps verifier check       Says which setting is wrong, if one is.
+#   5. docker compose up -d
+#
+# Your site's server reads results at http://verifier:8081, and sends ZEROPROOFLY_SECRET from .env. Nothing else may reach that port.
+name: zeroproofly
+
+services:
+  # The proxy. It has a fixed address, because the service must be told which address may say who a visitor is: Proxies in appsettings.json.
+  caddy:
+    image: caddy:2.10-alpine
+    ports: ["80:80", "443:443"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    networks:
+      site: { ipv4_address: 172.30.15.2 }
+    depends_on: [verifier]
+    restart: unless-stopped
+
+  verifier:
+    # The published image. Better: a version in place of latest, so that an update is a step of your own. Or the name of an image that you built.
+    image: ${ZEROPROOFLY_IMAGE:-ghcr.io/magna-nz/zeroproofly-verifier:latest}
+    # The proof checker runs on Linux x64 only.
+    platform: linux/amd64
+    # Always set a limit. A proof check needs up to 200 MB, and the service works out from the limit how many it may check at once.
+    mem_limit: 1g
+    # It writes nothing, and needs nothing that a container may do beyond the least.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes: ["./appsettings.json:/app/appsettings.json:ro"]
+    environment:
+      # What is secret comes from .env, and is not in appsettings.json. A variable here is used and not the same setting in that file.
+      ZeroProofly__Service__Secret: ${ZEROPROOFLY_SECRET:?Make the secrets first. The top of compose.yaml says how.}
+      ZeroProofly__Service__Redis: redis:6379,password=${ZEROPROOFLY_REDIS_PASSWORD:?Make the secrets first. The top of compose.yaml says how.}
+      ZeroProofly__Verifier__Key: ${ZEROPROOFLY_KEY:?Make the secrets first. The top of compose.yaml says how.}
+      ZeroProofly__Verifier__Certificate: ${ZEROPROOFLY_CERTIFICATE:?Make the secrets first. The top of compose.yaml says how.}
+    networks: [site]
+    depends_on: [redis]
+    restart: unless-stopped
+
+  # The service keeps nothing itself. Redis must not throw anything away to make room, and keeps what it has through a restart. It writes each change to
+  # the disk before it answers, so that a result that was given once is not there again after a power cut.
+  redis:
+    image: redis:7.4-alpine
+    user: redis
+    environment:
+      PASSWORD: ${ZEROPROOFLY_REDIS_PASSWORD:?Make the secrets first. The top of compose.yaml says how.}
+    # The password goes in through a file that only Redis can read, and not on the command line, which others on this server may be able to see.
+    command:
+      - sh
+      - -c
+      - umask 077 && printf 'maxmemory-policy noeviction\nappendonly yes\nappendfsync always\nrequirepass %s\n' "$$PASSWORD" > /tmp/redis.conf && exec redis-server /tmp/redis.conf
+    volumes: ["redis:/data"]
+    networks: [site]
+    restart: unless-stopped
+
+  # Your site, if it runs here too. Caddyfile sends everything that is not the service's to site:8000.
+  # site:
+  #   image: your-site
+  #   environment:
+  #     VERIFIER: http://verifier:8081
+  #     VERIFIER_SECRET: ${ZEROPROOFLY_SECRET}
+  #   networks: [site]
+  #   restart: unless-stopped
+
+networks:
+  # Only the proxy, the site and the service are on it. The internet must not reach the service's port 8081, or Redis.
+  site:
+    ipam:
+      # The others get their addresses from the upper half, so that none of them takes Caddy's.
+      config: [{ subnet: 172.30.15.0/24, ip_range: 172.30.15.128/25 }]
+
+volumes:
+  # Caddy's certificates, and what the service has stored.
+  caddy:
+  redis:

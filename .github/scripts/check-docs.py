@@ -6,7 +6,8 @@ It fails if
 - a stylesheet hides anything but the menu whenever scripts are allowed, even if site.js did not load and so cannot show it
 - a link to this repository on GitHub names a file or heading that is not there
 - a C# example is not in the file that it names, line for line, except for how far it is indented. A line "// ..." marks something left out
-- a C# example in README.md is not in docs/code, samples or tests."""
+- a C# example in README.md is not in docs/code, samples or tests
+- docs/service-api.html does not name an address, a reply, an error or a failure that service/openapi.yaml has."""
 import pathlib
 import re
 import sys
@@ -253,9 +254,36 @@ def check_readme(pages):
     return errors
 
 
+def check_service(pages):
+    """The page describes the verifier service's API by hand. So it must name all that the API's own file has, or it has fallen behind."""
+    page = pages.get(DOCS / "service-api.html")
+    if page is None:
+        return ["service-api.html: the page is missing"]
+    api = (ROOT / "service" / "openapi.yaml").read_text(encoding="utf-8")
+    paths = api[api.index("\npaths:"):api.index("\ncomponents:")]
+    # The file is read by its lines and not as YAML, which Python cannot read without a package. A name may be in quotes of either kind or in none, and a
+    # comment may follow it. What YAML can write in yet another way is not found, so keep the file as plain as it is.
+    quote, tail, names, path = "['\"]?", r"[ \t]*(?:#.*)?", [], None
+    for line in paths.splitlines():  # Each address, with each of its methods.
+        if match := re.fullmatch(rf"  {quote}(/[^'\":\s]*){quote}:{tail}", line):
+            path = match[1]
+        elif path and (match := re.fullmatch(rf"    {quote}(get|put|post|delete|options|head|patch|trace){quote}:{tail}", line)):
+            names.append(f"{match[1].upper()} {path}")
+    names += re.findall(rf"(?m)^\s+{quote}([1-5]\d\d){quote}:{tail}$", paths)  # Each reply's status.
+    names += re.findall(rf"(?m)^\s+error:[ \t]*{quote}([\w.-]+){quote}{tail}$", paths)  # Each error's name that an example shows.
+    # Every list of the values that something can have: the errors, the failures, and what health can be. On one line, or one value to a line.
+    for inline, block in re.findall(rf"(?m)^\s+enum:[ \t]*(?:\[(.*?)\]{tail}$|{tail}((?:\n\s+-[ \t]+\S.*)+))", api):
+        values = inline.split(",") if inline else re.findall(r"(?m)^\s+-[ \t]+(.*?)(?:[ \t]+#.*)?$", block)
+        # A null with no quotes is no name: it says that the value may be missing.
+        names += [value.strip("'\"") for value in (value.strip() for value in values) if value not in ("", "null", "~")]
+    if len(names) < 20:
+        return ["service/openapi.yaml: its addresses, replies and failures were not found. Change check_service with the file."]
+    return [f"service-api.html: does not name {name}, which service/openapi.yaml has" for name in dict.fromkeys(names) if f"<code>{name}</code>" not in page.text]
+
+
 def main():
     pages, errors = check_pages()
-    errors += check_loads() + check_readme(pages)
+    errors += check_loads() + check_readme(pages) + check_service(pages)
     print("\n".join(errors) or f"{len(pages)} pages and README.md OK")
     sys.exit(bool(errors))
 

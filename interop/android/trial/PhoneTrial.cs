@@ -21,7 +21,7 @@ using ZeroProofly.Verifier.OpenId;
 namespace ZeroProofly.Interop.Android;
 
 /// <summary>The test app on Android collects from our issuers and proves to our sites with zero-knowledge proofs, over TLS.</summary>
-internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers servers, X509Certificate2 authority)
+internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers servers, ServiceTrial service, X509Certificate2 authority)
 {
     private const string AgeHost = "id.example";
     private const string ClubHost = "club.example";
@@ -32,11 +32,11 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
     private static readonly ProofPolicy Age = ProofPolicy.Require(Over18.Claim);
     private static readonly ProofPolicy Club = ProofPolicy.Require(Member.Claim);
     /// <summary>Change it when you add or remove a check, so that none can go missing unnoticed.</summary>
-    private const int Checks = 33;
+    private const int Checks = 41;
 
     private readonly List<(string Name, bool Passed)> _results = [];
 
-    public static async Task<int> RunAsync(string adb, string serial, string apk, string authorityFolder, string checker, string? pictures)
+    public static async Task<int> RunAsync(string adb, string serial, string apk, string authorityFolder, string checker, string image, string? pictures)
     {
         using var authority = X509Certificate2.CreateFromPemFile(Path.Combine(authorityFolder, "ca.pem"), Path.Combine(authorityFolder, "key.pem"));
         using var tls = Issue(authority, AgeHost, ClubHost, "shop.example", "plain.example", "games.example", "wary.example", "greedy.example", "nameless.example", "modest.example", "late.example");
@@ -48,11 +48,13 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         await using var strangers = new Servers(proofs, stranger, portsInAddresses: true);
         if (pictures is not null) Directory.CreateDirectory(pictures);
         var phone = new Phone(adb, serial, pictures);
-        var trial = new PhoneTrial(phone, proofs, servers, authority);
+        await using var service = new ServiceTrial(image, authority);
+        var trial = new PhoneTrial(phone, proofs, servers, service, authority);
         void Stop(PosixSignalContext signal)
         {
             signal.Cancel = true;
             if (!phone.RemoveAsync().Wait(TimeSpan.FromSeconds(30))) Console.Error.WriteLine("The app and its port connections may still be on the phone.");
+            if (!service.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(60))) Console.Error.WriteLine("The verifier service's containers may still be running.");
             Environment.Exit(1);
         }
         using var interrupted = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
@@ -99,14 +101,15 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         var shop = await servers.StartSiteAsync("shop.example", trust);
         var plain = await servers.StartSiteAsync("plain.example", trust, encrypt: false);
         var games = await servers.StartSiteAsync("games.example", trust, encrypt: false);
-        var wary = await servers.StartSiteAsync("wary.example", new([Trusted(new IssuerDescription(ageId, 2, [strangerKey.CertificateDer]).ToText(), Over18.Claim)], []));
+        var strangerText = new IssuerDescription(ageId, 2, [strangerKey.CertificateDer]).ToText(); // The same name, and another key.
+        var wary = await servers.StartSiteAsync("wary.example", new([Trusted(strangerText, Over18.Claim)], []));
         var greedy = await servers.StartSiteAsync("greedy.example", trust, encrypt: false, change: (claims, _) => AskForAll(claims));
         var nameless = await servers.StartSiteAsync("nameless.example", trust, encrypt: false, change: (claims, certificate) => claims["client_id"] = HashName(certificate));
         var modest = await servers.StartSiteAsync("modest.example", trust, encrypt: false, change: (claims, _) => AskIfPossible(claims));
         var late = await servers.StartSiteAsync("late.example", trust, clock: clock);
         var wrongName = await misnamed.StartSiteAsync("wrong.example", trust);
         var fake = await strangers.StartSiteAsync("fake.example", trust);
-        await phone.InstallAsync(apk, [.. servers.Ports.Values, .. misnamed.Ports.Values, .. strangers.Ports.Values]);
+        await phone.InstallAsync(apk, [.. servers.Ports.Values, .. misnamed.Ports.Values, .. strangers.Ports.Values, service.Port]);
 
         Console.WriteLine("Collecting");
         await phone.StartAsync();
@@ -163,7 +166,10 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         });
         await StepAsync("(control) a last proof", async () => Check("(control) over 18 still works", Proved((await PresentAsync(shop, Age)).Result, Over18, ageId)));
 
-        await MeasureAsync(apk);
+        await MeasureAsync(apk); // Before the service, so that these numbers stay those of the app and our own checker.
+
+        Console.WriteLine("The verifier service");
+        await ServiceAsync(ageText, ageId, strangerText);
         var failed = _results.Count(r => !r.Passed);
         var names = _results.DistinctBy(r => r.Name).Count();
         Console.WriteLine($"{_results.Count - failed} passed, {failed} failed");
@@ -370,6 +376,77 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
         var said = await phone.SeeAsync(Failed, picture);
         var result = await site.CompleteAsync(session, Age, null);
         return result.Failure == ProofFailure.NotAnswered ? said : throw new InvalidOperationException($"The site said {result.Failure}.");
+    }
+
+    /// <summary>
+    /// The app answers the verifier service, which runs beside a shop in PHP as it would for real visitors. This test is the visitor's browser: it posts the
+    /// shop's form, opens the link on the phone, and goes back to the shop with what the app would give the browser.
+    /// </summary>
+    /// <param name="strangerText">The text of an issuer that the app has nothing from.</param>
+    private async Task ServiceAsync(string issuerText, string issuerId, string strangerText)
+    {
+        try
+        {
+            var (asked, began) = (proofs.Asked.Count, (await phone.LogAsync()).Count);
+            await service.StartAsync(issuerText);
+            var started = await service.LogsAsync();
+            Check("the verifier service starts as for real visitors, with a key that its own command made, and says that it is healthy",
+                started.Contains("Hosting environment: Production") && started.Contains($"Checking /age-check for {service.Origin}.") && !started.Contains("pretend") && !started.Contains("throwaway"), started);
+
+            using var visitor = service.NewBrowser();
+            await phone.OpenAsync(await service.PressAsync(visitor));
+            var said = await phone.SeeAsync($"{ServiceTrial.Host} asks you", "service");
+            await phone.TapAsync("Share");
+            var next = (await phone.NextAsync("sent")).GetProperty("next").GetString()!;
+            var address = await service.ReturnAsync(visitor, next);
+            var session = visitor.Session!;
+            var page = await ServiceTrial.ShopAsync(visitor, address);
+            Check("over 18 through the verifier service: the shop in PHP says yes", page.Contains(ServiceTrial.Yes) && !page.Contains(ServiceTrial.No), page);
+            Check("the app showed that the shop asked, for what, and who vouches for it", said.Contains($"{ServiceTrial.Host} asks you") && said.Contains($"{Over18.Name} ({Over18.Id}), from {AgeHost}") && !said.Contains(ClubHost), said);
+
+            // Once more, and here this test asks for the result in the shop's place, to see all of it.
+            using var second = service.NewBrowser();
+            await phone.OpenAsync(await service.PressAsync(second));
+            await phone.SeeAsync($"{ServiceTrial.Host} asks you");
+            await phone.TapAsync("Share");
+            var secondAddress = await service.ReturnAsync(second, (await phone.NextAsync("sent")).GetProperty("next").GetString()!);
+            var others = await service.AskAsync(secondAddress, session);
+            var (first, again) = (await service.AskAsync(secondAddress, second.Session!), await service.AskAsync(secondAddress, second.Session!));
+            var proved = $$"""{"valid":true,"failure":null,"relay_protected":true,"facts":[{"doctype":"{{Over18.Claim.DocType}}","namespace":"{{Over18.Claim.Namespace}}","element":"{{Over18.Claim.Element}}","issuer_id":"{{issuerId}}"}]}""";
+            Check("the shop's server reads what was proved and who vouches for it, once, and not with another browser's session",
+                others == ServiceTrial.NotAnswered && first == proved && again == ServiceTrial.NotAnswered, others, first, again);
+
+            using var unwilling = service.NewBrowser();
+            var made = (await phone.LogAsync()).Count(IsProof);
+            await phone.OpenAsync(await service.PressAsync(unwilling));
+            await phone.SeeAsync($"{ServiceTrial.Host} asks you");
+            await phone.TapAsync("Refuse");
+            var refused = await service.ReturnAsync(unwilling, (await phone.NextAsync("declined")).GetProperty("next").GetString()!);
+            await phone.SeeAsync("You said no");
+            page = await ServiceTrial.ShopAsync(unwilling, refused);
+            Check("the owner refuses: no proof is made, and the shop says no", page.Contains(ServiceTrial.No) && !page.Contains(ServiceTrial.Yes) && (await phone.LogAsync()).Count(IsProof) == made, page);
+
+            var log = (await phone.LogAsync()).Skip(began).ToArray();
+            Check("the service checked both proofs inside its image, and our own checker was not asked", log.Count(IsProof) == 2 && proofs.Asked.Count == asked, log.Count(IsProof), proofs.Asked.Count - asked);
+            var written = await service.LogsAsync();
+            string[] secrets = [service.Secret, session, second.Session!, unwilling.Session!, .. new[] { address, secondAddress, refused }.Select(a => a.Split("?code=")[1])];
+            Check("the service's log holds no secret, session or code, and no failure", secrets.All(s => s.Length >= 20 && !written.Contains(s)) && !written.Contains("fail:") && !written.Contains("crit:"), written);
+            var waits = log.Index().Where(e => Phone.Kind(e.Item) == "sent").Select(e => e.Item.GetProperty("at").GetInt64() - log.Take(e.Index).Last(b => Phone.Kind(b) == "answered").GetProperty("at").GetInt64());
+            Console.WriteLine($"  note  from the owner's yes to the service's reply: {string.Join(" and ", waits)} ms. The service checks the proof inside its image");
+
+            // Last, because the service starts anew for it, and its log with it.
+            await service.TrustAsync(strangerText);
+            using var stranger = service.NewBrowser();
+            await phone.OpenAsync(await service.PressAsync(stranger));
+            await phone.SeeAsync($"{ServiceTrial.Host} asks you");
+            await phone.TapAsync("Share");
+            var untrusted = JsonElement.Parse(await service.AskAsync(await service.ReturnAsync(stranger, (await phone.NextAsync("sent")).GetProperty("next").GetString()!), stranger.Session!));
+            Check("the service refuses a proof from an issuer that it does not trust", !untrusted.GetProperty("valid").GetBoolean() && untrusted.GetProperty("failure").GetString() == "UntrustedIssuer" && untrusted.GetProperty("facts").GetArrayLength() == 0, untrusted);
+        }
+        catch (Exception e) when (e is InvalidOperationException or TimeoutException or HttpRequestException)
+        {
+            Check("the verifier service", false, e.Message, await service.LogsAsync());
+        }
     }
 
     private async Task MeasureAsync(string apk)

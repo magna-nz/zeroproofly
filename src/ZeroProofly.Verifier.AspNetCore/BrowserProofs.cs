@@ -109,7 +109,8 @@ public sealed class BrowserProofs(OpenIdVerifier verifier, ILogger<BrowserProofs
         return result;
     }
 
-    private static string? ReadSession(HttpContext context) => ReadCookie(context, CookieName) is { Length: CookieLength } value ? value : null;
+    /// <summary>The browser's session, from the cookie with exactly this name. Null if it has none.</summary>
+    internal static string? ReadSession(HttpContext context) => ReadCookie(context, CookieName) is { Length: CookieLength } value ? value : null;
 
     /// <summary>
     /// ASP.NET Core ignores case in cookie names, but a browser may protect only the exact <c>__Host-</c>. A subdomain could then set <c>__host-</c>.

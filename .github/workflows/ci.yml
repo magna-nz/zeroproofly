@@ -6,6 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call: # From release.yml.
+    inputs:
+      keep-image:
+        description: Keep the verifier service's image, as the tests ran it, for release.yml to publish.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -131,14 +136,30 @@ jobs:
             for wait in 5 15 30; do docker pull --quiet $image && break; sleep $wait; done
           done
       - name: Build the image
-        # From this checkout alone, as anyone would build it.
-        run: docker build --platform linux/amd64 -f service/Dockerfile -t zeroproofly-verifier:ci .
+        # From this checkout alone, as anyone would build it. The two labels say which commit and version it is, for whoever gets a published one.
+        run: |
+          version=$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' Directory.Build.props)
+          docker build --platform linux/amd64 -f service/Dockerfile -t zeroproofly-verifier:ci \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.version=$version" .
       # With the image: the example is started with Compose and driven to a yes, and the image is started as for real visitors.
       - run: dotnet test --project tests/ZeroProofly.Service.Tests --minimum-expected-tests 326 --fail-skips on
         env:
           ZEROPROOFLY_REDIS: localhost:6379
           ZEROPROOFLY_NGINX: nginx:stable-alpine
           ZEROPROOFLY_IMAGE: zeroproofly-verifier:ci
+      # Only in a release. What is published is then the very image that the tests above ran, and not a second build.
+      - name: Keep the image for the release
+        if: inputs.keep-image
+        # Two steps, and no pipe: a pipe would hide it if the image could not be saved.
+        run: |
+          docker save --output image.tar zeroproofly-verifier:ci
+          gzip image.tar
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.keep-image
+        with:
+          name: image
+          path: image.tar.gz
+          if-no-files-found: error
 
   checks:
     runs-on: ubuntu-latest

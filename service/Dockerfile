@@ -34,6 +34,11 @@ RUN set -eu; mkdir -p /app/licenses; cp LICENSE /app/licenses/ZeroProofly.txt; \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble@sha256:482bca7e7729e4a3231f67968b91a9ae167943e8d9f1c9b3e8f4ec0216c3afeb
 WORKDIR /app
 COPY --from=build /app .
+# What a registry shows for the image. The first one tells GitHub's registry which repository the image belongs to. The build that is published adds
+# the commit and the version.
+LABEL org.opencontainers.image.source="https://github.com/magna-nz/zeroproofly" \
+      org.opencontainers.image.title="ZeroProofly verifier service" \
+      org.opencontainers.image.description="Checks the proofs that a visitor's wallet gives, beside a site in any language."
 # The base image asks ASP.NET Core for port 8080. The service has two ports of its own, and would warn that it does not use this setting.
 ENV ASPNETCORE_HTTP_PORTS=
 # 8080 is for the site's proxy. 8081 is for the site's server only: never publish it to the internet.

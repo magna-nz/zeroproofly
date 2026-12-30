@@ -24,7 +24,7 @@ ZeroProofly is a .NET library for the two server sides:
 
 **It is not a wallet, and nothing in it runs on a phone.** It uses the standards that the EU chose for age verification: ISO mdoc, OpenID4VCI, OpenID4VP and Longfellow. It is not only for age: an issuer can also give [facts of its own](https://magna-nz.github.io/zeroproofly/facts.html), such as "club member".
 
-**The verifier also comes as a container**, for a site in any language: the [verifier service](https://magna-nz.github.io/zeroproofly/service.html). Start it [on your own computer](https://magna-nz.github.io/zeroproofly/service-local.html) or [in production](https://magna-nz.github.io/zeroproofly/service-production.html).
+**The verifier also comes as a container**, for a site in any language: the [verifier service](https://magna-nz.github.io/zeroproofly/service.html). Start it [on your own computer](https://magna-nz.github.io/zeroproofly/service-local.html) or [in production](https://magna-nz.github.io/zeroproofly/service-production.html). Its image is [`ghcr.io/magna-nz/zeroproofly-verifier`](https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier).
 
 ## How it works
 
@@ -68,7 +68,7 @@ What you need depends on your side, and on the wallet:
 
 Add `ZeroProofly.Redis` to share storage between servers and keep it through a restart, and `ZeroProofly.Testing` to test with a pretend wallet. All of them need .NET 10. [More about the packages](https://magna-nz.github.io/zeroproofly/install.html#your-app).
 
-**Is your site not in .NET?** The [verifier service](service/README.md) runs the verifier in a container beside a site in any language. The site adds a form to a page, and one route. It is a preview. Each release publishes its image, from 0.4.0.
+**Is your site not in .NET?** The [verifier service](service/README.md) runs the verifier in a container beside a site in any language. The site adds a form to a page, and one route. It is a preview. Each release publishes [its image](https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier), from 0.4.0.
 
 ## Supported wallets
 

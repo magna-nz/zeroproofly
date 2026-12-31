@@ -216,6 +216,19 @@ The attestation that this build sends carries its signer's certificate: "Age Ver
 
 So this certificate in `ZeroProofly:Issuer:EuAge:TrustedAttesters` lets an issuer test with a debug build. **Do not trust it in production.** [The released build of the EU's app](#both-wallets-on-a-real-phone-28-december-2026) uses the same test key. We do not know which keys the countries' own apps use, and we still know of no published list of genuine apps' keys.
 
+### How long the app's attestation lasts
+
+Looked up on 31 December 2026, for the longest that an issuer should accept (SPEC.md section 6):
+
+| Source | What it says |
+|---|---|
+| The attestation that the app sent in this test, now in `EuAppAttestationTests` | 5 minutes, from `iat` to `exp` |
+| The EU's wallet provider, `eudi-srv-wallet-provider`, commit `c0bd188` | 5 minutes unless set, and it refuses a setting of 24 hours or more (`WalletInstanceAttestationValidity`) |
+| The EU's technical specification TS3, version of 8 June 2026, section 2.2.1.1 | A wallet provider **shall** make it last less than 24 hours |
+| The EU's age verification specification, Annex A | Its app attestation "corresponds to" the one in TS3 |
+
+So an issuer takes one that ends at most 24 hours from now, unless it is set to another time. We do not know what the countries' own apps send. One whose provider does not keep to TS3 would be refused, and the log says why.
+
 ### Not tested
 
 A production issuer or a real authority's certificate, and `openid4vp-v1-signed` in a real browser. A real phone came next.

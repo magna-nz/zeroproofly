@@ -155,14 +155,14 @@ public class EuAgeAppIssuerTests
         public SoftwareSigningKey DpopKey { get; } = new(RandomNumberGenerator.GetBytes(32));
         public string ClientId { get; } = Guid.NewGuid().ToString();
 
-        public async Task<Dictionary<string, string>> AttestationAsync(SoftwareSigningKey? attester = null)
+        public async Task<Dictionary<string, string>> AttestationAsync(SoftwareSigningKey? attester = null, TimeSpan? lifetime = null)
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var attestation = await SignedJwt.CreateAsync(attester ?? Attester.Key, "oauth-client-attestation+jwt",
                 new JsonObject { ["x5c"] = new JsonArray(Convert.ToBase64String(Attester.Certificate)) },
                 new JsonObject
                 {
-                    ["iss"] = "https://wallet-provider.example", ["sub"] = ClientId, ["iat"] = now, ["exp"] = now + 3600,
+                    ["iss"] = "https://wallet-provider.example", ["sub"] = ClientId, ["iat"] = now, ["exp"] = now + (long)(lifetime ?? TimeSpan.FromMinutes(5)).TotalSeconds,
                     ["cnf"] = new JsonObject { ["jwk"] = Jwk.FromPublicKey(ClientKey.PublicKey) },
                 });
             var proof = await SignedJwt.CreateAsync(ClientKey, "oauth-client-attestation-pop+jwt", new JsonObject(),
@@ -453,6 +453,32 @@ public class EuAgeAppIssuerTests
         var (bytes, _) = (await app.CollectAsync((await OfferAsync(live))!, 5))[0];
         var validity = IssuerSigned.Parse(bytes).Validity;
         Assert.Equal(validity.ValidFrom.AddMonths(1), validity.ValidUntil);
+    }
+
+    /// <summary>An attestation that lasts for longer than the EU allows is refused, unless the issuer says that its wallet provider's may.</summary>
+    [Theory]
+    [InlineData(null, 23, true)]
+    [InlineData(null, 25, false)]
+    [InlineData(48, 25, true)]
+    [InlineData(1, 23, false)]
+    public async Task Code_can_set_how_long_a_wallet_attestation_may_last(int? maxHours, int lastsHours, bool isTaken)
+    {
+        await using var live = await StartAsync(maxHours is { } max ? eu => eu.MaxAttestationLifetime = TimeSpan.FromHours(max) : null);
+        var app = new App(live);
+        var (status, body) = await app.TokenAsync((await OfferAsync(live))!, await app.AttestationAsync(lifetime: TimeSpan.FromHours(lastsHours)));
+        Assert.Equal(isTaken ? HttpStatusCode.OK : HttpStatusCode.Unauthorized, status);
+        if (!isTaken) Assert.Equal("invalid_client", body.GetProperty("error").GetString());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    [InlineData(-60)]
+    [InlineData((366 * 24 * 60) + 1)]
+    public async Task A_silly_time_for_wallet_attestations_stops_the_app_from_starting(int minutes)
+    {
+        var error = await Assert.ThrowsAsync<ArgumentException>(() => StartAsync(eu => eu.MaxAttestationLifetime = TimeSpan.FromMinutes(minutes)));
+        Assert.Contains("wallet attestation may have left is 5 minutes to 366 days", error.Message);
     }
 
     [Fact]

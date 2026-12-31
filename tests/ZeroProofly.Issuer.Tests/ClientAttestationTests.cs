@@ -29,6 +29,7 @@ public class ClientAttestationTests
         ["an attestation with a damaged signature"] = w => w.AttestationHeadersAsync(attestation: Change(w.Attestation(), j => j.Change = Jwt.DamageSignature)),
         ["an attestation of another type"] = w => w.AttestationHeadersAsync(attestation: Change(w.Attestation(), j => j.Type = "jwt")),
         ["an attestation that has expired"] = w => w.AttestationHeadersAsync(attestation: w.Attestation().With("exp", w.Now.ToUnixTimeSeconds())),
+        ["an attestation that lasts for years"] = w => w.AttestationHeadersAsync(attestation: w.Attestation().With("exp", w.Now.AddYears(3).ToUnixTimeSeconds())),
         ["an attestation with no exp"] = w => w.AttestationHeadersAsync(attestation: w.Attestation().With("exp", null)),
         ["an attestation that starts later"] = w => w.AttestationHeadersAsync(attestation: w.Attestation().With("nbf", w.Now.AddMinutes(6).ToUnixTimeSeconds())),
         ["an attestation issued later"] = w => w.AttestationHeadersAsync(attestation: w.Attestation().With("iat", w.Now.AddMinutes(6).ToUnixTimeSeconds())),
@@ -98,6 +99,42 @@ public class ClientAttestationTests
         var attestation = wallet.Attestation().With("iat", null).With("nbf", null);
         var reply = await wallet.SendTokenAsync(Wallet.CodeForm(await wallet.OfferAsync()), attestation: await wallet.AttestationHeadersAsync(attestation, proof));
         Assert.True(reply.Status == 200, reply.Body);
+    }
+
+    /// <summary>
+    /// An attestation that lasts for years says for years that an app is genuine. So one may have a set time left at most, 24 hours by default, and 5 minutes
+    /// more for a provider whose clock is ahead.
+    /// </summary>
+    [Theory]
+    [InlineData(null, 24 * 60)]
+    [InlineData(5, 5)]
+    [InlineData(60, 60)]
+    [InlineData(366 * 24 * 60, 366 * 24 * 60)]
+    public async Task An_attestation_may_have_a_set_time_left_at_most(int? maxMinutes, int allowedMinutes)
+    {
+        var (world, signer) = EuAgeIssuerTests.EuWorld();
+        var attestations = world.EuAge!.Value.Options.WalletAttestation!;
+        Assert.Equal(TimeSpan.FromHours(24), attestations.MaxLifetime);
+        if (maxMinutes is { } most) world.EuAge = (world.EuAge.Value.Options with { WalletAttestation = attestations with { MaxLifetime = TimeSpan.FromMinutes(most) } }, signer);
+        var wallet = new Wallet(world);
+        var last = world.Clock.Now.AddMinutes(allowedMinutes + 5).ToUnixTimeSeconds();
+
+        var offer = await wallet.OfferAsync();
+        (await wallet.SendTokenAsync(Wallet.CodeForm(offer), attestation: await wallet.AttestationHeadersAsync(wallet.Attestation().With("exp", last + 1)))).AssertError("invalid_client", 401);
+        Assert.StartsWith("The wallet attestation lasts for too long.", world.LastRefusal.Detail);
+        Assert.Equal(200, (await wallet.SendTokenAsync(Wallet.CodeForm(offer), attestation: await wallet.AttestationHeadersAsync(wallet.Attestation().With("exp", last)))).Status);
+    }
+
+    /// <summary>A refill is where an old attestation would be used again, long after the provider made it.</summary>
+    [Fact]
+    public async Task A_refill_with_an_attestation_that_lasts_for_too_long_is_refused_and_uses_nothing_up()
+    {
+        var world = World();
+        var wallet = await Wallet.ReadyAsync(world);
+        var form = new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["refresh_token"] = wallet.RefreshToken! };
+        var tooLong = await wallet.AttestationHeadersAsync(wallet.Attestation().With("exp", world.Clock.Now.AddDays(2).ToUnixTimeSeconds()));
+        (await wallet.SendTokenAsync(form, attestation: tooLong)).AssertError("invalid_client", 401);
+        Assert.Equal(200, (await wallet.RefillAsync()).Status);
     }
 
     [Fact]

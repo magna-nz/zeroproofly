@@ -550,6 +550,8 @@ public sealed class OpenIdIssuer
             if (attestation.TrustedKeys is not { Count: > 0 } keys || keys.Contains(null!))
                 throw new ArgumentException("WalletAttestation needs at least one trusted key.", nameof(options));
             foreach (var key in keys) P256.RequirePublicKey(key);
+            if (attestation.MaxLifetime < ClientAttestationOptions.LeastMaxLifetime || attestation.MaxLifetime > ClientAttestationOptions.MostMaxLifetime)
+                throw new ArgumentException("The most time that a wallet attestation may have left is 5 minutes to 366 days.", nameof(options));
         }
         if (options.BatchSize is < 1 or > 100) throw new ArgumentException("BatchSize is 1 to 100.", nameof(options));
         if (options.LifetimeMonths is < 1 or > ValidityPeriod.MaxAuthorityMonths) throw new ArgumentException("LifetimeMonths is 1 to 3.", nameof(options));

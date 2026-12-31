@@ -19,6 +19,15 @@ public sealed record ClientAttestationOptions
     /// </summary>
     public required IReadOnlyList<byte[]> TrustedKeys { get; init; }
 
+    /// <summary>
+    /// The most time that an attestation may still have before its <c>exp</c>, 5 minutes to 366 days. One that lasts for longer is refused: its provider says
+    /// that an app is genuine long after it last looked. 24 hours if not set, which is the EU's own limit (technical specification TS3, section 2.2.1.1). Its age
+    /// verification app sends one of 5 minutes. A clock that is up to 5 minutes ahead is allowed for on top of this.
+    /// </summary>
+    public TimeSpan MaxLifetime { get; init; } = TimeSpan.FromHours(24);
+
+    internal static readonly TimeSpan LeastMaxLifetime = TimeSpan.FromMinutes(5), MostMaxLifetime = TimeSpan.FromDays(366);
+
     /// <summary>The P-256 key of a certificate in DER, such as a wallet provider's signing certificate. Nothing else of the certificate is checked.</summary>
     /// <exception cref="ArgumentException">It is not a certificate with a P-256 key.</exception>
     public static byte[] KeyOf(byte[] certificateDer)
@@ -85,6 +94,7 @@ internal static class ClientAttestation
         if (StrictJson.Text(attestation.Claims, "iss") is not { Length: > 0 }) throw Refuse("The wallet attestation has no iss.");
         if (StrictJson.Text(attestation.Claims, "sub") is not { Length: >= 1 and <= MaxClientIdLength } clientId) throw Refuse("The wallet attestation has no usable sub.");
         if (JsonFields.Time(attestation.Claims, "exp") is not { } expiresAt || expiresAt <= now) throw Refuse("The wallet attestation has expired, or has no exp.");
+        if (expiresAt - now > options.MaxLifetime + ClockAllowance) throw Refuse($"The wallet attestation lasts for too long. It ends at {expiresAt:u}, and may have {options.MaxLifetime} left.");
         RequireStarted(attestation.Claims, now, "The wallet attestation");
         try
         {

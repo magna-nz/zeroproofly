@@ -13,7 +13,7 @@ name: zeroproofly
 services:
   # The proxy. It has a fixed address, because the service must be told which address may say who a visitor is: Proxies in appsettings.json.
   caddy:
-    image: caddy:2.10-alpine
+    image: caddy:2.11-alpine
     ports: ["80:80", "443:443"]
     volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
     networks:

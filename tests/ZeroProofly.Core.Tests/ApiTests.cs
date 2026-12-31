@@ -8,13 +8,9 @@ public class ApiTests
     {
         string[] expected =
         [
-            "Crypto.CertificateInfo", "Crypto.Certificates", "Crypto.SoftwareSigningKey",
-            "Jose.AnswerEncryption", "Jose.AnswerKey",
-            "Jose.Base64Url", "Jose.Jwk", "Jose.MalformedJoseException", "Jose.SignedJwt", "Jose.StrictJson",
+            "Crypto.Certificates", "Crypto.SoftwareSigningKey",
             "Keys.CachedSecretSource", "Keys.IKeyRing", "Keys.ISecretSource", "Keys.KeySet", "Keys.NewKey", "Keys.SecretKeyRing",
             "Keys.SecretUnavailableException", "Keys.SigningKeyException", "Keys.StaticKeyRing", "Keys.StaticSecretSource", "Keys.TextSecretSource",
-            "Mdoc.IssuerSigned", "Mdoc.MalformedMdocException", "Mdoc.MdocItem", "Mdoc.ProfileViolation",
-            "Mdoc.ProfileViolationException", "Mdoc.SessionTranscript", "Mdoc.ValidityPeriod",
             "Rules.Fact", "Rules.Rule", "Rules.Truth", "Rules.UserAttributes",
             "Trust.AuthorityChecks", "Trust.AuthorityIssuer", "Trust.IRevocationCheck", "Trust.ITrustListHistory", "Trust.ITrustSource", "Trust.MalformedTrustListException", "Trust.RevocationStatus", "Trust.SeenTrustList", "Trust.StaticTrustSource", "Trust.TrustList", "Trust.TrustListContent",
             "Trust.TrustListSource", "Trust.TrustSnapshot", "Trust.TrustUnavailableException", "Trust.WalletAttester",

@@ -17,7 +17,7 @@
   <img src="docs/how-it-works.gif" alt="Animation in five steps. A bank checks its own records and gives Alice's wallet a signed credential that says over 18. A wine shop asks if she is over 18. She agrees, and her wallet makes a new proof. The shop learns only that the answer is yes and that her bank signed it. Another site gets a different proof, and nothing in the two proofs shows that both came from Alice." width="820" />
 </div>
 
-> **This is a preview.** Ongoing security audit with Qwen4 35B A3B, a local AI model. Real proofs can be checked only on Linux x64. See [what works](STATUS.md) and the [limits](https://magna-nz.github.io/zeroproofly/security.html#limits).
+> **This is a preview.** Ongoing security audit with Qwen4 35B A3B. See [what works](STATUS.md) and the [limits](https://magna-nz.github.io/zeroproofly/security.html#limits).
 
 ## What it is
 

@@ -286,7 +286,7 @@ def check_versions():
     """What people copy must get the last release: the version that the packages are compared with, which a pull request after each release sets."""
     last = re.search(r"<PackageValidationBaselineVersion>(.+?)</", (ROOT / "Directory.Build.props").read_text(encoding="utf-8"))[1]
     starter = ROOT / "service" / "starter" / "compose.yaml"
-    named = re.compile(r"(?:zeroproofly-verifier:|nuget\.org/packages/[\w.]+/|release candidate[ ,(]*(?:<code>)?)(\d+\.\d[\w.-]*\w)", re.I)
+    named = re.compile(r"(?:zeroproofly-verifier:|nuget\.org/packages/ZeroProofly[\w.]*/|release candidate[ ,(]*(?:<code>)?)(\d+\.\d[\w.-]*\w)", re.I)
     errors = []
     for path in [ROOT / "README.md", *sorted(DOCS.glob("*.html")), ROOT / "service" / "README.md", starter]:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -294,7 +294,7 @@ def check_versions():
             errors += [f"{where}: names {version}, and the last release is {last}" for version in named.findall(line) if version != last]
             if "-" not in last and re.search(r"release candidate|--prerelease", line, re.I):
                 errors.append(f"{where}: speaks of a release candidate, and the last release, {last}, is not one")
-    if f"image: ${{ZEROPROOFLY_IMAGE:-ghcr.io/magna-nz/zeroproofly-verifier:{last}}}\n" not in starter.read_text(encoding="utf-8"):
+    if f"\n    image: ${{ZEROPROOFLY_IMAGE:-ghcr.io/magna-nz/zeroproofly-verifier:{last}}}\n" not in starter.read_text(encoding="utf-8"):
         errors.append(f"service/starter/compose.yaml: does not run ZEROPROOFLY_IMAGE, or the published image of {last} without it")
     return errors
 

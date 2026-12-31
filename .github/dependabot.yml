@@ -1,0 +1,65 @@
+# Weekly pull requests that bring what we build on up to date. Nothing merges itself. What the options mean:
+# https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference
+version: 2
+updates:
+  # The base images of the verifier service's image. A newer one has the security fixes of .NET and Ubuntu, and reaches nobody until it is released:
+  # .github/workflows/image.yml fails until then.
+  - package-ecosystem: docker
+    directory: /service
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      # .NET 10, until the projects move to a newer one.
+      - dependency-name: "dotnet/*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      base-images:
+        patterns: ["*"]
+
+  # What the projects in ZeroProofly.slnx use: the packages, the tests and the samples. interop and docs/code use only our own projects.
+  # interop/android and interop/multipaz are left out: their Gradle versions are those of the wallet library that the interop tests name, chosen to
+  # match each other and locked in gradle.lockfile, so moving them is a new test by hand.
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      # It checks the proofs. One exact version, looked at and tested by hand: docs/checking.html says what to do before changing it.
+      # "versions" as well as the name, so that a security update does not propose it either.
+      - dependency-name: Tessio.Verifier.Core.Mdoc.Zk
+        versions: [">= 0"]
+      # .NET 10, until the projects move to a newer one.
+      - dependency-name: "Microsoft.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      nuget:
+        patterns: ["*"]
+        update-types: [minor, patch] # A new major version comes by itself.
+
+  # Actions are named by commit, with the version in a comment. Dependabot changes both. CI does not run release.yml, so read a change to it with care.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions: # All together, because some go in pairs, such as upload-artifact and download-artifact.
+        patterns: ["*"]
+
+  # What the example and the starter run beside the service. CI, the tests and the docs name some of the same images, and are not changed by this.
+  - package-ecosystem: docker-compose
+    directories: [/service/examples, /service/starter]
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      # Our own image. It follows our releases.
+      - dependency-name: magna-nz/zeroproofly-verifier
+    groups:
+      compose-images:
+        patterns: ["*"]
+        update-types: [minor, patch] # A new major version comes by itself.

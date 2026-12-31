@@ -5,6 +5,7 @@
   <p>
     <a href="https://github.com/magna-nz/zeroproofly/actions/workflows/ci.yml"><img src="https://github.com/magna-nz/zeroproofly/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
     <a href="https://www.nuget.org/packages/ZeroProofly.Verifier.AspNetCore"><img src="https://img.shields.io/nuget/vpre/ZeroProofly.Verifier.AspNetCore?color=14264a" alt="Newest version on NuGet" /></a>
+    <a href="https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier"><img src="https://img.shields.io/github/v/release/magna-nz/zeroproofly?label=Verifier%20Image&amp;color=2496ed" alt="Verifier Image: the version of the verifier service's Docker image" /></a>
     <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-64748b" alt="MIT licence" /></a>
     <a href="https://magna-nz.github.io/zeroproofly/what-people-see.html"><img src="https://img.shields.io/badge/wallets-EU%20age%20app%20%C2%B7%20Multipaz-0f766e" alt="Works with the EU's age verification app and Multipaz's wallet" /></a>
@@ -68,7 +69,7 @@ What you need depends on your side, and on the wallet:
 
 Add `ZeroProofly.Redis` to share storage between servers and keep it through a restart, and `ZeroProofly.Testing` to test with a pretend wallet. All of them need .NET 10. [More about the packages](https://magna-nz.github.io/zeroproofly/install.html#your-app).
 
-**Is your site not in .NET?** The [verifier service](service/README.md) runs the verifier in a container beside a site in any language. The site adds a form to a page, and one route. It is a preview. Each release publishes [its image](https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier), from 0.4.0.
+**Is your site not in .NET?** The [verifier service](service/README.md) runs the verifier in a container beside a site in any language. The site adds a form to a page, and one route. It is a preview. Each release publishes [its image](https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier).
 
 ## Supported wallets
 

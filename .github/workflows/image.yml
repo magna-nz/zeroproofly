@@ -1,0 +1,23 @@
+# Fails when the published image of the verifier service is built on an older .NET base image than the newest: a release is due. Dependabot proposes the
+# new base image (.github/dependabot.yml), and this says when the merged one has not been released, or not been merged. A red run means that, or that a
+# registry did not answer: the run's message says which.
+name: image
+
+on:
+  schedule:
+    - cron: "17 7 * * 2" # Tuesdays, the day after Dependabot.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  base:
+    name: the published image is on the newest base
+    runs-on: ubuntu-latest
+    timeout-minutes: 20 # The script gives up after 14 at the worst, and says why.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node .github/scripts/check-base-image.mjs

@@ -16,7 +16,7 @@ from urllib.parse import unquote
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
-BADGES = ("https://github.com/magna-nz/zeroproofly/actions/workflows/", "https://img.shields.io/badge/", "https://img.shields.io/nuget/")  # The only outside images, and only in the README.
+BADGES = ("https://github.com/magna-nz/zeroproofly/actions/workflows/", "https://img.shields.io/badge/", "https://img.shields.io/nuget/", "https://img.shields.io/github/v/release/magna-nz/zeroproofly?")  # The only outside images, and only in the README.
 GITHUB = re.compile(r"https://github\.com/magna-nz/zeroproofly/(?:blob|tree)/main/([^#?]+)(?:#(.+))?$")
 LANGUAGES = {"language-csharp", "language-bash", "language-json", "language-html", "language-text"}
 VOID = {"meta", "link", "img", "br", "hr", "input", "source"}

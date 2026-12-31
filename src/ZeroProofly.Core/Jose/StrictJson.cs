@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace ZeroProofly.Core.Jose;
 
-public static class StrictJson
+internal static class StrictJson
 {
     private static readonly JsonDocumentOptions Options = new() { MaxDepth = 16, AllowDuplicateProperties = false };
 

@@ -12,3 +12,9 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("ZeroProofly.Testing.Tests")]
 [assembly: InternalsVisibleTo("ZeroProofly.Attacks.Tests")]
 [assembly: InternalsVisibleTo("ZeroProofly.AspNetCore.Tests")]
+[assembly: InternalsVisibleTo("ZeroProofly.Issuer.Tests")]
+[assembly: InternalsVisibleTo("ZeroProofly.Redis.Tests")]
+
+// The programs in interop/, which play the part of a wallet too. Never published.
+[assembly: InternalsVisibleTo("ZeroProofly.Interop")]
+[assembly: InternalsVisibleTo("ZeroProofly.Interop.Android")]

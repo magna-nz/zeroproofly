@@ -3,7 +3,7 @@ using Rfc4648 = System.Buffers.Text.Base64Url;
 namespace ZeroProofly.Core.Jose;
 
 /// <summary>Base64url without padding.</summary>
-public static class Base64Url
+internal static class Base64Url
 {
     public static string Encode(ReadOnlySpan<byte> data) => Rfc4648.EncodeToString(data);
 

@@ -7,7 +7,7 @@ using ZeroProofly.Core.Keys;
 namespace ZeroProofly.Core.Jose;
 
 /// <summary>A parsed JWT. Nothing in it is trusted until <see cref="Verify"/> returns true.</summary>
-public sealed class SignedJwt
+internal sealed class SignedJwt
 {
     private readonly byte[] _signedBytes; // The first two parts exactly as received.
     private readonly byte[] _signature;

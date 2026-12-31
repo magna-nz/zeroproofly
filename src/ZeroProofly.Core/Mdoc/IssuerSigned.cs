@@ -7,10 +7,10 @@ namespace ZeroProofly.Core.Mdoc;
 /// <param name="Value">
 /// A bool, string, long, byte[] or null. Any other type is given as its CBOR encoding, in a ReadOnlyMemory of bytes.
 /// </param>
-public sealed record MdocItem(string Namespace, long DigestId, byte[] Random, string Element, object? Value);
+internal sealed record MdocItem(string Namespace, long DigestId, byte[] Random, string Element, object? Value);
 
 /// <summary>One credential: the claim, and the issuer's signature over it.</summary>
-public sealed class IssuerSigned
+internal sealed class IssuerSigned
 {
     private const string Path = "issuerSigned";
     private const int RandomSize = 32;

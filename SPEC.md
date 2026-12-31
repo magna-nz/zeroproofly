@@ -144,7 +144,7 @@ An issuer for the EU's age verification app signs with a **document signing cert
   - The proof: `typ` `oauth-client-attestation-pop+jwt`, ES256, signed by the `cnf.jwk` key, `aud` the issuer ID (a text, or a list of one), `iss` if given the attestation's `sub`, `iat` within 5 minutes as for DPoP, `nbf` if given not more than 5 minutes ahead, `exp` if given after now, a `jti` of 1 to 128 characters, and no `challenge`, since this server gives none. A `client_id` in the form **must** be the `sub`.
   - Its `jti` works once for each attested key. It is marked after the transaction code and the DPoP proof, like them, so that a stranger without a code stores nothing.
   - Not checked: the attestation's lifetime, `x5c`, or the wallet provider's other claims. Tokens are tied to the DPoP key, not to the attested one.
-  - `WalletAttestation = null` turns it off, for tests with other wallets only: then the server metadata says `none`, and the headers are ignored.
+  - `WalletAttestation = null` turns it off, for tests with other wallets only: then the server metadata says `none`, and the headers are ignored. `UseAuthorityCertificate` alone does this too. In each case, an issuer set up with `IssuerSetup` logs a warning when it starts, unless its environment is Development.
 - Not code: the EU also needs the authority to be on its trusted list, which a member state's registrar adds (section 3.4.4), with age checked at level substantial or high. Key attestations, which say that a device key is kept in hardware, are not asked for. The EU's `av-vci://` offer link is not used, because the app does not register it.
 
 ## 7. Presenting

@@ -95,7 +95,12 @@ public static class IssuerHosting
                     IssuerId = address, Facts = setup.Facts.Count == 0 ? setup.DefaultFacts : [.. setup.Facts], NonceSecretName = $"{Section}:NonceKey",
                     BatchSize = authority.BatchSize, LifetimeMonths = authority.LifetimeMonths, WalletAttestation = setup.WalletAttestation?.Invoke(provider),
                 };
-                return new OpenIdIssuer(options, AuthoritySigner(provider, settings, setup, authority), settings.NonceKeys("NonceKey"), attributes, settings.Store(), clock, log);
+                var issuer = new OpenIdIssuer(options, AuthoritySigner(provider, settings, setup, authority), settings.NonceKeys("NonceKey"), attributes, settings.Store(), clock, log);
+                // ForEuAgeApp gives its own warning when attestation is turned off there.
+                if (setup.WalletAttestation is null && !provider.GetRequiredService<IHostEnvironment>().IsDevelopment())
+                    provider.GetRequiredService<ILoggerFactory>().CreateLogger<OpenIdIssuer>()
+                        .LogWarning("This issuer asks for no wallet attestation. The EU's age verification app cannot collect credentials, and any wallet can. For that app, call ForEuAgeApp, from ZeroProofly.EuAge.Issuer, in place of UseAuthorityCertificate.");
+                return issuer;
             });
         }
         services.AddSingleton(provider => new LocalIssuer(ct => provider.GetRequiredService<OpenIdIssuer>().GetDescriptionAsync(ct)));

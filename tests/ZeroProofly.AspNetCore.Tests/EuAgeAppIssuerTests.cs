@@ -224,6 +224,7 @@ public class EuAgeAppIssuerTests
     public async Task The_eus_app_collects_a_batch_of_30_with_its_wallet_attestation_and_every_credential_holds_both_ages()
     {
         await using var live = await StartAsync();
+        Assert.DoesNotContain(live.Logs.From(LogLevel.Warning), l => l.Contains("wallet attestation", StringComparison.OrdinalIgnoreCase)); // It is asked for.
         var app = new App(live);
         var server = JsonElement.Parse(await app.Http.GetStringAsync("/.well-known/oauth-authorization-server"));
         Assert.Equal(["attest_jwt_client_auth"], server.GetProperty("token_endpoint_auth_methods_supported").EnumerateArray().Select(m => m.GetString()));
@@ -464,7 +465,7 @@ public class EuAgeAppIssuerTests
         var server = JsonElement.Parse(await app.Http.GetStringAsync("/.well-known/oauth-authorization-server"));
         Assert.Equal(["none"], server.GetProperty("token_endpoint_auth_methods_supported").EnumerateArray().Select(m => m.GetString()));
         Assert.Equal(HttpStatusCode.OK, (await app.TokenAsync((await OfferAsync(live))!, null)).Status);
-        Assert.Contains(live.Logs.From(LogLevel.Warning), l => l.Contains("Wallet attestation is off"));
+        Assert.Contains("Wallet attestation is off", Assert.Single(live.Logs.From(LogLevel.Warning), l => l.Contains("wallet attestation", StringComparison.OrdinalIgnoreCase)));
     }
 
     public static TheoryData<string, string> WrongSettings() => [.. Wrong.Select(w => new TheoryDataRow<string, string>(w.Key, w.Value.Problem))];

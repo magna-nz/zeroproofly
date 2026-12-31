@@ -31,7 +31,7 @@ public sealed class EuAgeAppSetup
 
     /// <summary>
     /// The most time that a wallet attestation may still have before it ends, 5 minutes to 366 days. The EU's own limit is 24 hours (technical specification
-    /// TS3, section 2.2.1.1), and its app sends one of 5 minutes. Raise it only for a wallet provider whose attestations last for longer.
+    /// TS3, section 2.2.1.1), and its app sends one of 5 minutes. Another 5 minutes are allowed for a clock that is ahead. Raise it only for a wallet provider whose attestations last for longer.
     /// </summary>
     public TimeSpan MaxAttestationLifetime { get; set; } = TimeSpan.FromHours(24);
 

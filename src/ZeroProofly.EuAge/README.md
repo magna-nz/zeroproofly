@@ -47,7 +47,7 @@ The rules of `SPEC.md` section 4 then apply to every proof. A document signing c
 
 ## Good to know
 
-- **The first fetch:** the list is first fetched when the verifier first checks a proof, so EU proofs are refused for the first moments after the app starts: with `TrustUnavailable`, or with `UntrustedIssuer` when the verifier also has issuers of its own.
+- **The first fetch:** the list is first fetched when the verifier first checks a proof, so EU proofs are refused with `TrustUnavailable` for the first moments after the app starts. The same happens whenever there is no list that is new enough. Issuers of the verifier's own keep working.
 - **Revocation lists can tell an issuer something.** The verifier fetches each certificate's revocation list from the address in it, in the background. An issuer that gave each person a certificate of their own, with an address of its own, would learn roughly when that person's credential was shown. That is the same risk as an issuer marking people with certificates of their own: the count of new certificates warns about it.
 
 ## What it does not do

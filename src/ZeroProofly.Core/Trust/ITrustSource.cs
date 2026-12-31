@@ -16,6 +16,12 @@ public sealed record TrustSnapshot(IReadOnlyList<TrustedIssuer> Issuers, IReadOn
 
     /// <summary>Needed when <see cref="AuthorityIssuers"/> has any.</summary>
     public AuthorityChecks? AuthorityChecks { get; init; }
+
+    /// <summary>
+    /// There should be issuers with an authority, but their list cannot be used now, so <see cref="AuthorityIssuers"/> is empty. Nobody new is trusted. Only the
+    /// reason changes for a certificate that such a list could have vouched for: <c>TrustUnavailable</c>, as nobody can say that its issuer is not trusted.
+    /// </summary>
+    internal bool AuthoritiesUnavailable { get; init; }
 }
 
 /// <summary>Ask again for every use, so that a removed issuer stops being trusted.</summary>

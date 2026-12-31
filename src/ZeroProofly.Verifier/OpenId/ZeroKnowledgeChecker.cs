@@ -25,8 +25,8 @@ internal static class ZeroKnowledgeChecker
             // Without the broken entry, nobody can say that the issuer is not trusted.
             var broken = !trusted.Issuers.All(IsComplete);
             // A certificate of our own issuers is never also one of an authority's.
-            if (trusted.AuthorityIssuers is not { Count: > 0 } || trusted.Issuers.Any(i => IsComplete(i) && Lists(i, response.CertificateDer)))
-                throw new FailedException(broken ? ProofFailure.TrustUnavailable : ProofFailure.UntrustedIssuer);
+            if (trusted.Issuers.Any(i => IsComplete(i) && Lists(i, response.CertificateDer))) throw new FailedException(broken ? ProofFailure.TrustUnavailable : ProofFailure.UntrustedIssuer);
+            if (trusted.AuthorityIssuers is not { Count: > 0 }) throw NoAuthority(trusted, response.CertificateDer, response.Claim, now, broken);
             return await CheckFromAuthorityAsync(proofs, response, trusted, transcript, clock, now, broken, ct).ConfigureAwait(false);
         }
         if (!IsInUse(trusted, issuer, response.CertificateDer, now)) throw new FailedException(ProofFailure.UntrustedIssuer);
@@ -36,6 +36,15 @@ internal static class ZeroKnowledgeChecker
         var proof = new ZeroKnowledgeProof(response.SystemId, response.Claim, response.Timestamp, publicKey, transcript, response.Proof);
         return await HoldsAsync(proofs, proof, clock, ct).ConfigureAwait(false) ? new ProvedFact(response.Claim, issuer.Issuer.IssuerId) : throw new FailedException(ProofFailure.InvalidProof);
     }
+
+    /// <summary>
+    /// Why a certificate that none of our own issuers lists is refused when no issuer with an authority is trusted. Without their list, nobody can say that the
+    /// issuer is not trusted, unless no such list could ever vouch for this certificate or this fact.
+    /// </summary>
+    /// <param name="broken">Whether an entry of our own issuers is broken.</param>
+    internal static FailedException NoAuthority(TrustSnapshot trusted, byte[] certificate, MdocClaim claim, DateTimeOffset now, bool broken) =>
+        new(broken || (trusted.AuthoritiesUnavailable && AuthorityTrust.IsEuAge(claim) && AuthorityCertificates.CouldBeVouchedFor(certificate, now))
+            ? ProofFailure.TrustUnavailable : ProofFailure.UntrustedIssuer);
 
     /// <summary>Section 4's rules for an issuer whose document signing certificates come from an authority, then everything that a proof needs.</summary>
     /// <exception cref="FailedException"></exception>

@@ -264,6 +264,39 @@ public class HostingTests
         lock (logs.Lines) Assert.Contains(logs.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains("until a fetch works", StringComparison.Ordinal));
     }
 
+    /// <summary>The EU age app's real answer, from an issuer on the list. A stand-in says that the mathematics holds.</summary>
+    private static Task<ProofResult> EuProofAsync(WebApplication app) =>
+        new AnswerChecker(app.Services.GetRequiredService<CombinedTrust>(), new Clock(EuApp.AnsweredAt), new EuAppTests.Circuits())
+            .CheckIsoAsync(ProofPolicy.Require(MdocClaim.AgeOver18), EuApp.Transcript, EuApp.Response, relayProtected: true, TestContext.Current.CancellationToken);
+
+    /// <summary>Beside issuers of the site's own, an EU proof says that the list is the problem, and not that its issuer is not trusted.</summary>
+    [Fact]
+    public async Task An_eu_proof_is_refused_as_trust_unavailable_while_the_list_is_missing_or_too_old()
+    {
+        var (without, _, _) = Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test), status: HttpStatusCode.InternalServerError);
+        await using (without)
+            Assert.Equal(ProofFailure.TrustUnavailable, (await EuProofAsync(without)).Failure);
+
+        var (app, _, _) = Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test, maxAge: TimeSpan.FromHours(2)));
+        await using var _ = app;
+        await LoadedAsync(app.Services.GetRequiredService<CombinedTrust>());
+        Assert.Equal(ProofFailure.None, (await EuProofAsync(app)).Failure); // (control)
+        var clock = (Clock)app.Services.GetRequiredService<TimeProvider>();
+        clock.Now = clock.Now.AddHours(3);
+        var result = await EuProofAsync(app);
+        Assert.Equal((ProofFailure.TrustUnavailable, 0), (result.Failure, result.Facts.Count));
+    }
+
+    /// <summary>(control) With the list, one that is not on it is still not trusted.</summary>
+    [Fact]
+    public async Task An_eu_proof_from_an_issuer_that_the_site_did_not_choose_is_untrusted()
+    {
+        var (app, _, _) = Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test, only: ["DK"]));
+        await using var _ = app;
+        await LoadedAsync(app.Services.GetRequiredService<CombinedTrust>());
+        Assert.Equal(ProofFailure.UntrustedIssuer, (await EuProofAsync(app)).Failure);
+    }
+
     [Fact]
     public async Task A_site_without_it_is_unchanged()
     {

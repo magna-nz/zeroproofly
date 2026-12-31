@@ -29,7 +29,6 @@ Last updated 30 December 2026. Every pull request that answers or adds one updat
 
 ## Loose ends in the code
 
-- **Error code for an old EU list.** When the EU list is too old but a verifier's own issuers are fine, an EU proof is refused with `UntrustedIssuer` instead of `TrustUnavailable`. It is still refused. The fix reaches into the core.
 - **Access tokens are not tied to the attested app key.** The wallet attestation is checked at the token endpoint, but the access token is not bound to its key.
 - **The EU's app can send two credentials for one question.** If it holds matching credentials from two issuers, it ticks both and sends both. OpenID4VP allows only one, so our verifier refuses the answer as `SeveralCredentials`, and the site must ask the person to untick one. The released app does this too. Two **proofs** for one fact would be too large for our limit of 768 KiB for each fact, so the wallet would get an error and the site no result, or `NotAnswered` through the browser's API. We have not seen a wallet send two.
 - **A check that starts in one browser and ends in another fails.** After a link, Multipaz's app opens the way back in the phone's default browser. If the check began in another browser, the verifier refuses to finish it, because a check belongs to the browser that started it. That is on purpose, and the message says to start again in the browser that opened. If the browser that opened also started a check of its own in the last 5 minutes, the site gets `NotAnswered` instead, and must say so itself.

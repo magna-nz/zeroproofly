@@ -34,7 +34,7 @@ public class HandOverTests
         Assert.Equal(32, System.Buffers.Text.Base64Url.DecodeFromChars(code).Length);
 
         Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
-        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session)); // Only once.
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session)); // As when the first reply was lost.
     }
 
     [Theory]
@@ -49,7 +49,7 @@ public class HandOverTests
         var code = CodeIn(await VisitThroughBrowserAsync(browser, wallet, protocol: protocol));
 
         Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
-        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session));
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
     }
 
     private sealed class FailingProofs(bool throws) : IZeroKnowledgeProofs
@@ -87,7 +87,7 @@ public class HandOverTests
 
         var expected = $$"""{"valid":false,"failure":"{{failure}}","relay_protected":true,"facts":[]}""";
         Assert.Equal((HttpStatusCode.OK, expected), await site.RedeemAsync(CodeIn(location), browser.Session));
-        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(CodeIn(location), browser.Session));
+        Assert.Equal((HttpStatusCode.OK, expected), await site.RedeemAsync(CodeIn(location), browser.Session)); // The same reply again, and never a better one.
         Assert.DoesNotContain("private detail", site.Logs.All);
     }
 
@@ -175,6 +175,111 @@ public class HandOverTests
             Assert.Equal("no-store", reply.Headers.CacheControl?.ToString());
             Assert.Equal("application/json", reply.Content.Headers.ContentType?.ToString());
             Assert.Equal(["nosniff"], reply.Headers.GetValues("X-Content-Type-Options"));
+        }
+    }
+
+    // The same call again.
+
+    /// <summary>The reply can be lost on its way to the app. So the same call gets it again for 60 seconds, counted from the first read and not from the last.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100)]
+    public async Task The_same_call_gets_the_same_reply_for_60_seconds_after_the_first_read(int waited)
+    {
+        var clock = new StoppedClock();
+        await using var site = await StartAsync(change: b => b.Services.AddSingleton<TimeProvider>(clock), store: new InMemoryTransactionStore(clock));
+        var wallet = await site.WalletAsync(1, clock);
+        using var browser = site.Browser();
+        var code = CodeIn(await VisitAsync(browser, wallet));
+
+        clock.Now = clock.Now.AddSeconds(waited);
+        var first = clock.Now;
+        foreach (var after in new[] { 0, 0.001, 20, 40, 59, 59.999 })
+        {
+            clock.Now = first.AddSeconds(after);
+            Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        }
+        clock.Now = first.AddSeconds(60).AddTicks(-1);
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        foreach (var after in new[] { 60, 61, 119, 120, 179, 180, 600 })
+        {
+            clock.Now = first.AddSeconds(after);
+            Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session));
+        }
+    }
+
+    /// <summary>A result that nobody reads ends 2 minutes after it was made. One read just before that still has its 60 seconds, and nothing is kept for longer.</summary>
+    [Fact]
+    public async Task A_result_ends_after_2_minutes_unless_it_was_read_and_is_kept_for_3_at_most()
+    {
+        var clock = new StoppedClock();
+        var store = new WatchedStore(clock);
+        await using var site = await StartAsync(change: b => b.Services.AddSingleton<TimeProvider>(clock), store: store);
+        var wallet = await site.WalletAsync(2, clock);
+        using Visitor reader = site.Browser(), other = site.Browser();
+        var made = clock.Now;
+        var read = CodeIn(await VisitAsync(reader, wallet));
+        var unread = CodeIn(await VisitAsync(other, wallet));
+        Assert.Equal(made.AddMinutes(3), store.KeptUntil);
+
+        clock.Now = made.AddMinutes(2).AddTicks(-1);
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(read, reader.Session));
+        Assert.Equal(made.AddMinutes(3), store.KeptUntil); // What was saved at the read ends with the result.
+        clock.Now = made.AddMinutes(2);
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(unread, other.Session));
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(read, reader.Session));
+        clock.Now = made.AddMinutes(3).AddTicks(-2);
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(unread, other.Session));
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(read, reader.Session));
+        clock.Now = made.AddMinutes(3).AddTicks(-1);
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(read, reader.Session));
+    }
+
+    /// <summary>
+    /// Two calls that both find that nobody has read the result yet. The store says yes to one of them, and the other gets the result too, as long as it is
+    /// within the first one's 60 seconds. If the store then fails, the other one still gets it: when it asked, nobody had.
+    /// </summary>
+    [Theory]
+    [InlineData("in time", true)]
+    [InlineData("60 seconds later", false)]
+    [InlineData("the store fails", true)]
+    public async Task A_call_that_another_one_overtakes_gets_the_result_too(string what, bool isGiven)
+    {
+        var clock = new StoppedClock();
+        var store = new SteppedStore(clock);
+        await using var site = await StartAsync(change: b => b.Services.AddSingleton<TimeProvider>(clock), store: store);
+        var wallet = await site.WalletAsync(1, clock);
+        using var browser = site.Browser();
+        var code = CodeIn(await VisitAsync(browser, wallet));
+
+        (HttpStatusCode, string)? other = null;
+        store.At(3, before: async () => // The first call is about to save the time of its read.
+        {
+            store.At(0);
+            other = await site.RedeemAsync(code, browser.Session);
+            if (what == "60 seconds later") clock.Now = clock.Now.AddSeconds(60);
+            if (what == "the store fails") store.FailAt(2, afterItsWork: false); // Saving the time is step 1 now, and then it reads the other's.
+        });
+        Assert.Equal((HttpStatusCode.OK, isGiven ? Over18 : NotAnswered), await site.RedeemAsync(code, browser.Session));
+        Assert.Equal((HttpStatusCode.OK, Over18), other);
+    }
+
+    /// <summary>A newer result ends the earlier one, also when the earlier one was read and could still be asked for again.</summary>
+    [Fact]
+    public async Task A_later_result_of_the_same_browser_drops_an_earlier_one_that_was_read()
+    {
+        await using var site = await StartAsync();
+        var wallet = await site.WalletAsync(2); // The second is only asked for, and refused.
+        using var browser = site.Browser();
+        var first = CodeIn(await VisitAsync(browser, wallet));
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(first, browser.Session));
+        var second = CodeIn(await VisitAsync(browser, wallet, agree: false));
+        const string Declined = """{"valid":false,"failure":"Declined","relay_protected":true,"facts":[]}""";
+
+        for (var i = 0; i < 3; i++) // And asking for the earlier one does nothing to the later one.
+        {
+            Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(first, browser.Session));
+            Assert.Equal((HttpStatusCode.OK, Declined), await site.RedeemAsync(second, browser.Session));
         }
     }
 
@@ -370,25 +475,94 @@ public class HandOverTests
         Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
     }
 
+    private const string Unavailable = """{"error":"temporarily_unavailable"}""";
+    private const string NotNoted = "The time of a result's first read could not be saved. ";
+
     /// <summary>
-    /// The limit of the test above. A store gives a result once. If it gave it and its reply was lost, the app gets a 503, and the result is gone: the
-    /// verifier cannot put back what it never saw. So a 503 does not promise that the result is still there.
+    /// A read is three calls to the store: the result, the time of its first read, and saving that time if there is none. Whichever fails, and whether or not
+    /// the store did what it was asked, no result is lost. When only the last one fails, the app gets the result all the same.
     /// </summary>
-    [Fact]
-    public async Task A_store_that_took_the_result_and_lost_its_reply_has_used_the_result_up()
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    [InlineData(3, true)]
+    public async Task A_store_that_fails_at_any_step_of_the_first_read_loses_no_result(int step, bool afterItsWork)
     {
-        var store = new BreakableStore();
-        await using var site = await StartAsync(store: store);
-        var wallet = await site.WalletAsync();
+        var clock = new StoppedClock();
+        var store = new SteppedStore(clock);
+        await using var site = await StartAsync(change: b => b.Services.AddSingleton<TimeProvider>(clock), store: store);
+        var wallet = await site.WalletAsync(1, clock);
         using var browser = site.Browser();
         var code = CodeIn(await VisitAsync(browser, wallet));
+        var (began, warnings) = (clock.Now, site.Logs.From(LogLevel.Warning).Count());
 
-        store.LosesReplies = true;
-        var asked = store.Asked;
-        Assert.Equal((HttpStatusCode.ServiceUnavailable, """{"error":"temporarily_unavailable"}"""), await site.RedeemAsync(code, browser.Session));
-        Assert.Equal(asked + 1, store.Asked); // Once. A second try would find nothing, and could not tell that from a result that never was.
-        store.LosesReplies = false;
-        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session)); // Never a yes that was not read from the store.
+        store.FailAt(step, afterItsWork);
+        Assert.Equal(step < 3 ? (HttpStatusCode.ServiceUnavailable, Unavailable) : (HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        Assert.Equal([step < 3 ? "A result could not be read for the app. TimeoutException." : NotNoted + "TimeoutException."], site.Logs.From(LogLevel.Warning).Skip(warnings));
+        Assert.DoesNotContain("private detail", site.Logs.All);
+
+        clock.Now = began.AddSeconds(30);
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        // From the first read whose time was saved.
+        var ends = began.AddSeconds((step, afterItsWork) == (3, true) ? 60 : 90);
+        clock.Now = ends.AddTicks(-1);
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        clock.Now = ends;
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session));
+    }
+
+    /// <summary>A repeat is two calls to the store. If one fails, the app can ask again, and has no longer for it than before.</summary>
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public async Task A_store_that_fails_at_any_step_of_a_repeat_loses_no_result_and_adds_no_time(int step, bool afterItsWork)
+    {
+        var clock = new StoppedClock();
+        var store = new SteppedStore(clock);
+        await using var site = await StartAsync(change: b => b.Services.AddSingleton<TimeProvider>(clock), store: store);
+        var wallet = await site.WalletAsync(1, clock);
+        using var browser = site.Browser();
+        var code = CodeIn(await VisitAsync(browser, wallet));
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+
+        var ends = clock.Now.AddSeconds(60);
+        clock.Now = ends.AddTicks(-1);
+        store.FailAt(step, afterItsWork);
+        Assert.Equal((HttpStatusCode.ServiceUnavailable, Unavailable), await site.RedeemAsync(code, browser.Session));
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        clock.Now = ends;
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session));
+    }
+
+    /// <summary>
+    /// When the time of the first read cannot be saved, nobody knows later that there was one. So the result ends as one that nobody read does: 2 minutes
+    /// after it was made, however often the app has it by then.
+    /// </summary>
+    [Fact]
+    public async Task While_the_time_of_the_first_read_cannot_be_saved_the_result_still_ends_after_2_minutes()
+    {
+        var clock = new StoppedClock();
+        var store = new WatchedStore(clock);
+        await using var site = await StartAsync(change: b => b.Services.AddSingleton<TimeProvider>(clock), store: store);
+        var wallet = await site.WalletAsync(1, clock);
+        using var browser = site.Browser();
+        var code = CodeIn(await VisitAsync(browser, wallet));
+        var (made, warnings) = (clock.Now, site.Logs.From(LogLevel.Warning).Count());
+
+        store.FailAdding = true; // As when the store is full.
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        (store.FailAdding, store.RefuseAdding) = (false, true); // It says that it saved nothing, and does not fail.
+        clock.Now = made.AddMinutes(2).AddTicks(-1);
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        Assert.Equal([NotNoted + "TimeoutException.", NotNoted + "The store did not save it."], site.Logs.From(LogLevel.Warning).Skip(warnings));
+        store.RefuseAdding = false;
+        clock.Now = made.AddMinutes(2);
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session));
     }
 
     // Codes, sessions and secrets are kept only as hashes, and never logged.

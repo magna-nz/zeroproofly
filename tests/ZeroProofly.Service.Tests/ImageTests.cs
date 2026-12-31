@@ -187,8 +187,8 @@ public class ImageTests
         // A visitor who comes back with nothing to show has no result, and goes to the site's page with no code.
         Assert.Equal(Return, await FinishAsync(browser, "wrong"));
 
-        // A wallet whose owner says no, by hand. That is an answer, so it is saved, and the site's server reads it, once. The store is the real Redis
-        // beside the service.
+        // A wallet whose owner says no, by hand. That is an answer, so it is saved, and the site's server reads it, and can read it again at once. The store
+        // is the real Redis beside the service.
         using var byHand = new HttpClient(Tls.Handler(_ => front.Port));
         using var start = await browser.PostAsync(Check, null);
         var back = await DeclineByHandAsync(byHand, start.Headers.Location!.OriginalString);
@@ -196,10 +196,11 @@ public class ImageTests
         var ask = $$"""{"check":"{{Check}}","code":"{{code}}","session":"{{browser.Session}}"}""";
         using (var other = await server.SendAsync(Ask($$"""{"check":"{{Check}}","code":"{{code}}","session":"{{NewSecret()}}"}""", site.Secret)))
             Assert.Equal((HttpStatusCode.OK, NotAnswered), (other.StatusCode, await other.Content.ReadAsStringAsync()));
-        using (var reply = await server.SendAsync(Ask(ask, site.Secret)))
+        for (var i = 0; i < 2; i++)
+        {
+            using var reply = await server.SendAsync(Ask(ask, site.Secret));
             Assert.Equal((HttpStatusCode.OK, """{"valid":false,"failure":"Declined","relay_protected":true,"facts":[]}"""), (reply.StatusCode, await reply.Content.ReadAsStringAsync()));
-        using (var again = await server.SendAsync(Ask(ask, site.Secret)))
-            Assert.Equal((HttpStatusCode.OK, NotAnswered), (again.StatusCode, await again.Content.ReadAsStringAsync()));
+        }
         using (var unknown = await server.SendAsync(Ask("{}", NewSecret()))) Assert.Equal(HttpStatusCode.Unauthorized, unknown.StatusCode);
 
         // It runs as someone who is not root, it could write nothing, and it says how it runs. No secret is in what it wrote.

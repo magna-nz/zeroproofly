@@ -25,33 +25,48 @@ public class HandOverAttackTests
 
     private static FormUrlEncodedContent Form(string code) => new([new("code", code)]);
 
-    // A code is good once.
+    // A code is good for 60 seconds after it is used.
 
+    /// <summary>
+    /// An address with a code stays in the browser's history. Someone who uses the same browser later, with the same session, gets nothing for it, however
+    /// often they try in the 60 seconds and after them.
+    /// </summary>
     [Fact]
-    public async Task A_code_used_twice_gives_the_result_once()
+    public async Task A_code_that_was_used_is_worth_nothing_after_60_seconds_however_often_it_is_tried()
     {
-        await using var site = await StartAsync();
-        var wallet = await site.WalletAsync();
+        var clock = new MovedClock();
+        await using var site = await StartAsync(change: b => b.Services.AddSingleton<TimeProvider>(clock), store: new InMemoryTransactionStore(clock));
+        var wallet = await site.WalletAsync(1, clock);
         using var browser = site.Browser();
         var code = CodeIn(await VisitAsync(browser, wallet));
 
         Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
-        for (var i = 0; i < 3; i++) Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session));
+        for (var i = 0; i < 5; i++)
+        {
+            clock.Ahead += TimeSpan.FromSeconds(10);
+            Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        }
+        for (var i = 0; i < 15; i++)
+        {
+            clock.Ahead += TimeSpan.FromSeconds(10);
+            Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session));
+        }
     }
 
-    /// <summary>As when a visitor opens the app's page twice at once, or someone who saw the address is as fast as the visitor.</summary>
+    /// <summary>As when a visitor opens the app's page twice at once. Each call gets the result, and none of them makes it last longer.</summary>
     [Fact]
-    public async Task A_code_used_by_many_at_the_same_moment_gives_the_result_once()
+    public async Task A_code_used_by_many_at_the_same_moment_gives_each_the_result()
     {
-        await using var site = await StartAsync();
+        var clock = new MovedClock();
+        await using var site = await StartAsync(change: b => b.Services.AddSingleton<TimeProvider>(clock), store: new InMemoryTransactionStore(clock));
         var wallet = await site.WalletAsync();
         using var browser = site.Browser();
         var code = CodeIn(await VisitAsync(browser, wallet));
 
-        var replies = await Task.WhenAll(Enumerable.Range(0, 24).Select(_ => Task.Run(() => site.RedeemAsync(code, browser.Session))));
-        Assert.All(replies, r => Assert.Equal(HttpStatusCode.OK, r.Status));
-        Assert.Single(replies, r => r.Body == Over18);
-        Assert.Equal(23, replies.Count(r => r.Body == NotAnswered));
+        Task<(HttpStatusCode, string)[]> ManyAsync() => Task.WhenAll(Enumerable.Range(0, 24).Select(_ => Task.Run(() => site.RedeemAsync(code, browser.Session))));
+        Assert.All(await ManyAsync(), r => Assert.Equal((HttpStatusCode.OK, Over18), r));
+        clock.Ahead += TimeSpan.FromSeconds(60);
+        Assert.All(await ManyAsync(), r => Assert.Equal((HttpStatusCode.OK, NotAnswered), r));
     }
 
     // A code is bound to the browser that made the check.
@@ -184,17 +199,18 @@ public class HandOverAttackTests
     // A wrong guess costs the visitor nothing.
 
     [Fact]
-    public async Task A_wrong_code_session_or_check_leaves_the_result_unread()
+    public async Task A_wrong_code_session_or_check_leaves_the_result_as_it_is()
     {
-        await using var site = await StartAsync();
-        var wallet = await site.WalletAsync(2);
+        var clock = new StoppedClock();
+        var store = new WatchedStore(clock);
+        await using var site = await StartAsync(change: b => b.Services.AddSingleton<TimeProvider>(clock), store: store);
+        var wallet = await site.WalletAsync(2, clock);
         using Visitor browser = site.Browser(), other = site.Browser();
         var code = CodeIn(await VisitAsync(browser, wallet));
         var session = browser.Session!;
         var others = CodeIn(await VisitAsync(other, wallet));
         string Changed(string text) => (text[0] == 'A' ? 'B' : 'A') + text[1..];
-
-        foreach (var (wrongCode, wrongSession, wrongCheck) in new[]
+        var wrongs = new[]
         {
             (others, session, Check), (Changed(code), session, Check), ("", session, Check), (code.ToUpperInvariant(), session, Check), (code + "=", session, Check), (code[..^1], session, Check),
             (code, other.Session!, Check), (code, Changed(session), Check), (code, "", Check), (code, session.ToLowerInvariant(), Check), (code, session + " ", Check),
@@ -202,12 +218,41 @@ public class HandOverAttackTests
             (code, session, Return), (code, session, Check + "/finish"),
             (session, code, Check), // Swapped.
             (code + session[..1], session[1..], Check), (code[..^1], code[^1..] + session, Check), // The same letters, cut in another place.
-        })
+        };
+        async Task TryAllAsync()
         {
-            Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(wrongCode, wrongSession, wrongCheck));
+            var saved = store.Added;
+            foreach (var (wrongCode, wrongSession, wrongCheck) in wrongs)
+                Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(wrongCode, wrongSession, wrongCheck));
+            Assert.Equal(saved, store.Added);
         }
+
+        // Before the first read, none of them starts its 60 seconds. After it, none of them gets the result that the right call still gets.
+        await TryAllAsync();
+        clock.Now = clock.Now.AddSeconds(100);
         Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, session));
-        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(others, other.Session));
+        clock.Now = clock.Now.AddSeconds(59);
+        await TryAllAsync();
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, session));
+        clock.Now = clock.Now.AddSeconds(1);
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, session));
+    }
+
+    /// <summary>What a repeat needs is all that the first call needed: the secret too.</summary>
+    [Fact]
+    public async Task A_repeat_without_the_secret_or_on_the_public_port_gives_nothing()
+    {
+        await using var site = await StartAsync();
+        var wallet = await site.WalletAsync();
+        using var browser = site.Browser();
+        var code = CodeIn(await VisitAsync(browser, wallet));
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+
+        Assert.Equal((HttpStatusCode.Unauthorized, Refused), await site.RedeemAsync(code, browser.Session, secret: NewSecret()));
+        using var request = Ask(new JsonObject { ["check"] = Check, ["code"] = code, ["session"] = browser.Session }.ToJsonString(), site.Secret);
+        using var reply = await browser.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotFound, reply.StatusCode);
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
     }
 
     /// <summary>Each session has one result waiting, so a stranger's checks drop only the stranger's own.</summary>
@@ -306,8 +351,8 @@ public class HandOverAttackTests
             }
         }
 
-        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, visitor.Session));
         Assert.Equal(saved, store.Added);
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, visitor.Session));
         Assert.All(sent, finish => Assert.Equal((HttpStatusCode.SeeOther, finish.Item3), (finish.Item1, finish.Item2))); // Back to the app's page, with no code.
     }
 

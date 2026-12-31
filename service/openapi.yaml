@@ -12,7 +12,7 @@ info:
   description: |
     The verifier service checks a proof that a visitor's wallet gives, such as a proof of being over 18. A page of the site starts a check with a form.
     When the check is over, the service sends the visitor's browser to a page of the site, with a code in the address. The site's server then asks
-    here, once, what the result was.
+    here what the result was.
 
     Everything here is on the service's **private port**, 8081 unless the settings say otherwise. Only the site's server may reach it: over a network
     that only the site and the service use, or over TLS that the site checks. Nothing here is for a browser.
@@ -21,7 +21,7 @@ info:
 
     An address that is not in this file answers `404` on this port. One that is here answers `405` to any other method, with the right one in `Allow`.
   # The version of this description, not of the library. It changes when what a site's server calls changes.
-  version: 0.1.0
+  version: 0.2.0
   license:
     name: MIT
     identifier: MIT
@@ -34,13 +34,16 @@ paths:
   /zeroproofly/result:
     post:
       operationId: readResult
-      summary: Reads the result of a check, once.
+      summary: Reads the result of a check.
       description: |
         Call this from the site's server when a visitor comes back to a check's return page with a code, such as `/age-checked?code=...`. A visitor
         whose wallet gave no answer comes back with no code. That is a no, and there is nothing to ask.
 
-        A result can be read once, within 2 minutes of the visitor's return. So keep what the site decides in the site's own session. A wrong code,
-        session or check gives the same reply as a result that was read before, and leaves an unread result in place.
+        Read a result within 2 minutes of the visitor's return. A reply can be lost on its way, so the same call gets the same reply for 60 seconds
+        after the first time. After that there is no result any more, so keep what the site decides in the site's own session. A newer result of the
+        same session ends an earlier one at once.
+
+        A wrong code, session or check gives the same reply as a result that has ended, and leaves the result as it is.
       requestBody:
         required: true
         description: A JSON object of at most 1 KiB. Names other than these three are ignored.
@@ -54,7 +57,7 @@ paths:
               session: Zm9yLWV4YW1wbGUtb25seS1ub3QtYS1yZWFsLXNlc3Npb24
       responses:
         '200':
-          description: The result. Also for a result that failed, one that was read before, and a code that the service does not know.
+          description: The result. Also for a result that failed, one that has ended, and a code that the service does not know.
           headers:
             Cache-Control:
               description: The reply is for this call only.
@@ -84,7 +87,7 @@ paths:
                     relay_protected: true
                     facts: []
                 nothing:
-                  summary: No result for this code, session and check, or it was read before.
+                  summary: No result for this code, session and check, or it has ended.
                   value:
                     valid: false
                     failure: NotAnswered
@@ -121,9 +124,8 @@ paths:
                 error: invalid_token
         '503':
           description: >-
-            The service cannot reach its store at the moment. The same call can be made again shortly. The result is still there, with one exception
-            that the service cannot rule out: the store had taken the result, and its reply to the service was lost. Then the next call says
-            `NotAnswered`, which is a no.
+            The service cannot reach its store at the moment. The same call can be made again shortly. No result is used up, and none lasts longer
+            for it.
           headers:
             Cache-Control:
               schema:

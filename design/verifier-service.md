@@ -348,7 +348,7 @@ Someone who had not built it checked stages 1 to 4 and found six defects. Each i
 
 **Smaller things**
 
-- **A `503` does not promise that the result is still there.** The store gives a result once. If it gave it and its reply was lost, the result is gone, and the service cannot tell that from a store that never answered. Section 14 now says so, and has it as a limit, with the app that stops waiting. The service asks once: asking again could not bring the result back.
+- **A `503` does not promise that the result is still there.** The store gives a result once. If it gave it and its reply was lost, the result is gone, and the service cannot tell that from a store that never answered. Section 14 now says so, and has it as a limit, with the app that stops waiting. The service asks once: asking again could not bring the result back. **Changed after 0.4.1:** the result stays in the store, and the same call gets it again for 60 seconds after the first read. So a `503`, a lost reply and an app that stops waiting lose nothing any more.
 - **The shop follows no redirect when it asks.** PHP sends the same headers again to wherever a redirect points. A test has a stand-in for the service answer with a redirect, and sees that nothing follows it.
 - **A failure's message is never logged,** and now a test gives the handler each kind of failure and looks for the message. Another looks for the store's address in the log of a running service.
 - **Nothing that a visitor of the example gets holds the secret.** A test asks for every page and address it can think of, before and after a check.

@@ -16,8 +16,8 @@ session_start();
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
 if ($path === '/age-checked') {
-    // The visitor is back from the check. A result can be read only once, so what this shop decides is kept in its own session. A yes that the
-    // shop already has is not asked for again: the same address opened twice must not turn it into a no.
+    // The visitor is back from the check. A result ends 60 seconds after it is first read, so what this shop decides is kept in its own session. A yes
+    // that the shop already has is not asked for again: the same address opened later must not turn it into a no.
     if (!($_SESSION['over18'] ?? false) && is_over_18($_GET['code'] ?? null, cookie(VERIFIER_COOKIE))) {
         // A new session for what the visitor may now do, as after a sign-in.
         session_regenerate_id(true);

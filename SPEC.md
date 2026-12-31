@@ -439,7 +439,7 @@ The app's page starts a check as section 13 says, with a form that posts to the 
 Reading the result uses it up. The service then:
 
 1. Makes a **code** of 32 random bytes, written in base64url with no padding.
-2. Saves the result for 2 minutes, under a hash of the code, the browser's session and the check's path. An earlier one of that session is dropped.
+2. Saves the result, to be read within 2 minutes, under a hash of the code, the browser's session and the check's path. An earlier one of that session is dropped, whether or not it was read.
 3. Sends the browser to the return path, with `303` and `?code=...`.
 
 It does this for an answer that failed too, such as `Declined` or `UntrustedIssuer`, so that the app can tell the visitor.
@@ -469,10 +469,12 @@ The service **must**:
 
 - Answer `404` to this address on the public listener, to every method. Which listener a call came in on is read from the connection's own port, never from the `Host` header or a forwarded header, which the caller chooses.
 - Answer `401` without the secret, before it reads the body. The secret is 32 random bytes or more, in base64, and is compared in constant time. There may be two at once, so that it can be replaced. A request with two `Authorization` headers has no secret.
-- Give a result once. After that, and after the 2 minutes, the reply is `{"valid":false,"failure":"NotAnswered","relay_protected":false,"facts":[]}`.
-- Give the same reply for a wrong code, session or check. Those leave an unread result in place.
+- Give a result to the first call with the right code, session and check, and to the same call again for 60 seconds, because a reply can be lost on its way. The 60 seconds are counted from the first read. A repeat never makes them longer. Calls at the same moment all get the result, also from services that share one store.
+- Answer `{"valid":false,"failure":"NotAnswered","relay_protected":false,"facts":[]}` after the 60 seconds, and after the 2 minutes for a result that nobody read.
+- Give this reply for a wrong code, session or check too. Such a call changes nothing: it starts no 60 seconds, and leaves the result in place.
+- Give the result also when its store cannot save the time of the first read. The result then ends as one that nobody read, 2 minutes after it was saved.
 - Read the body by the rules of section 5, up to 1 KiB, and answer `400` to anything else: a larger body, a body that the web server cannot read, another content type than `application/json`, or one of the three names missing or not text. Other names are ignored.
-- Answer `405` to any method but `POST`, and `503` while its store cannot be reached. A `405` uses no result up. Before a `503` the service asks its store for the result once, and does not ask again. So a `503` uses no result up either, with one exception that the service cannot rule out: the store took the result, and its reply to the service was lost. See the limits below.
+- Answer `405` to any method but `POST`, and `503` while its store cannot be reached. Neither uses a result up, nor makes its time longer. After a `503` the app can make the same call again.
 - Keep the code and the session only as a hash, and never log them or the secret (section 10).
 - Send the redirect and the reply with `Cache-Control: no-store`, and the redirect with `Referrer-Policy: no-referrer`.
 
@@ -482,12 +484,12 @@ The app **must**:
 - Name the check that this return path is for. The name comes from the app's own code, not from the request. Otherwise a proof of one fact could pass for another.
 - Send the cookie's value as the browser sent it. The name is exactly `__Host-zeroproofly`. One in other letters, such as `__host-zeroproofly`, is another cookie, which a subdomain could have set. Some languages give an app its cookies with the letter case ignored or with characters in a name changed. Such an app **must** read the `Cookie` header itself.
 - Take only `"valid":true` as a yes. Any other reply, an error or no reply is a no.
-- Keep what it decides in its own session. The result cannot be read again.
+- Keep what it decides in its own session. After the 60 seconds the result cannot be read again.
 - Reach the private listener over a network that only it and the service use, or over TLS that it checks.
 
 | Part | What it stops |
 |---|---|
-| The code works once | An address that was logged or passed on gives nothing later |
+| The code ends 60 seconds after it is first used | An address that was logged or passed on gives nothing later |
 | The session | A code that reaches another browser gives nothing there |
 | The check's path | A proof that someone is over 18 passing where over 65 is needed |
 | The private listener and the secret | A stranger reading results |
@@ -503,6 +505,6 @@ The app **must**:
 | Limit | What helps |
 |---|---|
 | **The app believes whatever answers at the private address.** Someone who can answer there can say yes to everyone | A network that only the app and the service use |
-| **The code is in an address**, so the proxy's log may keep it | Alone it gives nothing: it needs the session too, and works once |
+| **The code is in an address**, so the proxy's log may keep it | Alone it gives nothing: it needs the session too, and ends 60 seconds after it is first used |
 | **The app's server sees the session cookie.** It could before, as it is on the same origin | The cookie holds only a random number, which ties a browser to a check |
-| **A result can be lost on its way to the app.** The store gives a result once. It is gone if the store's reply to the service is lost, which the app sees as a `503`, or if the app stops waiting for the service's reply, as an app with a time limit of a few seconds does | The loss turns a yes into a no, never a no into a yes. The visitor does the check again |
+| **A reply can be lost on its way to the app**, or come after the app stopped waiting for it | The app makes the same call again within the 60 seconds. If it does not, a yes becomes a no, never a no a yes, and the visitor does the check again |

@@ -207,10 +207,11 @@ public static class VerifierHosting
     }
 
     /// <summary>
-    /// Maps <see cref="HandOverOptions.ResultPath"/>, where the app's server reads the result of a check of <c>MapZeroProoflyHandOver</c>, once (SPEC.md
-    /// section 14). It posts <c>{"check":"/age-check","code":"...","session":"..."}</c> with <c>Authorization: Bearer</c> and a secret. The session is the
-    /// value of the visitor's cookie <see cref="BrowserProofs.CookieName"/>. The address answers only on <see cref="HandOverOptions.PrivatePort"/>, and
-    /// with 404 on any other port. Give that port a listener that the internet cannot reach.
+    /// Maps <see cref="HandOverOptions.ResultPath"/>, where the app's server reads the result of a check of <c>MapZeroProoflyHandOver</c> (SPEC.md section
+    /// 14). It posts <c>{"check":"/age-check","code":"...","session":"..."}</c> with <c>Authorization: Bearer</c> and a secret. The session is the value of
+    /// the visitor's cookie <see cref="BrowserProofs.CookieName"/>. The same call gets the same reply for 60 seconds after the first, in case that reply was
+    /// lost. The address answers only on <see cref="HandOverOptions.PrivatePort"/>, and with 404 on any other port. Give that port a listener that the
+    /// internet cannot reach.
     /// </summary>
     /// <exception cref="ArgumentException">An option is not allowed.</exception>
     /// <exception cref="InvalidOperationException">No verifier was added.</exception>

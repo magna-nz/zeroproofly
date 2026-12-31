@@ -315,7 +315,8 @@ internal sealed class World : IAsyncDisposable
     /// <param name="change">Changes the settings: add one, replace one, or set one to null to leave it out.</param>
     /// <param name="bank">A bank that is already running, for a second service beside the first.</param>
     /// <param name="listen">This computer's own address over IPv4, unless another is given.</param>
-    public static async Task<World> StartAsync(Action<Dictionary<string, string?>>? change = null, Bank? bank = null, IPAddress? listen = null)
+    /// <param name="clock">The service's own clock. A store such as Redis has another.</param>
+    public static async Task<World> StartAsync(Action<Dictionary<string, string?>>? change = null, Bank? bank = null, IPAddress? listen = null, TimeProvider? clock = null)
     {
         var ownBank = bank is null ? await Bank.StartAsync() : null;
         bank ??= ownBank!;
@@ -325,7 +326,11 @@ internal sealed class World : IAsyncDisposable
         var app = ServiceApp.Build(Args(settings), new BuildOptions
         {
             Listen = listen ?? IPAddress.Loopback,
-            Change = builder => builder.Logging.ClearProviders().AddProvider(logs).SetMinimumLevel(LogLevel.Trace),
+            Change = builder =>
+            {
+                builder.Logging.ClearProviders().AddProvider(logs).SetMinimumLevel(LogLevel.Trace);
+                if (clock is not null) builder.Services.AddSingleton(clock);
+            },
         });
         await app.StartAsync();
         var (publicPort, privatePort) = (int.Parse(settings["ZeroProofly:Service:PublicPort"]!), int.Parse(settings["ZeroProofly:Service:PrivatePort"]!));

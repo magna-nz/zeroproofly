@@ -21,7 +21,7 @@ public class ServiceTests
         var code = CodeIn(await VisitAsync(browser, wallet));
 
         Assert.Equal((HttpStatusCode.OK, Over18), await world.RedeemAsync(code, browser.Session));
-        Assert.Equal((HttpStatusCode.OK, NotAnswered), await world.RedeemAsync(code, browser.Session)); // Only once.
+        Assert.Equal((HttpStatusCode.OK, Over18), await world.RedeemAsync(code, browser.Session)); // As when the first reply was lost.
     }
 
     [Theory]
@@ -36,7 +36,7 @@ public class ServiceTests
         var code = CodeIn(await VisitThroughBrowserAsync(browser, wallet, protocol: protocol));
 
         Assert.Equal((HttpStatusCode.OK, Over18), await world.RedeemAsync(code, browser.Session));
-        Assert.Equal((HttpStatusCode.OK, NotAnswered), await world.RedeemAsync(code, browser.Session));
+        Assert.Equal((HttpStatusCode.OK, Over18), await world.RedeemAsync(code, browser.Session));
     }
 
     [Fact]

@@ -122,7 +122,7 @@
 <h2>Port 8081, for your site's server only <a class="anchor" href="#private" aria-label="Link to this section">#</a></h2>
 <p>Never let the internet reach this port. What each address takes and gives is in <a href="service-api.html">API</a>.</p>
 <div class="table-wrap"><table><thead><tr><th>Address</th><th>What it does</th></tr></thead><tbody>
-<tr><td><code>POST /zeroproofly/result</code></td><td>Gives the result of a check, once. It needs the secret</td></tr>
+<tr><td><code>POST /zeroproofly/result</code></td><td>Gives the result of a check. It needs the secret</td></tr>
 <tr><td><code>GET /health</code></td><td>Says whether the service can check proofs now. It needs no secret</td></tr>
 <tr><td><code>GET /openapi.yaml</code></td><td>The description of these three addresses, as the service was built with it. It needs no secret</td></tr>
 </tbody></table></div>

@@ -211,6 +211,9 @@ internal sealed class WatchedStore(TimeProvider? clock = null) : ITransactionSto
     /// <summary>How many times something was given to the store to keep.</summary>
     public int Added { get; private set; }
 
+    /// <summary>Until when the store was told to keep what it was given last.</summary>
+    public DateTimeOffset KeptUntil { get; private set; }
+
     /// <summary>All that the store was given, as text and in the usual ways of writing bytes.</summary>
     public string Everything()
     {
@@ -225,7 +228,7 @@ internal sealed class WatchedStore(TimeProvider? clock = null) : ITransactionSto
     public Task<bool> TryAddAsync(byte[] owner, byte[] key, byte[] value, DateTimeOffset expiresAt, int ownerLimit = 5, CancellationToken ct = default)
     {
         See(owner, key, value);
-        lock (_seen) Added++;
+        lock (_seen) (Added, KeptUntil) = (Added + 1, expiresAt);
         if (RefuseAdding) return Task.FromResult(false);
         return FailAdding ? throw new TimeoutException("private detail") : _inner.TryAddAsync(owner, key, value, expiresAt, ownerLimit, ct);
     }

@@ -68,13 +68,13 @@ curl http://verifier:8081/zeroproofly/result \
 - Name the check in its own code, not from the request. Otherwise a proof of one fact could pass for another.
 - Send the cookie's value as the browser sent it, by the exact name `__Host-zeroproofly`. PHP's `$_COOKIE` and ASP.NET Core's `Request.Cookies` do not keep names exact, so read the `Cookie` header.
 - Take only `"valid":true` as a yes. Any other reply, an error or no reply is a no.
-- Keep what it decides in its own session. A result can be read once, within 2 minutes.
+- Keep what it decides in its own session. Read a result within 2 minutes. It ends 60 seconds after the first time.
 - Not set or change a cookie whose name starts with `__Host-zeroproofly`.
 
 Two things more are worth doing:
 
 - Ask with a client that follows no redirect. The service never sends one, and a client that follows them by itself, as PHP's does, sends the secret along to wherever one points.
-- Give the service a few seconds to answer. A result that the service has taken from its store is gone if the site stops waiting for it, and the visitor has to do the check again.
+- Ask again if no reply comes, or a `503`. The same call gets the same reply for 60 seconds after the first time. If the site does not ask again, the visitor has to do the check again.
 
 ## What the proxy does
 
@@ -181,7 +181,7 @@ docker compose up -d
 Without the starter, the service needs:
 
 - **A key**, from `new-key`, for the site's host. Keep the key secret.
-- **Redis** 6.2 or later, or Valkey, with the `noeviction` policy, a password, and TLS wherever others share the network. The service says that it is not healthy with another policy. Let it keep what it has on disk, with `appendonly yes` and `appendfsync always` as the starter does: a result is given once, and after a power cut a store that writes only once a second could give the last ones again.
+- **Redis** 6.2 or later, or Valkey, with the `noeviction` policy, a password, and TLS wherever others share the network. The service says that it is not healthy with another policy. Let it keep what it has on disk, with `appendonly yes` and `appendfsync always` as the starter does: a result ends 60 seconds after it is first read, and after a power cut a store that writes only once a second could forget that it was read.
 - **Someone to trust**: an issuer's text, or the EU's list.
 - **The proxy's address**, in `ZeroProofly__Service__Proxies`.
 - **A memory limit, of 1 GiB or more, and two processors.** A proof check needs up to 200 MB. If the memory runs out during a check, the proof checker ends the whole program.

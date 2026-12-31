@@ -95,6 +95,7 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
     private readonly FrozenSet<MdocClaim> _claims;
     private readonly ITimer? _timer;
     private readonly CancellationTokenSource _stop = new();
+    private int _disposed;
     private readonly SemaphoreSlim _oneAtATime = new(1, 1);
     private readonly IDisposable[] _owned;
 
@@ -411,8 +412,10 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
         }
     }
 
+    /// <summary>Stops fetching. Calling it again does nothing.</summary>
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _timer?.Dispose();
         _stop.Cancel();
         _stop.Dispose();

@@ -55,6 +55,7 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
     private readonly Action<string>? _warn;
     private readonly ITimer? _timer;
     private readonly CancellationTokenSource _stop = new();
+    private int _disposed;
     private readonly SemaphoreSlim _oneAtATime = new(1, 1);
     private int _added;
     /// <summary>
@@ -754,8 +755,10 @@ public sealed class CrlRevocationCheck : IRevocationCheck, IDisposable
         }
     }
 
+    /// <summary>Stops fetching. Calling it again does nothing.</summary>
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _timer?.Dispose();
         _stop.Cancel();
         _stop.Dispose();

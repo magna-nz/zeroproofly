@@ -7,7 +7,7 @@ using ZeroProofly.Core.Crypto;
 namespace ZeroProofly.Core.Jose;
 
 /// <summary>Public keys as JSON: P-256 (RFC 7518).</summary>
-public static class Jwk
+internal static class Jwk
 {
     /// <exception cref="ArgumentException">Not a P-256 key.</exception>
     public static JsonObject FromPublicKey(byte[] publicKey)

@@ -5,7 +5,8 @@
 set -euo pipefail
 packages=$(cd "$1" && pwd)
 cd "$(dirname "$0")/../.."
-dotnet run .github/scripts/check-packages.cs -- "$packages"
+cache=$(dotnet nuget locals global-packages --list | sed 's/^global-packages: //')
+dotnet run .github/scripts/check-packages.cs -- "$packages" "$cache"
 
 work=$(mktemp -d)
 started=()
@@ -13,7 +14,6 @@ trap 'kill ${started[@]+"${started[@]}"} 2> /dev/null || true; rm -rf "$work"' E
 version=$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' Directory.Build.props)
 
 # Ours may come only from the folder, so that a published version cannot stand in for one that is broken. The rest was downloaded to pack them.
-cache=$(dotnet nuget locals global-packages --list | sed 's/^global-packages: //')
 cat > "$work/NuGet.config" <<XML
 <configuration>
   <packageSources><clear /><add key="built" value="$packages" /><add key="downloaded" value="$cache" /></packageSources>

@@ -57,7 +57,7 @@
 <div class="nav-group"><p class="nav-label">Reference</p><ul>
 <li><a href="security.html">Security and limits</a></li>
 <li><a href="standards.html">Standards</a></li>
-<li><a href="status.html" aria-current="page">Status</a><ul class="sub-nav"><li><a href="#status">Status</a></li><li><a href="#bareproof">Bareproof</a></li></ul></li>
+<li><a href="status.html" aria-current="page">Status</a><ul class="sub-nav"><li><a href="#status">Status</a></li><li><a href="#versions">Versions</a></li><li><a href="#bareproof">Bareproof</a></li></ul></li>
 </ul></div>
 </nav>
 <main class="main">
@@ -96,9 +96,41 @@
 <li>Checking which wallet app collects a credential</li>
 <li>Protection from quantum computers. The proofs work only with P-256</li>
 </ul>
-<p>Anything may still change between versions, names and settings included.</p>
 </div>
 <div class="rail"><p class="rail-note"><a href="https://github.com/magna-nz/zeroproofly/blob/main/STATUS.md">STATUS.md</a> has the details, and changes with the code. If the two disagree, believe that one.</p></div>
+</div>
+</section>
+<section class="section" id="versions">
+<div class="row">
+<div class="prose">
+<div class="eyebrow">What stays the same</div>
+<h2>Versions <a class="anchor" href="#versions" aria-label="Link to this section">#</a></h2>
+<p>A version is <code>major.minor.patch</code>, such as <code>1.2.3</code>. All packages and the verifier service share one.</p>
+<p><strong>Before 1.0</strong>, anything may change between versions, names and settings included.</p>
+<p><strong>From 1.0</strong>, only a new major version, such as 2.0.0, may break these:</p>
+<ul>
+<li>The public C# API of the packages</li>
+<li>The names of the settings</li>
+<li>The verifier service's <a href="service-api.html">calls</a> and <a href="service-endpoints.html">paths</a></li>
+</ul>
+<p>A minor version may add to them. So in a reply of the service, take a failure that you do not know as a no, and ignore a field that you do not know.</p>
+<h3>What a minor version may change all the same</h3>
+<p>Others decide these two. The <a href="https://github.com/magna-nz/zeroproofly/releases">release notes</a> say so when one of them changes.</p>
+<ul>
+<li>The names for asking for a zero-knowledge proof over OpenID4VP. They are <a href="standards.html#ours">not standardised yet</a></li>
+<li>What the EU's list of age issuers and the EU's rules require</li>
+</ul>
+<h3>What is no promise</h3>
+<ul>
+<li>Anything internal</li>
+<li>What the logs say, and the words of an error message</li>
+<li>How data is kept in the store between versions. After an update, people may have to begin a check again, or collect a credential again</li>
+<li>Prereleases, such as <code>1.0.0-rc.1</code>. The next one may change anything</li>
+</ul>
+<h3>Which versions get fixes</h3>
+<p>Only the newest version. From 1.0, that is the newest 1.x: once 1.3 is out, 1.2 gets no more fixes.</p>
+</div>
+<div class="rail"><p class="rail-note">The checks of every pull request compare the packages with the last release, so that nothing public goes by mistake.</p></div>
 </div>
 </section>
 <section class="section" id="bareproof">

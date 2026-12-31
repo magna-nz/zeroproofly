@@ -7,7 +7,7 @@ using Org.BouncyCastle.Math;
 namespace ZeroProofly.Core.Crypto;
 
 /// <param name="Host">The verifier's host. Null for an issuer, which has a <see cref="DocType"/> instead.</param>
-public sealed record CertificateInfo(byte[] PublicKey, DateTimeOffset NotBefore, DateTimeOffset NotAfter, string? Host)
+internal sealed record CertificateInfo(byte[] PublicKey, DateTimeOffset NotBefore, DateTimeOffset NotAfter, string? Host)
 {
     /// <summary>The only document type that this issuer's key may sign. Null for a verifier.</summary>
     public string? DocType { get; init; }
@@ -37,7 +37,7 @@ public static class Certificates
     }
 
     /// <exception cref="FormatException">Not a certificate that section 4 allows, which includes any key but P-256.</exception>
-    public static CertificateInfo Read(byte[] der)
+    internal static CertificateInfo Read(byte[] der)
     {
         try
         {

@@ -28,7 +28,7 @@ public sealed class ProofPolicy : IEquatable<ProofPolicy>
         Groups = Array.AsReadOnly([.. groups.Select(g => (IReadOnlyList<MdocClaim>)Array.AsReadOnly(g))]);
     }
 
-    public IReadOnlyList<IReadOnlyList<MdocClaim>> Groups { get; }
+    internal IReadOnlyList<IReadOnlyList<MdocClaim>> Groups { get; }
 
     public static ProofPolicy Require(MdocClaim claim) => AllOf(claim);
 

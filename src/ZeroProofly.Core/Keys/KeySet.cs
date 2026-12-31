@@ -9,7 +9,7 @@ public sealed record KeySet(IReadOnlyList<CertifiedKey> Keys, IReadOnlyList<byte
     /// <summary>The key whose certificate section 4 calls current.</summary>
     /// <remarks>Never falls back to another key. Everyone else expects the current one.</remarks>
     /// <exception cref="InvalidOperationException">There is none, or its key cannot sign.</exception>
-    public CertifiedKey Current(DateTimeOffset now)
+    internal CertifiedKey Current(DateTimeOffset now)
     {
         CertificateInfo[] infos;
         try

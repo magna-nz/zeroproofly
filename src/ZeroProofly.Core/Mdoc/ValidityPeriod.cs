@@ -1,6 +1,6 @@
 namespace ZeroProofly.Core.Mdoc;
 
-public sealed record ValidityPeriod(DateTimeOffset Signed, DateTimeOffset ValidFrom, DateTimeOffset ValidUntil)
+internal sealed record ValidityPeriod(DateTimeOffset Signed, DateTimeOffset ValidFrom, DateTimeOffset ValidUntil)
 {
     private const long Week = 604_800;
     private const long FirstMonday = 345_600; // 5 January 1970, in Unix seconds

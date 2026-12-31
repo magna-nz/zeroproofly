@@ -69,7 +69,7 @@ One entry point, with these commands:
 
 ## Settings
 
-Environment variables, with two underscores for each colon. A secret can also be a file in a folder that is mounted into the container. The names under `Service` are new, and may change.
+Environment variables, with two underscores for each colon. A secret can also be a file in a folder that is mounted into the container. From 1.0, only a new major version may change these names. [Versions](https://magna-nz.github.io/zeroproofly/status.html#versions) says what else it covers, and `StableNamesTests` fails if one is gone.
 
 | Setting | What it is |
 |---|---|

@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 namespace ZeroProofly.Core.Mdoc;
 
 /// <summary>Ties a proof to one verifier, session and request (OpenID4VP 1.0, appendix B.2.6).</summary>
-public static class SessionTranscript
+internal static class SessionTranscript
 {
     public static byte[] ForRedirect(string clientId, string nonce, byte[]? jwkThumbprint, string responseUri) =>
         Build("OpenID4VPHandover", [clientId, nonce], jwkThumbprint, responseUri);

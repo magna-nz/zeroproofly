@@ -12,10 +12,10 @@ using BigInteger = Org.BouncyCastle.Math.BigInteger;
 namespace ZeroProofly.Core.Jose;
 
 /// <summary>A key pair for one request. Never log it.</summary>
-public sealed record AnswerKey(JsonObject PublicJwk, byte[] PrivateKeyPkcs8);
+internal sealed record AnswerKey(JsonObject PublicJwk, byte[] PrivateKeyPkcs8);
 
 /// <summary>Encrypted answers: ECDH-ES on P-256 with A256GCM, and nothing else.</summary>
-public static class AnswerEncryption
+internal static class AnswerEncryption
 {
     private const string KeyType = "EC";
     private const string Curve = "P-256";

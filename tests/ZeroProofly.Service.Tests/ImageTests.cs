@@ -97,6 +97,8 @@ public class ImageTests
         var inside = await Docker.RunAsync(["run", "--rm", "--platform", "linux/amd64", "--label", Docker.Label, "--entrypoint", "sh", image, "-c", "cd /app && ls *.dll"]);
         foreach (var library in inside.Split('\n').Select(file => file[..^".dll".Length].ToLowerInvariant()).Where(name => !name.StartsWith("zeroproofly", StringComparison.Ordinal)))
             Assert.Contains(packages, line => line.StartsWith(library + " ", StringComparison.Ordinal) && line.Split(' ').Length == 3);
+        // Our own are built from source. One in the list would be an older release, downloaded to compare with, that is not inside.
+        Assert.DoesNotContain(packages, line => line.StartsWith("zeroproofly", StringComparison.Ordinal));
     }
 
     [Fact]

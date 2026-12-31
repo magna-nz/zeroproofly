@@ -16,7 +16,7 @@ public sealed record IssuerDescription(string IssuerId, int LifetimeWeeks, IRead
 {
     /// <summary>The certificate section 4 calls current. Null if none has started.</summary>
     /// <exception cref="FormatException">A certificate is not allowed, or two start together.</exception>
-    public byte[]? CurrentCertificate(DateTimeOffset now)
+    internal byte[]? CurrentCertificate(DateTimeOffset now)
     {
         var infos = CertificateSchedule.ReadAll(Certificates);
         CertificateSchedule.RequireIssuers(infos);

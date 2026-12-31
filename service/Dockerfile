@@ -15,7 +15,8 @@ COPY Directory.Build.props Directory.Build.targets global.json LICENSE ./
 COPY src/ src/
 COPY service/openapi.yaml service/
 COPY service/ZeroProofly.Service/ service/ZeroProofly.Service/
-RUN dotnet publish service/ZeroProofly.Service -c Release -r linux-x64 --self-contained false -o /app
+# Without the check for breaking changes, which is for the NuGet packages: it downloads their last release, and the list below would then name that too.
+RUN dotnet publish service/ZeroProofly.Service -c Release -r linux-x64 --self-contained false -o /app -p:EnablePackageValidation=false
 
 # The licences of what is inside: ours, and each package's own licence and notices where the package has them. The list names every package and its licence.
 RUN set -eu; mkdir -p /app/licenses; cp LICENSE /app/licenses/ZeroProofly.txt; \

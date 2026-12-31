@@ -241,7 +241,8 @@ public static class VerifierHosting
 
 /// <summary>
 /// The verifier's own issuers, from <see cref="VerifierSetup.Trust"/> or a registered <see cref="ITrustSource"/>, and the issuers with an authority beside them.
-/// If only the second has no valid list, the verifier's own issuers still work, and the others are not trusted: their proofs fail with <c>TrustUnavailable</c>.
+/// If only the second has no valid list, the verifier's own issuers still work, and the others are not trusted: their proofs of a fact that they would be
+/// trusted for fail with <c>TrustUnavailable</c>.
 /// The verifier's own source must have no issuers with an authority: two sets of their checks cannot be merged.
 /// </summary>
 internal sealed class CombinedTrust(ITrustSource? own, ITrustSource authorities, IReadOnlySet<MdocClaim> authorityFacts, ILogger logger) : ITrustSource, IDisposable

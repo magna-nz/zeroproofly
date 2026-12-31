@@ -236,14 +236,14 @@ public class HandOverTests
     }
 
     /// <summary>
-    /// Two calls that both find that nobody has read the result yet. The store says yes to one of them, and the other gets the result too, as long as it is
-    /// within the first one's 60 seconds. If the store fails when the other one asks for that time, it still gets the result: when it began, nobody had it.
+    /// Two calls that both find that nobody has read the result yet. The store says yes to one of them, and the other gets the result too, also if the store
+    /// answers it only when the first one's 60 seconds are over. If the store fails when the other one asks for that time, it can ask again.
     /// </summary>
     [Theory]
-    [InlineData("in time", true)]
-    [InlineData("60 seconds later", false)]
-    [InlineData("the store fails", true)]
-    public async Task A_call_that_another_one_overtakes_gets_the_result_too(string what, bool isGiven)
+    [InlineData("in time")]
+    [InlineData("60 seconds later")]
+    [InlineData("the store fails")]
+    public async Task A_call_that_another_one_overtakes_gets_the_result_too(string what)
     {
         var clock = new StoppedClock();
         var store = new SteppedStore(clock);
@@ -260,10 +260,9 @@ public class HandOverTests
             if (what == "60 seconds later") clock.Now = clock.Now.AddSeconds(60);
             if (what == "the store fails") store.FailAt(1, afterItsWork: false); // This call goes on saving, which is no step any more. Then it reads the other's.
         });
-        var warnings = site.Logs.From(LogLevel.Warning).Count();
-        Assert.Equal((HttpStatusCode.OK, isGiven ? Over18 : NotAnswered), await site.RedeemAsync(code, browser.Session));
+        Assert.Equal(what == "the store fails" ? (HttpStatusCode.ServiceUnavailable, Unavailable) : (HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
         Assert.Equal((HttpStatusCode.OK, Over18), other);
-        Assert.Equal(what == "the store fails" ? [NotNoted + "TimeoutException."] : [], site.Logs.From(LogLevel.Warning).Skip(warnings));
+        Assert.Equal((HttpStatusCode.OK, what == "60 seconds later" ? NotAnswered : Over18), await site.RedeemAsync(code, browser.Session)); // A new call.
     }
 
     /// <summary>
@@ -298,6 +297,65 @@ public class HandOverTests
         Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
         clock.Now = came.AddSeconds(60);
         Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session));
+    }
+
+    /// <summary>The same, for two repeats just before the 60 seconds are over.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_repeat_that_came_in_time_gets_the_result_however_slow_the_store_is(int step)
+    {
+        var clock = new StoppedClock();
+        var store = new SteppedStore(clock);
+        await using var site = await StartAsync(change: b => b.Services.AddSingleton<TimeProvider>(clock), store: store);
+        var wallet = await site.WalletAsync(1, clock);
+        using var browser = site.Browser();
+        var code = CodeIn(await VisitAsync(browser, wallet));
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        var ends = clock.Now.AddSeconds(60);
+
+        clock.Now = ends.AddTicks(-1);
+        (HttpStatusCode, string)? quick = null;
+        store.At(step, before: async () =>
+        {
+            store.At(0);
+            quick = await site.RedeemAsync(code, browser.Session);
+            clock.Now = ends;
+        });
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        Assert.Equal((HttpStatusCode.OK, Over18), quick);
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session));
+    }
+
+    /// <summary>
+    /// The store keeps the time of the first read for 3 minutes, as long as the result. A call that it keeps waiting until those are over cannot know any more
+    /// whether another call was first. So it gets nothing, although it came in time for a result that nobody had read.
+    /// </summary>
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(3, true)]
+    public async Task A_call_that_the_store_keeps_waiting_until_it_forgot_the_first_read_gets_nothing(int step, bool andFails)
+    {
+        var clock = new StoppedClock();
+        var store = new SteppedStore(clock);
+        await using var site = await StartAsync(change: b => b.Services.AddSingleton<TimeProvider>(clock), store: store);
+        var wallet = await site.WalletAsync(1, clock);
+        using var browser = site.Browser();
+        var made = clock.Now;
+        var code = CodeIn(await VisitAsync(browser, wallet));
+
+        (HttpStatusCode, string)? first = null;
+        clock.Now = made.AddSeconds(10);
+        store.At(step, before: async () =>
+        {
+            store.At(0);
+            first = await site.RedeemAsync(code, browser.Session);
+            clock.Now = made.AddMinutes(3);
+            if (andFails) throw new TimeoutException("private detail");
+        });
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session));
+        Assert.Equal((HttpStatusCode.OK, Over18), first);
     }
 
     /// <summary>A store may say with a cancellation that it waited for too long. That is the store's, as nothing here cancels a call to it.</summary>

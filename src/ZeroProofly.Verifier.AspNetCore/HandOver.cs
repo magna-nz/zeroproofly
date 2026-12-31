@@ -252,33 +252,43 @@ internal sealed class HandOver(string host, ITransactionStore store, TimeProvide
         // All three are in the key, so a wrong one finds nothing, and then nothing is saved.
         if (await store.GetAsync(ResultKey(code, session, check), CancellationToken.None) is not { } saved) return null;
         var (waitsUntil, result) = (ReadTime(saved), Encoding.UTF8.GetString(saved.AsSpan(TimeSize)));
+        var keptUntil = waitsUntil + RepeatedFor;
 
         var readKey = Key("first-read", code, session, check);
         var firstRead = await store.GetAsync(readKey, CancellationToken.None);
         if (firstRead is null)
         {
             if (came >= waitsUntil) return null;
-            try
-            {
-                // An owner of its own, so that it takes the place of no result. It ends with the result, and not before.
-                if (await store.TryAddAsync(readKey, readKey, Write(came), waitsUntil + RepeatedFor, ownerLimit: 1, CancellationToken.None)) return result;
-                firstRead = await store.GetAsync(readKey, CancellationToken.None); // Another call was first, a moment ago.
-            }
-            catch (Exception e)
-            {
-                // Nobody had read it when this call asked, so this call gets it all the same. The result is then still one that nobody read, as nothing says
-                // otherwise: calls get it until its 2 minutes are over, and the first whose time can be saved starts the 60 seconds.
-                logger.LogWarning("The time of a result's first read could not be saved. {Reason}", e.GetType().Name + ".");
-                return result;
-            }
-            if (firstRead is null)
-            {
-                logger.LogWarning("The time of a result's first read could not be saved. {Reason}", "The store did not save it.");
-                return result;
-            }
+            var isFirst = await SaveFirstReadAsync(readKey, came, keptUntil);
+            // Another call was first, a moment ago. If the store fails now, the app can ask again.
+            if (!isFirst) firstRead = await store.GetAsync(readKey, CancellationToken.None);
+            // A store that took until now may have forgotten an earlier read, and then nobody can say that this is the first.
+            if (clock.GetUtcNow() >= keptUntil) return null;
+            if (!isFirst && firstRead is null) WarnNotSaved("The store did not save it.");
         }
-        return clock.GetUtcNow() < ReadTime(firstRead) + RepeatedFor ? result : null;
+        return firstRead is null || came < ReadTime(firstRead) + RepeatedFor ? result : null;
     }
+
+    /// <summary>
+    /// If this fails, nobody had read the result when this call asked, so this call gets it all the same. The result is then still one that nobody read, as
+    /// nothing says otherwise: calls get it until its 2 minutes are over, and the first whose time can be saved starts the 60 seconds.
+    /// </summary>
+    /// <returns>False if the store has the time of another call's read.</returns>
+    private async Task<bool> SaveFirstReadAsync(byte[] readKey, DateTimeOffset came, DateTimeOffset keptUntil)
+    {
+        try
+        {
+            // An owner of its own, so that it takes the place of no result. It ends with the result, and not before.
+            return await store.TryAddAsync(readKey, readKey, Write(came), keptUntil, ownerLimit: 1, CancellationToken.None);
+        }
+        catch (Exception e)
+        {
+            WarnNotSaved(e.GetType().Name + ".");
+            return true;
+        }
+    }
+
+    private void WarnNotSaved(string reason) => logger.LogWarning("The time of a result's first read could not be saved. {Reason}", reason);
 
     /// <summary>Compares hashes, and every one of them, so that the time taken says nothing about a secret or which one it was.</summary>
     private static bool HasSecret(HttpRequest request, byte[][] secrets)

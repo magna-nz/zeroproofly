@@ -39,9 +39,9 @@ paths:
         Call this from the site's server when a visitor comes back to a check's return page with a code, such as `/age-checked?code=...`. A visitor
         whose wallet gave no answer comes back with no code. That is a no, and there is nothing to ask.
 
-        Read a result within 2 minutes after the service sent the visitor back. A reply can be lost on its way, so the same call gets the same reply for 60 seconds
-        after the first time. After that there is no result any more, so keep what the site decides in the site's own session. A newer result of the
-        same session ends an earlier one at once.
+        A result waits 2 minutes to be read, from when the service saved it, just before it sends the visitor back. A reply can be lost on its way,
+        so the same call gets the same reply for 60 seconds after the first time. After that there is no result any more, so keep what the site
+        decides in the site's own session. A newer result of the same session ends an earlier one at once.
 
         A wrong code, session or check gives the same reply as a result that has ended, and leaves the result as it is.
       requestBody:

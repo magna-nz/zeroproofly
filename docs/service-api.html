@@ -102,7 +102,7 @@
 <tr><td><code>relay_protected</code></td><td>True in every yes, so your site need not read it. It says that the wallet was on the visitor's own device</td></tr>
 <tr><td><code>facts</code></td><td>What was proved, each with <code>doctype</code>, <code>namespace</code>, <code>element</code> and <code>issuer_id</code>. Empty unless <code>valid</code> is true</td></tr>
 </tbody></table></div>
-<p>Read a result within 2 minutes after the service sent the visitor back. The same call gets the same reply for 60 seconds after the first time, in case that reply was lost on its way. After that there is no result any more. A newer result of the same session ends an earlier one at once.</p>
+<p>A result waits 2 minutes to be read, from when the service saved it, just before it sends the visitor back. The same call gets the same reply for 60 seconds after the first time, in case that reply was lost on its way. After that there is no result any more. A newer result of the same session ends an earlier one at once.</p>
 <p>A wrong code, session or check gives the same reply as a result that has ended, and leaves the result as it is.</p>
 <div class="codeblock"><div class="cb-head"><span class="cb-title">A yes</span><span class="cb-lang">json</span></div><pre><code class="language-json">{"valid":true,"failure":null,"relay_protected":true,
  "facts":[{"doctype":"eu.europa.ec.av.1","namespace":"eu.europa.ec.av.1",

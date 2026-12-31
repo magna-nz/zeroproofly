@@ -43,7 +43,7 @@ internal static class ZeroKnowledgeChecker
     /// </summary>
     /// <param name="broken">Whether an entry of our own issuers is broken.</param>
     internal static FailedException NoAuthority(TrustSnapshot trusted, byte[] certificate, MdocClaim claim, DateTimeOffset now, bool broken) =>
-        new(broken || (trusted.AuthoritiesUnavailable && AuthorityTrust.IsEuAge(claim) && AuthorityCertificates.CouldBeVouchedFor(certificate, now))
+        new(broken || (trusted.AuthoritiesUnavailableFor?.Contains(claim) == true && AuthorityCertificates.CouldBeVouchedFor(certificate, now))
             ? ProofFailure.TrustUnavailable : ProofFailure.UntrustedIssuer);
 
     /// <summary>Section 4's rules for an issuer whose document signing certificates come from an authority, then everything that a proof needs.</summary>

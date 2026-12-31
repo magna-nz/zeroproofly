@@ -363,7 +363,7 @@ public class AuthorityIssuerTests
 
     /// <summary>Our own issuer, and the authorities' list that cannot be used now, as <c>TrustEuAgeList</c> gives it beside a verifier's own issuers.</summary>
     private static TrustSnapshot WithoutTheList(bool unavailable = true) =>
-        TestVerifier.Trusting(TestKeys.IssuerCertificate, MdocClaim.AgeOver18) with { AuthoritiesUnavailable = unavailable };
+        TestVerifier.Trusting(TestKeys.IssuerCertificate, MdocClaim.AgeOver18) with { AuthoritiesUnavailableFor = unavailable ? new HashSet<MdocClaim> { MdocClaim.AgeOver18, Over21 } : null };
 
     [Fact]
     public async Task Without_the_authorities_list_nobody_can_say_that_their_issuer_is_not_trusted()
@@ -372,6 +372,9 @@ public class AuthorityIssuerTests
         Refused(await setup.CheckAsync(new OwnSource(WithoutTheList()), Ds.Der()), setup, ProofFailure.TrustUnavailable);
         // Spain's on the EU's test list signs itself, and is listed as itself.
         Refused(await setup.CheckAsync(new OwnSource(WithoutTheList()), TestAuthority.SelfSigned().Der()), setup, ProofFailure.TrustUnavailable);
+        Refused(await setup.CheckAsync(new OwnSource(WithoutTheList()), Ds.Der(), Over21), setup, ProofFailure.TrustUnavailable);
+        // For an age that the site would not trust such an issuer for, the list says nothing.
+        Refused(await setup.CheckAsync(new OwnSource(WithoutTheList()), Ds.Der(), MdocClaim.AgeOver18 with { Element = "age_over_65" }), setup);
         // (control) Where no such list is missing, it is simply not trusted.
         Refused(await setup.CheckAsync(new OwnSource(WithoutTheList(unavailable: false)), Ds.Der()), setup);
         // Our own issuer works all the same.

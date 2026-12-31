@@ -63,6 +63,7 @@ public static class EuAgeSetup
         // The first filter is the outermost, so it runs after the app's own settings for this client's handlers, and after its other filters.
         verifier.Services.Insert(0, ServiceDescriptor.Singleton<IHttpMessageHandlerBuilderFilter, NoRedirects>());
 
+        verifier.AuthorityFacts = options.Facts;
         verifier.Authorities = (provider, checks) =>
         {
             var clock = provider.GetService<TimeProvider>() ?? TimeProvider.System;

@@ -304,6 +304,19 @@ public class HostingTests
         Assert.Equal((ProofFailure.TrustUnavailable, 0), (result.Failure, result.Facts.Count));
     }
 
+    /// <summary>The site takes only over 21 from the EU's issuers. So no list could make it trust one of them for over 18, and a later try would not help.</summary>
+    [Fact]
+    public async Task An_eu_proof_of_an_age_that_the_site_left_out_is_untrusted_with_and_without_the_list()
+    {
+        foreach (var status in new[] { HttpStatusCode.OK, HttpStatusCode.InternalServerError })
+        {
+            var (app, _, _) = Build(verifier => verifier.TrustEuAgeList(EuAgeList.Test, ages: [21]), status: status);
+            await using var _ = app;
+            if (status == HttpStatusCode.OK) await LoadedAsync(app.Services.GetRequiredService<CombinedTrust>());
+            Assert.Equal(ProofFailure.UntrustedIssuer, (await EuProofAsync(app)).Failure);
+        }
+    }
+
     /// <summary>(control) With the list, one that is not on it is still not trusted.</summary>
     [Fact]
     public async Task An_eu_proof_from_an_issuer_that_the_site_did_not_choose_is_untrusted()

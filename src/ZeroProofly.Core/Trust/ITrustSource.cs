@@ -18,10 +18,11 @@ public sealed record TrustSnapshot(IReadOnlyList<TrustedIssuer> Issuers, IReadOn
     public AuthorityChecks? AuthorityChecks { get; init; }
 
     /// <summary>
-    /// There should be issuers with an authority, but their list cannot be used now, so <see cref="AuthorityIssuers"/> is empty. Nobody new is trusted. Only the
-    /// reason changes for a certificate that such a list could have vouched for: <c>TrustUnavailable</c>, as nobody can say that its issuer is not trusted.
+    /// The facts that issuers with an authority would be trusted for, if their list could be used now. Null if none is missing. Then
+    /// <see cref="AuthorityIssuers"/> is empty, and nobody new is trusted. Only the reason changes for a certificate that such a list could have vouched for:
+    /// <c>TrustUnavailable</c>, as nobody can say that its issuer is not trusted.
     /// </summary>
-    internal bool AuthoritiesUnavailable { get; init; }
+    internal IReadOnlySet<MdocClaim>? AuthoritiesUnavailableFor { get; init; }
 }
 
 /// <summary>Ask again for every use, so that a removed issuer stops being trusted.</summary>

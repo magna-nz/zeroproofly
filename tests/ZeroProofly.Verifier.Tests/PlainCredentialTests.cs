@@ -279,7 +279,7 @@ public class PlainCredentialTests
     public async Task Without_the_authorities_list_nobody_can_say_that_its_issuer_is_not_trusted()
     {
         var ours = TestVerifier.Trusting(TestKeys.IssuerCertificate, MdocClaim.AgeOver18);
-        var setup = new Setup { Unchecked = true, Trust = ours with { AuthoritiesUnavailable = true } };
+        var setup = new Setup { Unchecked = true, Trust = ours with { AuthoritiesUnavailableFor = new HashSet<MdocClaim> { MdocClaim.AgeOver18 } } };
         Assert.Equal(ProofFailure.TrustUnavailable, (await setup.CheckAsync(await ValidAsync())).Failure);
         // Never one of ours, listed or a stranger's.
         var device = NewDevice();
@@ -287,6 +287,8 @@ public class PlainCredentialTests
         Assert.Equal(ProofFailure.ProfileViolation, (await setup.CheckAsync(weekly)).Failure);
         setup.Trust = setup.Trust with { Issuers = [] };
         Assert.Equal(ProofFailure.UntrustedIssuer, (await setup.CheckAsync(weekly)).Failure);
+        setup.Trust = ours with { AuthoritiesUnavailableFor = new HashSet<MdocClaim> { MdocClaim.AgeOver18 with { Element = "age_over_21" } } }; // Only for another age.
+        Assert.Equal(ProofFailure.UntrustedIssuer, (await setup.CheckAsync(await ValidAsync())).Failure);
         setup.Trust = ours; // (control) Where no such list is missing.
         Assert.Equal(ProofFailure.UntrustedIssuer, (await setup.CheckAsync(await ValidAsync())).Failure);
         Assert.Empty(setup.Used.Marks);

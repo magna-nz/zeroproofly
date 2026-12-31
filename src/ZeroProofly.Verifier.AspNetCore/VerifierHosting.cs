@@ -60,7 +60,7 @@ public static class VerifierHosting
             var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger<OpenIdVerifier>();
             var checks = new AuthorityChecks { Store = Read(provider).Store(), Warn = message => logger.LogWarning("{Warning}", message) };
             // The verifier's own source is checked at each use, not here, so that the app starts without waiting on it.
-            return new CombinedTrust(provider.GetService<ITrustSource>(), authorities(provider, checks) ?? throw new InvalidOperationException("The issuers with an authority are null."), logger);
+            return new CombinedTrust(provider.GetService<ITrustSource>(), authorities(provider, checks) ?? throw new InvalidOperationException("The issuers with an authority are null."), setup.AuthorityFacts, logger);
         });
         services.AddSingleton<ProofCheck.Marker>();
 
@@ -244,7 +244,7 @@ public static class VerifierHosting
 /// If only the second has no valid list, the verifier's own issuers still work, and the others are not trusted: their proofs fail with <c>TrustUnavailable</c>.
 /// The verifier's own source must have no issuers with an authority: two sets of their checks cannot be merged.
 /// </summary>
-internal sealed class CombinedTrust(ITrustSource? own, ITrustSource authorities, ILogger logger) : ITrustSource, IDisposable
+internal sealed class CombinedTrust(ITrustSource? own, ITrustSource authorities, IReadOnlySet<MdocClaim> authorityFacts, ILogger logger) : ITrustSource, IDisposable
 {
     private const string Both = "The verifier's own ITrustSource has issuers with an authority or AuthorityChecks, and TrustEuAgeList is used too. Use one or the other.";
     private int _logged;
@@ -267,7 +267,7 @@ internal sealed class CombinedTrust(ITrustSource? own, ITrustSource authorities,
         }
         catch (TrustUnavailableException) when (mine is not null)
         {
-            return mine with { AuthoritiesUnavailable = true };
+            return mine with { AuthoritiesUnavailableFor = authorityFacts };
         }
         if (mine is null) return theirs;
         return mine with { AuthorityIssuers = theirs.AuthorityIssuers, AuthorityChecks = theirs.AuthorityChecks };

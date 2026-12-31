@@ -94,13 +94,13 @@ cd shop</code></pre></div></div>
 <div class="eyebrow">Step 2</div>
 <h2>Get the image <a class="anchor" href="#image" aria-label="Link to this section">#</a></h2>
 <p>Each release publishes it, from 0.4.0, as <a href="https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier"><code>ghcr.io/magna-nz/zeroproofly-verifier</code></a>. That page lists every version. It is for Linux x64 only, because <a href="checking.html">the proof checker</a> is.</p>
-<p>Where you run it, name a version in place of <code>latest</code>, such as <code>:0.4.0</code>, so that an update is a step of your own. To do that with the starter, set <code>ZEROPROOFLY_IMAGE</code> to that name.</p>
-<p><strong>Check where it comes from.</strong> The image is signed from the release after 0.4.1. The signature says that this repository's release workflow pushed that exact image, not that it has no flaws. To check it, you need the <a href="https://cli.github.com/">GitHub CLI</a>, signed in. Put your version in place of <code>latest</code>.</p>
+<p>These docs describe the release candidate, <code>1.0.0-rc.1</code>, and the starter runs it. <code>latest</code> is the latest stable release. Where you run it, name a version and not <code>latest</code>, so that an update is a step of your own. For another version in the starter, set <code>ZEROPROOFLY_IMAGE</code> to the image's name with that version.</p>
+<p><strong>Check where it comes from.</strong> Images are signed from 1.0.0-rc.1 on. 0.4.1 is not signed. The signature says that this repository's release workflow pushed that exact image, not that it has no flaws. To check it, you need the <a href="https://cli.github.com/">GitHub CLI</a>, signed in.</p>
 <p>A tag can be moved to another image. To check exactly what you run, use the digest that <code>docker pull</code> prints: check <code>oci://ghcr.io/magna-nz/zeroproofly-verifier@sha256:…</code>, and run <code>ghcr.io/magna-nz/zeroproofly-verifier@sha256:…</code>.</p>
 <p>You can also build it yourself, from the clone.</p>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Pull it</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">docker pull ghcr.io/magna-nz/zeroproofly-verifier:latest</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Check the signature</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">gh attestation verify \
-  oci://ghcr.io/magna-nz/zeroproofly-verifier:latest \
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Pull it</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">docker pull --platform linux/amd64 ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Or the latest stable release</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">docker pull --platform linux/amd64 ghcr.io/magna-nz/zeroproofly-verifier:latest</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Check the signature</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">gh attestation verify \
+  oci://ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1 \
   --repo magna-nz/zeroproofly \
   --signer-workflow \
   magna-nz/zeroproofly/.github/workflows/release.yml</code></pre></div><div class="codeblock"><div class="cb-head"><span class="cb-title">Or build it</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">docker build --platform linux/amd64 \
@@ -208,7 +208,7 @@ docker compose exec verifier \
 <div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">By hand</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">docker run --read-only --cap-drop ALL \
   --security-opt no-new-privileges --memory 1g \
   --env-file verifier.env \
-  ghcr.io/magna-nz/zeroproofly-verifier:latest</code></pre></div></div>
+  ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1</code></pre></div></div>
 </div>
 </section>
 <nav class="pager" aria-label="Previous and next page"><a class="prev" href="service-local.html"><span>Previous</span>Set up for Local</a><a class="next" href="service-site.html"><span>Next</span>Add to your site</a></nav>

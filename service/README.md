@@ -121,7 +121,7 @@ Each check needs someone to trust for its fact: an issuer of your own, or the EU
 ## Commands
 
 ```sh
-docker run --rm zeroproofly-verifier new-key shop.example
+docker run --rm --platform linux/amd64 ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1 new-key shop.example
 ```
 
 | Command | What it does |
@@ -138,20 +138,26 @@ docker run --rm zeroproofly-verifier new-key shop.example
 Each release publishes the image, with the release's version as its tag, and `latest` for a release that is not a preview:
 
 ```sh
-docker pull ghcr.io/magna-nz/zeroproofly-verifier:latest
+# Release candidate, which these docs describe
+docker pull --platform linux/amd64 ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1
 ```
 
-Name a version in place of `latest` where you run it, so that an update is a step of your own. The first release with the image is 0.4.0, and [its page](https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier) lists every version.
+```sh
+# Latest stable
+docker pull --platform linux/amd64 ghcr.io/magna-nz/zeroproofly-verifier:latest
+```
 
-The image is signed from the release after 0.4.1. The signature says that this repository's release workflow pushed that exact image. It does not say that the image has no flaws. To check it, you need the [GitHub CLI](https://cli.github.com/), signed in:
+Where you run it, name a version and not `latest`, so that an update is a step of your own. The first release with the image is 0.4.0, and [its page](https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier) lists every version.
+
+Images are signed from 1.0.0-rc.1 on. 0.4.1 is not signed. The signature says that this repository's release workflow pushed that exact image. It does not say that the image has no flaws. To check it, you need the [GitHub CLI](https://cli.github.com/), signed in:
 
 ```sh
-gh attestation verify oci://ghcr.io/magna-nz/zeroproofly-verifier:latest \
+gh attestation verify oci://ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1 \
   --repo magna-nz/zeroproofly \
   --signer-workflow magna-nz/zeroproofly/.github/workflows/release.yml
 ```
 
-Put your version in place of `latest`. A tag can be moved to another image. To check exactly what you run, use the digest that `docker pull` prints: check `oci://ghcr.io/magna-nz/zeroproofly-verifier@sha256:…`, and run `ghcr.io/magna-nz/zeroproofly-verifier@sha256:…`.
+A tag can be moved to another image. To check exactly what you run, use the digest that `docker pull` prints: check `oci://ghcr.io/magna-nz/zeroproofly-verifier@sha256:…`, and run `ghcr.io/magna-nz/zeroproofly-verifier@sha256:…`.
 
 You can also build the image yourself, from the top of the repository:
 
@@ -202,7 +208,7 @@ Without the starter, the service needs:
 
 ```sh
 docker run --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1g \
-  --env-file verifier.env zeroproofly-verifier
+  --env-file verifier.env ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1
 ```
 
 The image runs as a user that is not root and writes nothing, so a read-only file system works. More than one can run, with one Redis between them. One service is for one site.

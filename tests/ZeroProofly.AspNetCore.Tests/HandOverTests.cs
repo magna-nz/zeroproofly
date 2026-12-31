@@ -335,6 +335,7 @@ public class HandOverTests
     [InlineData(2, false)]
     [InlineData(3, false)]
     [InlineData(3, true)]
+    [InlineData(4, false)] // After the store said that another call was first, and before it says when.
     public async Task A_call_that_the_store_keeps_waiting_until_it_forgot_the_first_read_gets_nothing(int step, bool andFails)
     {
         var clock = new StoppedClock();
@@ -347,10 +348,19 @@ public class HandOverTests
 
         (HttpStatusCode, string)? first = null;
         clock.Now = made.AddSeconds(10);
-        store.At(step, before: async () =>
+        store.At(Math.Min(step, 3), before: async () =>
         {
             store.At(0);
             first = await site.RedeemAsync(code, browser.Session);
+            if (step == 4)
+            {
+                store.At(1, before: () => // This call goes on saving, which is no step any more.
+                {
+                    clock.Now = made.AddMinutes(3);
+                    return Task.CompletedTask;
+                });
+                return;
+            }
             clock.Now = made.AddMinutes(3);
             if (andFails) throw new TimeoutException("private detail");
         });

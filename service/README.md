@@ -151,7 +151,7 @@ gh attestation verify oci://ghcr.io/magna-nz/zeroproofly-verifier:latest \
   --signer-workflow magna-nz/zeroproofly/.github/workflows/release.yml
 ```
 
-Put your version in place of `latest`. A tag can be moved to another image. So to check exactly what you run, name it by its digest, as `zeroproofly-verifier@sha256:…`, which `docker pull` prints.
+Put your version in place of `latest`. A tag can be moved to another image. To check exactly what you run, use the digest that `docker pull` prints: check `oci://ghcr.io/magna-nz/zeroproofly-verifier@sha256:…`, and run `ghcr.io/magna-nz/zeroproofly-verifier@sha256:…`.
 
 You can also build the image yourself, from the top of the repository:
 

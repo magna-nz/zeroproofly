@@ -2,15 +2,18 @@
 // node .github/scripts/check-base-image.mjs [image] [base image]
 //
 // An image is built on a base when the base's layers are its first layers. This compares them by their digests before compression, rootfs.diff_ids,
-// which stay the same when an image is saved, loaded and pushed again. So it needs no label, and works for images that are published already.
+// which stay the same when an image is saved, loaded and pushed again. So it needs no label, and works for images that are published already. The base's
+// history must be the start of the image's history too, which tells apart two bases that differ in settings only, such as an environment variable.
 //
 // It ends with 0 when the image is on the newest base, 1 when it is not, and 2 when it could not check, such as when a registry does not answer.
 // It asks both registries without a password. test-check-base-image.mjs tests it, with pretend registries.
 import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 
 const [image = "ghcr.io/magna-nz/zeroproofly-verifier:latest", base = "mcr.microsoft.com/dotnet/aspnet:10.0-noble"] = process.argv.slice(2);
-const timeout = Number(process.env.REGISTRY_TIMEOUT_MS || 30_000);
+// For one try. Short enough that every try of every question fits in the time that the workflow gives, so that it says why it failed.
+const timeout = Number(process.env.REGISTRY_TIMEOUT_MS || 15_000);
 const accept = [
   "application/vnd.oci.image.index.v1+json",
   "application/vnd.docker.distribution.manifest.list.v2+json",
@@ -80,8 +83,10 @@ async function inspect(name) {
   const layers = config.rootfs?.diff_ids;
   if (config.os !== "linux" || config.architecture !== "amd64" || !Array.isArray(layers) || layers.length === 0)
     throw new Error(`${name} is not an image for linux/amd64 with layers`);
-  return { digest: sha256(top), layers, version: config.config?.Labels?.["org.opencontainers.image.version"], made: config.created?.slice(0, 10) };
+  return { digest: sha256(top), layers, history: config.history ?? [], version: config.config?.Labels?.["org.opencontainers.image.version"], made: config.created?.slice(0, 10) };
 }
+
+const startsWith = (whole, start) => start.every((part, i) => isDeepStrictEqual(whole[i], part));
 
 // In GitHub Actions, the message is also on the run's page.
 function report(message, failure) {
@@ -94,14 +99,14 @@ try {
   const [ours, newest] = await Promise.all([inspect(image), inspect(base)]);
   const published = `${image}${ours.version ? ` (version ${ours.version})` : ""}`;
   const onto = `${base} (${newest.digest}${newest.made ? `, made ${newest.made}` : ""})`;
-  if (newest.layers.every((layer, i) => ours.layers[i] === layer)) report(`Up to date: ${published} is built on the newest ${onto}.`);
+  if (startsWith(ours.layers, newest.layers) && startsWith(ours.history, newest.history)) report(`Up to date: ${published} is built on the newest ${onto}.`);
   else {
     report(`Out of date: ${published} is not built on the newest ${onto}. That one may have security fixes of .NET or Ubuntu that the image does not.
 
 To bring it up to date:
-1. Merge Dependabot's pull request for the base image in service/Dockerfile, if it is not merged yet. If there is none: Dependabot runs on Mondays, and waits a few days after a new image comes out. To ask it now: Insights > Dependency graph > Dependabot.
+1. Merge Dependabot's pull request for the base image, if one is open. Then see that the last FROM line of service/Dockerfile on main names ${newest.digest}. If it names another, write this one there: Dependabot may not have proposed it yet. It runs on Mondays, and you can ask it to check now: Insights > Dependency graph > Dependabot.
 2. Raise <Version> in Directory.Build.props. Use a version with no dash, because latest does not move for a preview.
-3. Release it, as the top of .github/workflows/release.yml says.`, "The published image is built on an older base");
+3. Release it, as the top of .github/workflows/release.yml says.`, "The published image is not on the newest base");
     process.exitCode = 1;
   }
 } catch (error) {

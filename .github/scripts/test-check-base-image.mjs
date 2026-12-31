@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("check-base-image.mjs", import.meta.url));
 const sha256 = body => "sha256:" + createHash("sha256").update(body).digest("hex");
+const made = layer => ({ created_by: `RUN ${layer}` }); // What the history of an image says for a layer.
 const servers = [];
 
 async function serve(handler) {
@@ -47,11 +48,11 @@ async function registry({ token = false, tokenStatus = 200, redirect = false } =
     return { digest: sha256(body), size: body.length };
   };
   // Puts an image there with these layers. With platforms, the tag names a list of them, as the real registries' tags do.
-  function push(repository, tag, layers, { platforms = ["linux/amd64", "unknown/unknown"], version, config } = {}) {
+  function push(repository, tag, layers, { platforms = ["linux/amd64", "unknown/unknown"], version, config, history = layers.map(made) } = {}) {
     const images = (platforms ?? ["linux/amd64"]).map(platform => {
       const [os, architecture] = platform.split("/");
       const described = hold(repository, "blobs", "application/octet-stream", config ?? {
-        os, architecture, created: "2026-12-24T12:30:30Z", config: { Labels: version ? { "org.opencontainers.image.version": version } : {} },
+        os, architecture, created: "2026-12-24T12:30:30Z", config: { Labels: version ? { "org.opencontainers.image.version": version } : {} }, history,
         rootfs: { type: "layers", diff_ids: os === "linux" && architecture === "amd64" ? layers.map(sha256) : [sha256(`${platform} layer`)] },
       });
       const manifest = hold(repository, "manifests", "application/vnd.oci.image.manifest.v1+json", { schemaVersion: 2, config: described }, platforms ? undefined : tag);
@@ -74,7 +75,11 @@ const hub = await registry(); // For the base image, as Microsoft's: no token.
 const own = await registry({ token: true, redirect: true }); // For ours, as GitHub's.
 
 const older = ["ubuntu", "dotnet 10.0.0"], newer = ["ubuntu", "dotnet 10.0.1"];
+// The same layers as the newer one, and a setting more. The two images are built on it; one has the entry's keys in another order.
+const setting = hub.push("aspnet", "setting", newer, { history: [...newer.map(made), { created_by: "ENV SAFE=1", empty_layer: true }] });
+const onSetting = own.push("app", "on-setting", [...newer, "our program"], { history: [...newer.map(made), { empty_layer: true, created_by: "ENV SAFE=1" }, made("our program")] });
 const base = hub.push("aspnet", "10.0", newer, { platforms: ["linux/arm64", "linux/amd64"] });
+const sameHistory = hub.push("aspnet", "same-history", older, { history: newer.map(made) }); // Other layers, and nothing else differs.
 const olderBase = hub.push("aspnet", "older", older);
 const current = own.push("app", "latest", [...newer, "our program"], { version: "0.4.1" });
 const behind = own.push("app", "behind", [...older, "our program"], { version: "0.4.0" });
@@ -95,8 +100,8 @@ async function outOfDate(image, baseName, newestDigest) {
   const { code, output } = await check(image, baseName);
   assert.equal(code, 1, output);
   assert.match(output, /^Out of date: /);
-  assert.ok(output.includes(newestDigest), output);
-  assert.match(output, /Merge Dependabot's pull request[\s\S]*Raise <Version>[\s\S]*no dash[\s\S]*Release it/);
+  assert.ok(output.includes(`last FROM line of service/Dockerfile on main names ${newestDigest}`), output);
+  assert.match(output, /Merge Dependabot's pull request[\s\S]*write this one there[\s\S]*Raise <Version>[\s\S]*no dash[\s\S]*Release it/);
 }
 
 // Ends with 2, and does not say that the image is out of date.
@@ -131,6 +136,9 @@ await Promise.all([
   upToDate(current.name, `${hub.host}/aspnet:10.0@${base.digest}`),
   upToDate(`${own.host}/app@${current.digest}`, base.name),
   upToDate(await faulty([503, undefined]), base.name), // Answers the second time.
+  upToDate(onSetting.name, setting.name),
+  outOfDate(current.name, setting.name, setting.digest), // The layers are the same, and the base has a setting that the image does not.
+  outOfDate(current.name, sameHistory.name, sameHistory.digest), // The history is the same, and the layers are not.
   outOfDate(behind.name, base.name, base.digest),
   outOfDate(short.name, base.name, base.digest),
   outOfDate(current.name, olderBase.name, olderBase.digest), // The other way round: any base but its own.
@@ -153,7 +161,7 @@ const folder = mkdtempSync(join(tmpdir(), "check-base-image-"));
 const summary = join(folder, "summary.md");
 const inActions = await check(behind.name, base.name, { GITHUB_ACTIONS: "true", GITHUB_STEP_SUMMARY: summary });
 assert.equal(inActions.code, 1, inActions.output);
-assert.match(inActions.output, /^::error title=The published image is built on an older base::Out of date: [^\n]*%0ATo bring it up to date:%0A1\. [^\n]*\n$/);
+assert.match(inActions.output, /^::error title=The published image is not on the newest base::Out of date: [^\n]*%0ATo bring it up to date:%0A1\. [^\n]*\n$/);
 assert.match(readFileSync(summary, "utf8"), /\(version 0\.4\.0\) is not built on the newest[\s\S]*\n3\. Release it/);
 rmSync(folder, { recursive: true });
 

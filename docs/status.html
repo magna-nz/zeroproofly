@@ -113,7 +113,7 @@
 <li>The names of the settings</li>
 <li>The verifier service's <a href="service-api.html">calls</a> and <a href="service-endpoints.html">paths</a></li>
 </ul>
-<p>A minor version may add to them. So take a failure that you do not know as a no, and ignore a field that you do not know.</p>
+<p>A minor version may add to them. So in a reply of the service, take a failure that you do not know as a no, and ignore a field that you do not know.</p>
 <h3>What a minor version may change all the same</h3>
 <p>Others decide these two. The <a href="https://github.com/magna-nz/zeroproofly/releases">release notes</a> say so when one of them changes.</p>
 <ul>
@@ -129,9 +129,8 @@
 </ul>
 <h3>Which versions get fixes</h3>
 <p>Only the newest version. From 1.0, that is the newest 1.x: once 1.3 is out, 1.2 gets no more fixes.</p>
-<p>None of this says that ZeroProofly is safe to depend on. Nobody outside the project has reviewed it.</p>
 </div>
-<div class="rail"><p class="rail-note">Each build compares the packages with the last release, and fails if something public is gone or no longer fits.</p></div>
+<div class="rail"><p class="rail-note">Every pull request is compared with the last release. If something public in a package is gone or no longer fits, its checks fail.</p></div>
 </div>
 </section>
 <section class="section" id="bareproof">

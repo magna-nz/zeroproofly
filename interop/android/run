@@ -22,12 +22,11 @@ done
 
 emulator=
 wallet=
-proofs=
 service=
 image=zeroproofly-verifier:interop
 checker=$(mktemp -d)
 stop() {
-    for started in $wallet $proofs $service $emulator; do
+    for started in $wallet $service $emulator; do
         kill "$started" 2>/dev/null || true
         wait "$started" 2>/dev/null || true
     done
@@ -63,15 +62,13 @@ cp "$authority/ca.pem" "$here/src/debug/res/raw/test_ca.pem"
 
 (cd "$here" && exec "$gradle" --no-daemon -q assembleDebug testDebugUnitTest) &
 wallet=$!
-(cd "$here/../checker" && exec dotnet publish -c Release -r linux-x64 --self-contained false -o "$checker/app" -v quiet --nologo) & # The proof library is only built for Linux x64.
-proofs=$!
 (cd "$here/../.." && exec docker build -q --platform linux/amd64 -f service/Dockerfile -t "$image" . >/dev/null) & # The verifier service, as a site runs it.
 service=$!
+# One after the other: both build the same packages into the same folders, and at the same time one could find a file that the other is writing.
+(cd "$here/../checker" && dotnet publish -c Release -r linux-x64 --self-contained false -o "$checker/app" -v quiet --nologo) # The proof library is only built for Linux x64.
 dotnet build "$here/trial" -c Release -v quiet --nologo
 wait "$wallet"
 wallet=
-wait "$proofs"
-proofs=
 wait "$service"
 service=
 

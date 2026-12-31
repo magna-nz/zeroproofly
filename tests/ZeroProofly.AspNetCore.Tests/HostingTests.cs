@@ -262,6 +262,41 @@ public class HostingTests
         Assert.Equal(text, new string(body));
     }
 
+    /// <summary>
+    /// A host can give up on a call by itself, as with a time limit of its own, and then answer in the library's place. The library must not have promised a
+    /// length for a text that it never sent, or the web server makes the host's answer a 500.
+    /// </summary>
+    [Fact]
+    public async Task A_host_that_gives_up_before_the_reply_can_still_answer_itself()
+    {
+        await using var app = await LiveApp.StartAsync(b => b.Services.AddSingleton<IStartupFilter>(new GivesUp()));
+        using var http = app.Browser();
+        using var reply = await http.GetAsync("https://id.example/.well-known/openid-credential-issuer");
+        Assert.Equal((499, ""), ((int)reply.StatusCode, await reply.Content.ReadAsStringAsync()));
+        foreach (var level in new[] { LogLevel.Error, LogLevel.Critical }) Assert.Empty(app.Logs.From(level));
+    }
+
+    /// <summary>What ASP.NET Core's own exception handler does with a call whose time is over.</summary>
+    private sealed class GivesUp : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, handle) =>
+            {
+                context.RequestAborted = new CancellationToken(true);
+                try
+                {
+                    await handle(context);
+                }
+                catch (OperationCanceledException)
+                {
+                    context.Response.StatusCode = 499;
+                }
+            });
+            next(app);
+        };
+    }
+
     /// <summary>Nothing more is sent after the first few bytes. The clock runs 100 times too fast.</summary>
     [Theory]
     [InlineData("id.example")]

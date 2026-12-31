@@ -1,6 +1,6 @@
 # Open questions and loose ends
 
-Last updated 30 December 2026. Every pull request that answers or adds one updates this page. [STATUS.md](STATUS.md) says what works and what is not done yet. This page holds what nobody has answered yet, and the smaller gaps that the tests do not cover.
+Last updated 31 December 2026. Every pull request that answers or adds one updates this page. [STATUS.md](STATUS.md) says what works and what is not done yet. This page holds what nobody has answered yet, and the smaller gaps that the tests do not cover.
 
 ## Questions that need an answer from outside
 

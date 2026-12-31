@@ -1,6 +1,6 @@
 # Where ZeroProofly is at
 
-Last updated 30 December 2026. Every pull request that changes something here updates this page. [SPEC.md](SPEC.md) says how it works, and [OPEN.md](OPEN.md) lists open questions and loose ends.
+Last updated 31 December 2026. Every pull request that changes something here updates this page. [SPEC.md](SPEC.md) says how it works, and [OPEN.md](OPEN.md) lists open questions and loose ends.
 
 **In short:** ZeroProofly is a .NET library for issuers and verifiers. It is not a wallet, and nothing in it runs on a phone. The issuer, the verifier and their tests work, also with real proofs from two real wallet apps: Multipaz's, and the EU's age verification app. Their released apps work from a link on one real Android phone, and test builds also work through Chrome on an emulator. It is a preview: nobody outside the project has reviewed it.
 

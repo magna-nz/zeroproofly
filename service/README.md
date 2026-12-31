@@ -121,7 +121,7 @@ Each check needs someone to trust for its fact: an issuer of your own, or the EU
 ## Commands
 
 ```sh
-docker run --rm zeroproofly-verifier new-key shop.example
+docker run --rm ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1 new-key shop.example
 ```
 
 | Command | What it does |
@@ -208,7 +208,7 @@ Without the starter, the service needs:
 
 ```sh
 docker run --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1g \
-  --env-file verifier.env zeroproofly-verifier
+  --env-file verifier.env ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1
 ```
 
 The image runs as a user that is not root and writes nothing, so a read-only file system works. More than one can run, with one Redis between them. One service is for one site.

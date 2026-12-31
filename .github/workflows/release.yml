@@ -4,8 +4,8 @@
 #   3. Approve the publish job, when GitHub asks. The image is pushed after the packages, so this approves both.
 #   4. Afterwards, merge a pull request that sets <PackageValidationBaselineVersion> in Directory.Build.props to the version just released, and deletes
 #      every src/*/CompatibilitySuppressions.xml. dotnet pack then compares with this release, and no longer with the one before.
-#      In the same one, name the new version where the docs and the starter name the image: git grep 'zeroproofly-verifier:[0-9]'. After a release that
-#      is not a preview, take out the README's badges and commands for the release candidate, and --prerelease in the docs.
+#      In the same one, name the new version in the docs and the starter. .github/scripts/check-docs.py fails until they do, and says where. After a
+#      release that is not a preview, it also fails while they still speak of a release candidate.
 # If it stops halfway, choose "Re-run failed jobs", so that it goes on with the same packages.
 name: release
 

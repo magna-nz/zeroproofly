@@ -7,7 +7,8 @@ It fails if
 - a link to this repository on GitHub names a file or heading that is not there
 - a C# example is not in the file that it names, line for line, except for how far it is indented. A line "// ..." marks something left out
 - a C# example in README.md is not in docs/code, samples or tests
-- docs/service-api.html does not name an address, a reply, an error or a failure that service/openapi.yaml has."""
+- docs/service-api.html does not name an address, a reply, an error or a failure that service/openapi.yaml has
+- the docs or the starter name another version than the last release, or speak of a release candidate when that was not one."""
 import pathlib
 import re
 import sys
@@ -281,9 +282,26 @@ def check_service(pages):
     return [f"service-api.html: does not name {name}, which service/openapi.yaml has" for name in dict.fromkeys(names) if f"<code>{name}</code>" not in page.text]
 
 
+def check_versions():
+    """What people copy must get the last release: the version that the packages are compared with, which a pull request after each release sets."""
+    last = re.search(r"<PackageValidationBaselineVersion>(.+?)</", (ROOT / "Directory.Build.props").read_text(encoding="utf-8"))[1]
+    starter = ROOT / "service" / "starter" / "compose.yaml"
+    named = re.compile(r"(?:zeroproofly-verifier:|nuget\.org/packages/[\w.]+/|release candidate[ ,(]*(?:<code>)?)(\d+\.\d[\w.-]*\w)", re.I)
+    errors = []
+    for path in [ROOT / "README.md", *sorted(DOCS.glob("*.html")), ROOT / "service" / "README.md", starter]:
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            where = f"{path.relative_to(ROOT)}:{number}"
+            errors += [f"{where}: names {version}, and the last release is {last}" for version in named.findall(line) if version != last]
+            if "-" not in last and re.search(r"release candidate|--prerelease", line, re.I):
+                errors.append(f"{where}: speaks of a release candidate, and the last release, {last}, is not one")
+    if f"image: ${{ZEROPROOFLY_IMAGE:-ghcr.io/magna-nz/zeroproofly-verifier:{last}}}\n" not in starter.read_text(encoding="utf-8"):
+        errors.append(f"service/starter/compose.yaml: does not run ZEROPROOFLY_IMAGE, or the published image of {last} without it")
+    return errors
+
+
 def main():
     pages, errors = check_pages()
-    errors += check_loads() + check_readme(pages) + check_service(pages)
+    errors += check_loads() + check_readme(pages) + check_service(pages) + check_versions()
     print("\n".join(errors) or f"{len(pages)} pages and README.md OK")
     sys.exit(bool(errors))
 

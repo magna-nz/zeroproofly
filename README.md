@@ -9,7 +9,7 @@
     <a href="https://github.com/eu-digital-identity-wallet/av-app-android-wallet-ui"><img src="https://img.shields.io/badge/wallets-EU%20age%20app-0f766e" alt="Works with the EU's age verification app" /></a><a href="https://github.com/openwallet-foundation/multipaz-wallet"><img src="https://img.shields.io/badge/%C2%B7%20Multipaz-0f766e" alt="Works with Multipaz's wallet" /></a>
     <br />
     <a href="https://www.nuget.org/packages/ZeroProofly.Verifier.AspNetCore"><img src="https://img.shields.io/nuget/v/ZeroProofly.Verifier.AspNetCore?label=nuget%20(stable)&amp;color=14264a" alt="Latest stable version on NuGet" /></a>
-    <a href="https://www.nuget.org/packages/ZeroProofly.Verifier.AspNetCore"><img src="https://img.shields.io/nuget/vpre/ZeroProofly.Verifier.AspNetCore?label=nuget%20(rc)&amp;color=14264a" alt="Release candidate on NuGet" /></a>
+    <a href="https://www.nuget.org/packages/ZeroProofly.Verifier.AspNetCore/1.0.0-rc.1"><img src="https://img.shields.io/nuget/vpre/ZeroProofly.Verifier.AspNetCore?label=nuget%20(rc)&amp;color=14264a" alt="Release candidate on NuGet" /></a>
     <a href="https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier"><img src="https://img.shields.io/github/v/release/magna-nz/zeroproofly?label=verifier%20image%20(stable)&amp;color=2496ed" alt="Latest stable version of the verifier service's Docker image" /></a>
     <a href="https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier"><img src="https://img.shields.io/github/v/release/magna-nz/zeroproofly?include_prereleases&amp;label=verifier%20image%20(rc)&amp;color=2496ed" alt="Release candidate of the verifier service's Docker image" /></a>
   </p>

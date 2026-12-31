@@ -15,7 +15,7 @@ namespace ZeroProofly.Service.Tests;
 /// </summary>
 public class StableNamesTests
 {
-    /// <summary>Every setting, as an environment variable. The words between are a check's name and an issuer's name, which the owner of the site chooses.</summary>
+    /// <summary>Every setting of the service's own, as an environment variable. The words between are a check's name and an issuer's name, which the owner of the site chooses.</summary>
     private static Dictionary<string, string?> Settings => new()
     {
         ["ZeroProofly__Verifier__Key"] = World.ShopKey.Key,
@@ -103,12 +103,19 @@ public class StableNamesTests
     {
         var schemas = ApiFile.Read()["components"]!["schemas"]!;
         string[] NamesIn(string schema) => [.. schemas[schema]!["properties"]!.AsObject().Select(name => name.Key)];
+        string?[] TextsOf(JsonNode schema) => [.. schema["enum"]!.AsArray().Select(text => text?.GetValue<string>())];
         Assert.Equal(["check", "code", "session"], NamesIn("ResultRequest"));
         Assert.Equal(["valid", "failure", "relay_protected", "facts"], NamesIn("Result"));
         Assert.Equal(["doctype", "namespace", "element", "issuer_id"], NamesIn("Fact"));
         Assert.Equal(["error"], NamesIn("Error"));
-        Assert.Equal(["invalid_request", "invalid_token", "temporarily_unavailable"], schemas["Error"]!["properties"]!["error"]!["enum"]!.AsArray().Select(name => name!.GetValue<string>()));
+        Assert.Equal(
+        [
+            null, "NotAnswered", "Declined", "Malformed", "ProfileViolation", "WrongClaim", "TrustUnavailable", "UntrustedIssuer", "NotValidNow", "InvalidProof",
+            "CheckUnavailable", "AlreadyUsed", "SeveralCredentials",
+        ], TextsOf(schemas["Result"]!["properties"]!["failure"]!));
+        Assert.Equal(["invalid_request", "invalid_token", "temporarily_unavailable"], TextsOf(schemas["Error"]!["properties"]!["error"]!));
         Assert.Equal(["status", "checks"], NamesIn("Health"));
+        Assert.Equal(["Healthy", "Degraded", "Unhealthy"], TextsOf(schemas["HealthStatus"]!));
         // The site's server reads this cookie, and the check of packages cannot see that a constant has another value.
         Assert.Equal("__Host-zeroproofly", BrowserProofs.CookieName);
     }

@@ -26,7 +26,8 @@
 
   <!-- dotnet pack compares the packages with their last release, named here, and fails if code that uses them could break. To allow a break, pack with
        -p:ApiCompatGenerateSuppressionFile=true. That lists it in the package's CompatibilitySuppressions.xml, where a reviewer sees it.
-       After a release, do step 4 at the top of .github/workflows/release.yml. A new package has no release yet, so its project sets an empty version. -->
+       After a release, do step 4 at the top of .github/workflows/release.yml. A new package has no release yet, so its project sets an empty
+       version until it has one. -->
   <PropertyGroup>
     <EnablePackageValidation>true</EnablePackageValidation>
     <PackageValidationBaselineVersion>0.4.1</PackageValidationBaselineVersion>

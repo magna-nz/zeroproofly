@@ -1,8 +1,9 @@
-// dotnet run .github/scripts/check-packages.cs -- <folder of packages>
+// dotnet run .github/scripts/check-packages.cs -- <folder of packages> <NuGet's folder of downloaded packages>
 // Run from the root of the repo, by check-packages.sh. Reads the packages without installing them, and fails if anything in them is missing, wrong or not meant to be public.
 #:property PublishAot=false
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
@@ -16,7 +17,8 @@ var embeddedSourceKind = new Guid("0E8A571B-6926-466E-B4AD-8AB04611F5FE");
 
 var folder = args[0];
 var failures = 0;
-var version = XDocument.Load("Directory.Build.props").Descendants("Version").Single().Value;
+var settings = XDocument.Load("Directory.Build.props");
+var version = settings.Descendants("Version").Single().Value;
 var commit = Encoding.UTF8.GetString(Git("rev-parse", "HEAD") ?? throw new InvalidOperationException("Not in a Git repo.")).Trim();
 var projects = Directory.GetFiles("src", "*.csproj", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToDictionary(p => Path.GetFileNameWithoutExtension(p), XDocument.Load);
 var names = projects.Keys.ToArray();
@@ -42,6 +44,7 @@ foreach (var (name, project) in projects)
     var symbolsAbout = XDocument.Load(new MemoryStream(Read(symbols, $"{name}.nuspec"))).Descendants().Where(e => e.Name.LocalName is "id" or "version").Select(e => e.Value);
     Same($"{name}: id and version of the symbols", [name, version], symbolsAbout);
     CheckCode(name, Read(package, $"lib/net10.0/{name}.dll"), Read(symbols, $"lib/net10.0/{name}.pdb"));
+    CheckStatic(name, project, Read(package, $"lib/net10.0/{name}.dll"));
 }
 if (failures > 0) return 1;
 Console.WriteLine($"{names.Length} packages of version {version} look right.");
@@ -108,6 +111,53 @@ void CheckCode(string name, byte[] dll, byte[] pdb)
         else Fail($"{name}: {path} is not the same in the last commit. Commit it, and pack again");
     }
     Check(found > 0, $"{name}: the symbols name no source files");
+}
+
+// Code that was compiled against the last release cannot call a method that was static and no longer is, or the other way round. dotnet pack compares the
+// packages with that release and does not see this. It does see a method that is gone, or whose parameters or result have other types.
+void CheckStatic(string name, XDocument project, byte[] dll)
+{
+    var last = (project.Descendants("PackageValidationBaselineVersion").SingleOrDefault() ?? settings.Descendants("PackageValidationBaselineVersion").Single()).Value;
+    if (last == "") return; // A new package, with no release yet.
+    var id = name.ToLowerInvariant();
+    using var released = ZipFile.OpenRead(Path.Combine(args[1], id, last, $"{id}.{last}.nupkg")); // dotnet pack downloaded it.
+    var (before, now) = (Methods(Read(released, $"lib/net10.0/{name}.dll")), Methods(dll));
+    foreach (var (method, isStatic) in before.Keys)
+    {
+        int Added(bool kind) => now.GetValueOrDefault((method, kind)) - before.GetValueOrDefault((method, kind));
+        if (Added(isStatic) < 0 && Added(!isStatic) > 0) Fail($"{name}: {method} was {(isStatic ? "" : "not ")}static in {last}, and now is{(isStatic ? " not" : "")}. Code that uses {last} cannot call it any more");
+    }
+}
+
+// How many methods each type has of one name, number of parameters and kind, of those that other code can call. That includes what a property is made of.
+static Dictionary<(string Method, bool IsStatic), int> Methods(byte[] dll)
+{
+    using var file = new PEReader(new MemoryStream(dll));
+    var code = file.GetMetadataReader();
+    var methods = new Dictionary<(string, bool), int>();
+    foreach (var type in code.TypeDefinitions.Select(code.GetTypeDefinition))
+    {
+        if (!IsVisible(type)) continue;
+        foreach (var method in type.GetMethods().Select(code.GetMethodDefinition))
+        {
+            if ((method.Attributes & MethodAttributes.MemberAccessMask) is not (MethodAttributes.Public or MethodAttributes.Family or MethodAttributes.FamORAssem)) continue;
+            var signature = code.GetBlobReader(method.Signature);
+            if (signature.ReadSignatureHeader().IsGeneric) signature.ReadCompressedInteger();
+            var key = ($"{FullName(type)}.{code.GetString(method.Name)} with {signature.ReadCompressedInteger()} parameters", method.Attributes.HasFlag(MethodAttributes.Static));
+            methods[key] = methods.GetValueOrDefault(key) + 1;
+        }
+    }
+    return methods;
+
+    bool IsVisible(TypeDefinition type) => (type.Attributes & TypeAttributes.VisibilityMask) switch
+    {
+        TypeAttributes.Public => true,
+        TypeAttributes.NestedPublic or TypeAttributes.NestedFamily or TypeAttributes.NestedFamORAssem => IsVisible(code.GetTypeDefinition(type.GetDeclaringType())),
+        _ => false,
+    };
+
+    string FullName(TypeDefinition type) =>
+        (type.GetDeclaringType() is { IsNil: false } outer ? FullName(code.GetTypeDefinition(outer)) : code.GetString(type.Namespace)) + "." + code.GetString(type.Name);
 }
 
 static IEnumerable<byte[]> Information(MetadataReader symbols, EntityHandle parent, Guid kind) =>

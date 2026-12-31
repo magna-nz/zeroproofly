@@ -1,4 +1,6 @@
+using System.IO.Pipelines;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -9,6 +11,8 @@ using ZeroProofly.Testing;
 using ZeroProofly.Verifier.AspNetCore;
 using ZeroProofly.Verifier.OpenId;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -418,6 +422,174 @@ public class HandOverTests
         Assert.NotEqual(first, second);
         Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(first, browser.Session));
         Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(second, browser.Session));
+    }
+
+    /// <summary>
+    /// A first read is saved with an owner of its own, and an owner keeps only its latest. If all shared one, the next visitor's read would drop this one's, and
+    /// this result would be one that nobody has read again.
+    /// </summary>
+    [Fact]
+    public async Task Another_visitors_read_does_not_give_a_result_more_time()
+    {
+        var clock = new StoppedClock();
+        await using var site = await StartAsync(change: b => b.Services.AddSingleton<TimeProvider>(clock), store: new InMemoryTransactionStore(clock));
+        var wallet = await site.WalletAsync(2, clock);
+        using Visitor one = site.Browser(), other = site.Browser();
+        var codeOfOne = CodeIn(await VisitAsync(one, wallet));
+        var codeOfOther = CodeIn(await VisitAsync(other, wallet));
+        var read = clock.Now;
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(codeOfOne, one.Session));
+        clock.Now = read.AddSeconds(10);
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(codeOfOther, other.Session));
+
+        clock.Now = read.AddSeconds(60); // Before the 2 minutes are over, so a result that nobody had read would still be given.
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(codeOfOne, one.Session));
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(codeOfOther, other.Session));
+        clock.Now = read.AddSeconds(70);
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(codeOfOther, other.Session));
+    }
+
+    /// <summary>The app went away before it was given anything, so nothing was read, and the 60 seconds have not begun.</summary>
+    [Fact]
+    public async Task A_call_whose_caller_went_away_is_no_first_read()
+    {
+        var clock = new StoppedClock();
+        var store = new WatchedStore(clock);
+        var leaving = new GoesAway();
+        await using var site = await StartAsync(change: b => b.Services.AddSingleton<TimeProvider>(clock).AddSingleton<IStartupFilter>(leaving), store: store);
+        var wallet = await site.WalletAsync(1, clock);
+        using var browser = site.Browser();
+        var code = CodeIn(await VisitAsync(browser, wallet));
+        var (made, added) = (clock.Now, store.Added);
+
+        leaving.IsOn = true;
+        Assert.NotEqual((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        leaving.IsOn = false;
+        Assert.Equal(1, leaving.Left);
+        Assert.Equal(added, store.Added);
+
+        // The first read is this one, and its 60 seconds begin here.
+        clock.Now = made.AddSeconds(100);
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        clock.Now = made.AddSeconds(159);
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        clock.Now = made.AddSeconds(160);
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session));
+    }
+
+    /// <summary>While it is on, a caller goes away in the one moment that counts: their whole body has been read, and nothing has been looked up yet.</summary>
+    private sealed class GoesAway : IStartupFilter
+    {
+        public bool IsOn { get; set; }
+        public int Left { get; private set; }
+
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, handle) =>
+            {
+                using var gone = new CancellationTokenSource();
+                if (IsOn)
+                {
+                    context.RequestAborted = gone.Token;
+                    var body = new MemoryStream();
+                    await context.Request.Body.CopyToAsync(body);
+                    context.Features.Set<IRequestBodyPipeFeature>(new WholeBody(body.ToArray(), () =>
+                    {
+                        Left++;
+                        gone.Cancel();
+                    }));
+                }
+                await handle(context);
+            });
+            next(app);
+        };
+
+        /// <summary>Gives the body in one piece. Whoever reads it says so when they have it, and that is the last call to a reader.</summary>
+        private sealed class WholeBody(byte[] body, Action whenRead) : PipeReader, IRequestBodyPipeFeature
+        {
+            public PipeReader Reader => this;
+            public override ValueTask<ReadResult> ReadAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(new ReadResult(new(body), isCanceled: false, isCompleted: true));
+            public override void AdvanceTo(SequencePosition consumed) => whenRead();
+            public override void AdvanceTo(SequencePosition consumed, SequencePosition examined) => whenRead();
+            public override bool TryRead(out ReadResult result) => throw new NotSupportedException();
+            public override void CancelPendingRead() => throw new NotSupportedException();
+            public override void Complete(Exception? exception = null) { }
+        }
+    }
+
+    // An update from 0.4.1, while servers of both versions share a store.
+
+    /// <summary>
+    /// A key as 0.4.1 makes it. It is written out here, and not taken from the library, because servers of that version exist: whatever changes in the library,
+    /// this must stay as it is.
+    /// </summary>
+    private static byte[] KeyOf041(params string[] parts)
+    {
+        var bytes = new List<byte>();
+        foreach (var part in (string[])["zeroproofly-handover", "shop.example", .. parts])
+        {
+            var text = Encoding.UTF8.GetBytes(part);
+            bytes.AddRange([(byte)(text.Length >> 24), (byte)(text.Length >> 16), (byte)(text.Length >> 8), (byte)text.Length, .. text]);
+        }
+        return SHA256.HashData(bytes.ToArray());
+    }
+
+    /// <summary>Saves a result as 0.4.1 does at the end of a visit: the JSON alone, for 2 minutes, one for each session.</summary>
+    private static async Task<byte[]> SaveAs041Async(ITransactionStore store, string code, string session)
+    {
+        var key = KeyOf041("result", code, session, Check);
+        Assert.True(await store.TryAddAsync(KeyOf041("owner", session), key, Encoding.UTF8.GetBytes(Over18), DateTimeOffset.UtcNow.AddMinutes(2), ownerLimit: 1));
+        return key;
+    }
+
+    /// <summary>0.4.1 saves a result with no time before it. Read as one of this version it would be nonsense, and the app would get an error.</summary>
+    [Fact]
+    public async Task A_result_that_0_4_1_saved_is_not_found_and_is_left_for_it()
+    {
+        var store = new InMemoryTransactionStore();
+        await using var site = await StartAsync(store: store);
+        const string Code = "a-code-of-0.4.1", Session = "a-session";
+        var key = await SaveAs041Async(store, Code, Session);
+
+        for (var i = 0; i < 2; i++) Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(Code, Session));
+        // A server of 0.4.1 can still give it.
+        Assert.Equal(Over18, Encoding.UTF8.GetString((await store.GetAsync(key))!));
+    }
+
+    /// <summary>0.4.1 would send on whatever it finds under its own key, and so the time that this version writes before the result.</summary>
+    [Fact]
+    public async Task A_result_is_not_saved_where_0_4_1_would_find_it()
+    {
+        var store = new InMemoryTransactionStore();
+        await using var site = await StartAsync(store: store);
+        var wallet = await site.WalletAsync();
+        using var browser = site.Browser();
+        var code = CodeIn(await VisitAsync(browser, wallet));
+
+        Assert.Null(await store.GetAsync(KeyOf041("result", code, browser.Session!, Check)));
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        Assert.Null(await store.GetAsync(KeyOf041("result", code, browser.Session!, Check)));
+    }
+
+    /// <summary>A session has one result waiting, whichever version saved it. So a newer no is never beside an older yes.</summary>
+    [Fact]
+    public async Task A_later_result_drops_an_earlier_one_of_the_other_version()
+    {
+        var store = new InMemoryTransactionStore();
+        await using var site = await StartAsync(store: store);
+        var wallet = await site.WalletAsync(2);
+        using var browser = site.Browser();
+        var first = CodeIn(await VisitAsync(browser, wallet));
+
+        // The visitor's next check ends on a server of 0.4.1.
+        var key = await SaveAs041Async(store, "a-code-of-0.4.1", browser.Session!);
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(first, browser.Session));
+        Assert.NotNull(await store.GetAsync(key));
+
+        // And the one after that here again.
+        var last = CodeIn(await VisitAsync(browser, wallet));
+        Assert.Null(await store.GetAsync(key));
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(last, browser.Session));
     }
 
     [Fact]

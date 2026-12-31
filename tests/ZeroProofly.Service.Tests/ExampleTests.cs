@@ -294,6 +294,10 @@ public class ExampleTests(ExampleTests.Example example) : IClassFixture<ExampleT
             printf '%s' "$STAND_IN" > /tmp/stand-in.php
             php -S 127.0.0.1:9000 /tmp/stand-in.php >/dev/null 2>&1 &
             VERIFIER=http://127.0.0.1:9000 php -S 127.0.0.1:8000 /shop/index.php >/dev/null 2>&1 &
+            # Both must answer first, in whichever order they start. The stand-in writes down this wait's own call too. That is removed before the shop is
+            # asked for anything, so that every call of the shop's is seen.
+            for i in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:9000/ && break; sleep 0.2; done
+            rm -f /tmp/calls
             for i in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:8000/ && break; sleep 0.2; done
             curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H 'Cookie: __Host-zeroproofly=a-session' 'http://127.0.0.1:8000/age-checked?code=a-code'
             cat /tmp/calls

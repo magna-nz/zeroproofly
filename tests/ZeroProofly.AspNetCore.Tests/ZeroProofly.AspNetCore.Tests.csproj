@@ -13,6 +13,7 @@
     <ProjectReference Include="../../src/ZeroProofly.Verifier.AspNetCore/ZeroProofly.Verifier.AspNetCore.csproj" />
     <ProjectReference Include="../../src/ZeroProofly.Testing/ZeroProofly.Testing.csproj" />
     <Compile Include="../ZeroProofly.Core.Tests/Support/MemoryHistory.cs" LinkBase="CoreSupport" />
+    <Compile Include="../ZeroProofly.Service.Tests/Support/Ports.cs" LinkBase="ServiceSupport" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

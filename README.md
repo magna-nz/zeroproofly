@@ -4,11 +4,15 @@
   <p><strong>Let a person prove a fact, such as being over 18, without showing who they are.</strong></p>
   <p>
     <a href="https://github.com/magna-nz/zeroproofly/actions/workflows/ci.yml"><img src="https://github.com/magna-nz/zeroproofly/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
-    <a href="https://www.nuget.org/packages/ZeroProofly.Verifier.AspNetCore"><img src="https://img.shields.io/nuget/vpre/ZeroProofly.Verifier.AspNetCore?color=14264a" alt="Newest version on NuGet" /></a>
-    <a href="https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier"><img src="https://img.shields.io/github/v/release/magna-nz/zeroproofly?label=Verifier%20Image&amp;color=2496ed" alt="Verifier Image: the version of the verifier service's Docker image" /></a>
     <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-64748b" alt="MIT licence" /></a>
-    <a href="https://magna-nz.github.io/zeroproofly/what-people-see.html"><img src="https://img.shields.io/badge/wallets-EU%20age%20app%20%C2%B7%20Multipaz-0f766e" alt="Works with the EU's age verification app and Multipaz's wallet" /></a>
+    <a href="https://github.com/eu-digital-identity-wallet/av-app-android-wallet-ui"><img src="https://img.shields.io/badge/wallet-EU%20age%20app-0f766e" alt="Works with the EU's age verification app" /></a>
+    <a href="https://github.com/openwallet-foundation/multipaz-wallet"><img src="https://img.shields.io/badge/wallet-Multipaz-0f766e" alt="Works with Multipaz's wallet" /></a>
+    <br />
+    <a href="https://www.nuget.org/packages/ZeroProofly.Verifier.AspNetCore"><img src="https://img.shields.io/nuget/v/ZeroProofly.Verifier.AspNetCore?label=nuget%20(stable)&amp;color=14264a" alt="Latest stable version on NuGet" /></a>
+    <a href="https://www.nuget.org/packages/ZeroProofly.Verifier.AspNetCore"><img src="https://img.shields.io/nuget/vpre/ZeroProofly.Verifier.AspNetCore?label=nuget%20(rc)&amp;color=14264a" alt="Release candidate on NuGet" /></a>
+    <a href="https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier"><img src="https://img.shields.io/github/v/release/magna-nz/zeroproofly?label=verifier%20image%20(stable)&amp;color=2496ed" alt="Latest stable version of the verifier service's Docker image" /></a>
+    <a href="https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier"><img src="https://img.shields.io/github/v/release/magna-nz/zeroproofly?include_prereleases&amp;label=verifier%20image%20(rc)&amp;color=2496ed" alt="Release candidate of the verifier service's Docker image" /></a>
   </p>
   <p><a href="https://magna-nz.github.io/zeroproofly/">Documentation</a> · <a href="STATUS.md">Status</a> · <a href="SPEC.md">Specification</a></p>
   <img src="docs/how-it-works.gif" alt="Animation in five steps. A bank checks its own records and gives Alice's wallet a signed credential that says over 18. A wine shop asks if she is over 18. She agrees, and her wallet makes a new proof. The shop learns only that the answer is yes and that her bank signed it. Another site gets a different proof, and nothing in the two proofs shows that both came from Alice." width="820" />
@@ -54,6 +58,13 @@ It runs an issuer, a shop and a pretend wallet on your computer. The proofs in i
 For a website that asks for a fact:
 
 ```bash
+# Release candidate (1.0.0-rc.1), which these docs describe
+dotnet add package ZeroProofly.Verifier.AspNetCore --prerelease
+dotnet add package ZeroProofly.Longfellow --prerelease
+```
+
+```bash
+# Latest stable
 dotnet add package ZeroProofly.Verifier.AspNetCore
 dotnet add package ZeroProofly.Longfellow
 ```
@@ -69,7 +80,17 @@ What you need depends on your side, and on the wallet:
 
 Add `ZeroProofly.Redis` to share storage between servers and keep it through a restart, and `ZeroProofly.Testing` to test with a pretend wallet. All of them need .NET 10. [More about the packages](https://magna-nz.github.io/zeroproofly/install.html#your-app).
 
-**Is your site not in .NET?** The [verifier service](service/README.md) runs the verifier in a container beside a site in any language. The site adds a form to a page, and one route. It is a preview. Each release publishes [its image](https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier).
+**Is your site not in .NET?** The [verifier service](service/README.md) runs the verifier in a container beside a site in any language. The site adds a form to a page, and one route. It is a preview. Get [its image](https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier):
+
+```bash
+# Release candidate, which these docs describe
+docker pull ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1
+```
+
+```bash
+# Latest stable
+docker pull ghcr.io/magna-nz/zeroproofly-verifier:latest
+```
 
 ## Supported wallets
 

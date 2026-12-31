@@ -406,7 +406,7 @@ The owner asked for all three, and for the README's link. They take the place of
 - **Caddy has a fixed address,** in a network of the three containers alone, so that `Proxies` can name it. The network is `172.30.15.0/24`. A server that has this network already must change it in both files.
 - **Only Caddy has ports that the server publishes.** Port 8081 and Redis are on that network only.
 - **Redis gets its password from a file that only Redis can read,** which its start command writes from the environment. The password is not in the command that Docker shows. Redis has no TLS here, because nothing else is on the network.
-- **The image is `ZEROPROOFLY_IMAGE`, or `ghcr.io/magna-nz/zeroproofly-verifier:latest`.** Until a release has published the image, only the first works.
+- **The image is `ZEROPROOFLY_IMAGE`, or the published one by its version,** so that an update is a step of the site's own.
 - **Not tested: visitors over IPv6.** Where the server has an IPv6 address and Docker's network has none, Docker may hand Caddy all of them from one address of its own. They would then share one rate limit.
 - **Not tested: the service started with the EU's live list.** The tests give it a bank of their own, so that they need no network.
 - **`StarterTests` copy the folder, change `shop.example` to `localhost`, and do the steps:** the script, the `check` command, and `up`. Then the service is healthy, Caddy sends it `/zeroproofly/...` and the check's paths and nothing else, and Redis asks for its password. Three of the seven tests need no Docker: the settings file passes `check` once it has a secret, the Caddyfile, the settings and the Compose file agree on the paths and on the proxy's address, and the script writes nothing when a step of it fails.

@@ -125,10 +125,10 @@ dotnet run --project samples/Website</code></pre></div><p class="rail-note">If y
 <li>You want to ask visitors for a fact: <a href="site.html">Asking for a proof</a>.</li>
 </ul>
 </div>
-<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Add a verifier to your app</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet add package ZeroProofly.Verifier.AspNetCore
-dotnet add package ZeroProofly.Longfellow
-dotnet add package ZeroProofly.Redis
-dotnet add package ZeroProofly.Testing</code></pre></div><p class="rail-note">They need .NET 10. <code>ZeroProofly.Longfellow</code> builds on any system, and checks proofs on Linux x64 only.</p></div>
+<div class="rail"><div class="codeblock"><div class="cb-head"><span class="cb-title">Add a verifier to your app</span><span class="cb-lang">bash</span></div><pre><code class="language-bash">dotnet add package ZeroProofly.Verifier.AspNetCore --prerelease
+dotnet add package ZeroProofly.Longfellow --prerelease
+dotnet add package ZeroProofly.Redis --prerelease
+dotnet add package ZeroProofly.Testing --prerelease</code></pre></div><p class="rail-note"><code>--prerelease</code> gets the release candidate, which these docs describe. Without it you get the latest stable release. They need .NET 10. <code>ZeroProofly.Longfellow</code> builds on any system, and checks proofs on Linux x64 only.</p></div>
 </div>
 </section>
 <nav class="pager" aria-label="Previous and next page"><a class="prev" href="science.html"><span>Previous</span>The science</a><a class="next" href="start-eu-issuer.html"><span>Next</span>Issuing to the EU's age app</a></nav>

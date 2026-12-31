@@ -22,8 +22,8 @@ services:
     restart: unless-stopped
 
   verifier:
-    # The published image. Better: a version in place of latest, so that an update is a step of your own. Or the name of an image that you built.
-    image: ${ZEROPROOFLY_IMAGE:-ghcr.io/magna-nz/zeroproofly-verifier:latest}
+    # The published image, by its version, so that an update is a step of your own. ZEROPROOFLY_IMAGE can name another version, or an image that you built.
+    image: ${ZEROPROOFLY_IMAGE:-ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1}
     # The proof checker runs on Linux x64 only.
     platform: linux/amd64
     # Always set a limit. A proof check needs up to 200 MB, and the service works out from the limit how many it may check at once.

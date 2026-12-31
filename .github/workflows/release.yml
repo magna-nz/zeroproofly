@@ -2,6 +2,8 @@
 #   1. Merge a pull request that sets <Version> in Directory.Build.props, such as 0.1.0-preview.1.
 #   2. Tag that commit on main v0.1.0-preview.1, and push the tag.
 #   3. Approve the publish job, when GitHub asks. The image is pushed after the packages, so this approves both.
+#   4. Afterwards, merge a pull request that sets <PackageValidationBaselineVersion> in Directory.Build.props to the version just released, and deletes
+#      every src/*/CompatibilitySuppressions.xml. dotnet pack then compares with this release, and no longer with the one before.
 # If it stops halfway, choose "Re-run failed jobs", so that it goes on with the same packages.
 name: release
 

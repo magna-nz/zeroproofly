@@ -121,7 +121,7 @@ Each check needs someone to trust for its fact: an issuer of your own, or the EU
 ## Commands
 
 ```sh
-docker run --rm ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1 new-key shop.example
+docker run --rm --platform linux/amd64 ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1 new-key shop.example
 ```
 
 | Command | What it does |
@@ -139,12 +139,12 @@ Each release publishes the image, with the release's version as its tag, and `la
 
 ```sh
 # Release candidate, which these docs describe
-docker pull ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1
+docker pull --platform linux/amd64 ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1
 ```
 
 ```sh
 # Latest stable
-docker pull ghcr.io/magna-nz/zeroproofly-verifier:latest
+docker pull --platform linux/amd64 ghcr.io/magna-nz/zeroproofly-verifier:latest
 ```
 
 Where you run it, name a version and not `latest`, so that an update is a step of your own. The first release with the image is 0.4.0, and [its page](https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier) lists every version.

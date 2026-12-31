@@ -5,7 +5,7 @@
 #   4. Afterwards, merge a pull request that sets <PackageValidationBaselineVersion> in Directory.Build.props to the version just released, and deletes
 #      every src/*/CompatibilitySuppressions.xml. dotnet pack then compares with this release, and no longer with the one before.
 #      In the same one, name the new version in the docs and the starter. After a release that is not a preview, take out what they say of a release
-#      candidate. .github/scripts/check-docs.py lists what it finds: the image's tags, the badge's link, and the words "release candidate".
+#      candidate. .github/scripts/check-docs.py lists what it finds: the image's tags, the badge's link, --prerelease, and the words "release candidate".
 # If it stops halfway, choose "Re-run failed jobs", so that it goes on with the same packages.
 name: release
 

@@ -83,12 +83,12 @@ Add `ZeroProofly.Redis` to share storage between servers and keep it through a r
 
 ```bash
 # Release candidate, which these docs describe
-docker pull ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1
+docker pull --platform linux/amd64 ghcr.io/magna-nz/zeroproofly-verifier:1.0.0-rc.1
 ```
 
 ```bash
 # Latest stable
-docker pull ghcr.io/magna-nz/zeroproofly-verifier:latest
+docker pull --platform linux/amd64 ghcr.io/magna-nz/zeroproofly-verifier:latest
 ```
 
 ## Supported wallets

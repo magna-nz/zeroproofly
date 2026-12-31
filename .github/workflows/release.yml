@@ -98,12 +98,16 @@ jobs:
   # The verifier service's image, for sites that are not in .NET. It goes to GitHub's own registry with this run's own token, so no secret is stored.
   # It is the image that the service job of ci.yml built and tested, not a second build.
   # The package is public, as this repository is.
+  # GitHub signs a statement that this workflow pushed that digest (an artifact attestation), and it goes to the registry beside the image. To check it:
+  # gh attestation verify oci://ghcr.io/magna-nz/zeroproofly-verifier:<version> --repo magna-nz/zeroproofly
   image:
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       packages: write
+      id-token: write # To ask Sigstore for the certificate that signs, as this run.
+      attestations: write # To keep the signed statement with this repository.
     env:
       IMAGE: ghcr.io/magna-nz/zeroproofly-verifier # A registry takes lower case only.
     steps:
@@ -117,20 +121,37 @@ jobs:
           [ "$(label revision)" = "$GITHUB_SHA" ] || { echo "::error::The image was built from commit $(label revision), and not from this one."; exit 1; }
           [ "$(label version)" = "${GITHUB_REF_NAME#v}" ] || { echo "::error::The image says version $(label version), and the tag says ${GITHUB_REF_NAME#v}."; exit 1; }
       - name: Push the image
+        id: push
         env:
           TOKEN: ${{ github.token }}
         run: |
           version=${GITHUB_REF_NAME#v}
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
           docker tag zeroproofly-verifier:ci "$IMAGE:$version"
-          docker push "$IMAGE:$version"
+          # Not through a pipe, which would hide a push that failed.
+          docker push "$IMAGE:$version" > push.log || { cat push.log; exit 1; }
+          cat push.log
+          digest=$(sed -n 's/^.*: digest: \(sha256:[0-9a-f]*\) size: [0-9]*$/\1/p' push.log)
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::The push did not say which digest it pushed."; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Pushed \`$IMAGE@$digest\` as $version." >> "$GITHUB_STEP_SUMMARY"
+      - name: Sign where the image comes from
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false # GitHub keeps such records for a repository of an organisation only.
+      # After the signature, so that latest never names an image without one. If signing fails, "Re-run failed jobs" pushes the same image and signs it.
+      - name: Make it latest
+        run: |
+          version=${GITHUB_REF_NAME#v}
           # A version with a dash is a prerelease, as for the notes below. It does not become what people get who name no version.
           # latest is the last one pushed, not the highest. After a fix to an older version, or this job run again for one, move it back by hand.
           if [[ "$version" != *-* ]]; then
             docker tag zeroproofly-verifier:ci "$IMAGE:latest"
             docker push "$IMAGE:latest"
           fi
-          echo "Pushed \`$(docker image inspect --format '{{ index .RepoDigests 0 }}' "$IMAGE:$version")\` as $version." >> "$GITHUB_STEP_SUMMARY"
 
   notes:
     needs: publish

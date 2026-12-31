@@ -37,7 +37,7 @@ Last updated 30 December 2026. Every pull request that changes something here up
 - [ ] A test of the browser's Digital Credentials API with any real browser but Chrome on Android
 - [ ] Checking real proofs on anything but Linux x64
 - [ ] The verifier service on a real phone, with a wallet app's released build, or with a browser other than Chrome. On emulators, our own test app answers it in a test, and two wallet apps answered it [by hand](design/verifier-service.md#with-two-wallet-apps-and-chrome-by-hand-30-december-2026) in test builds
-- [ ] A rebuild of [the verifier service's published image](https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier) when its base image gets a security fix. Nothing does that yet, and the image has no signature
+- [ ] A rebuild of [the verifier service's published image](https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier) on its own when its base image gets a security fix. Dependabot proposes the new base image, and a weekly check says when the published one is behind, but a person has to merge and release it. The image is signed from the release after 0.4.1
 - [ ] An outside security review
 
 ## Not planned for now

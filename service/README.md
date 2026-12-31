@@ -141,7 +141,19 @@ Each release publishes the image, with the release's version as its tag, and `la
 docker pull ghcr.io/magna-nz/zeroproofly-verifier:latest
 ```
 
-Name a version in place of `latest` where you run it, so that an update is a step of your own. The first release with the image is 0.4.0, and [its page](https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier) lists every version. You can also build it yourself, from the top of the repository:
+Name a version in place of `latest` where you run it, so that an update is a step of your own. The first release with the image is 0.4.0, and [its page](https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier) lists every version.
+
+The image is signed from the release after 0.4.1. The signature says that this repository's release workflow pushed that exact image. It does not say that the image has no flaws. To check it, you need the [GitHub CLI](https://cli.github.com/), signed in:
+
+```sh
+gh attestation verify oci://ghcr.io/magna-nz/zeroproofly-verifier:latest \
+  --repo magna-nz/zeroproofly \
+  --signer-workflow magna-nz/zeroproofly/.github/workflows/release.yml
+```
+
+Put your version in place of `latest`. A tag can be moved to another image. So to check exactly what you run, name it by its digest, as `zeroproofly-verifier@sha256:…`, which `docker pull` prints.
+
+You can also build the image yourself, from the top of the repository:
 
 ```sh
 docker build --platform linux/amd64 -f service/Dockerfile -t zeroproofly-verifier .

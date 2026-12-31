@@ -238,6 +238,30 @@ public class HostingTests
         Assert.StartsWith($"HTTP/1.1 {status} ", await ReadStartAsync(connection));
     }
 
+    /// <summary>
+    /// Such a refusal leaves while a proxy is still sending the body. Caddy may then close the connection to the app as soon as it has the text, and cuts off
+    /// a reply whose end has not come yet. So the reply says how long it is, and nothing comes after its text.
+    /// </summary>
+    [Theory]
+    [InlineData("id.example", "/token", "413", """{"error":"invalid_request"}""")]
+    [InlineData("id.example", "/credential", "401", """{"error":"invalid_token"}""")]
+    [InlineData("shop.example", "/zeroproofly/response/x", "400", """{"error":"invalid_request"}""")]
+    public async Task A_refusal_before_the_body_is_read_says_how_long_it_is(string host, string path, string status, string text)
+    {
+        await using var app = await LiveApp.StartAsync();
+        await using var connection = await StartRequestAsync(app, $"POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {1024 * 1024}\r\n\r\n");
+        using var reader = new StreamReader(connection, Encoding.ASCII);
+        var headers = new List<string>();
+        while (await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(20)) is { Length: > 0 } line) headers.Add(line);
+
+        Assert.StartsWith($"HTTP/1.1 {status} ", headers[0]);
+        Assert.Contains($"Content-Length: {text.Length}", headers);
+        Assert.DoesNotContain(headers, h => h.StartsWith("Transfer-Encoding", StringComparison.OrdinalIgnoreCase));
+        var body = new char[text.Length];
+        await reader.ReadBlockAsync(body).AsTask().WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal(text, new string(body));
+    }
+
     /// <summary>Nothing more is sent after the first few bytes. The clock runs 100 times too fast.</summary>
     [Theory]
     [InlineData("id.example")]

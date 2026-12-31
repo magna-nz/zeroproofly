@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Text;
 using ZeroProofly.Core;
 using ZeroProofly.Core.Crypto;
 using Microsoft.AspNetCore.Http;
@@ -35,6 +36,9 @@ internal static class HttpReplies
         response.Headers.CacheControl = "no-store";
         response.Headers.XContentTypeOptions = "nosniff";
         if (reply.Status == StatusCodes.Status401Unauthorized) response.Headers[HeaderNames.WWWAuthenticate] = new StringValues($"DPoP algs=\"{P256.JoseName}\"");
+        // A refusal can leave before the body was read. A proxy that is still sending the body may then close the connection once it has the reply's text, as
+        // Caddy does. Without a length, the reply's end would come after the text, and get lost: the caller would see a broken reply, not the refusal.
+        response.ContentLength = Encoding.UTF8.GetByteCount(reply.Body);
         await response.WriteAsync(reply.Body, response.HttpContext.RequestAborted);
     }
 

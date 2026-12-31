@@ -75,9 +75,13 @@ const hub = await registry(); // For the base image, as Microsoft's: no token.
 const own = await registry({ token: true, redirect: true }); // For ours, as GitHub's.
 
 const older = ["ubuntu", "dotnet 10.0.0"], newer = ["ubuntu", "dotnet 10.0.1"];
-// The same layers as the newer one, and a setting more. The two images are built on it; one has the entry's keys in another order.
-const setting = hub.push("aspnet", "setting", newer, { history: [...newer.map(made), { created_by: "ENV SAFE=1", empty_layer: true }] });
-const onSetting = own.push("app", "on-setting", [...newer, "our program"], { history: [...newer.map(made), { empty_layer: true, created_by: "ENV SAFE=1" }, made("our program")] });
+// The same layers, and a setting that differs: one image is built on the base that has it now, and one on the base that had another value.
+const setTo = value => [...newer.map(made), { created_by: `ENV SAFE=${value}`, created: "2026-12-24T05:15:36.100000000Z", empty_layer: false }];
+const setting = hub.push("aspnet", "setting", newer, { history: setTo(1) });
+// A builder wrote the base's entries again: the time shorter, and no flag that says false. They are still the same instructions.
+const rewritten = setTo(1).map(({ created_by }) => ({ created_by, created: "2026-12-24T05:15:36.1Z" }));
+const onSetting = own.push("app", "on-setting", [...newer, "our program"], { history: [...rewritten, made("our program")] });
+const onOtherSetting = own.push("app", "on-other-setting", [...newer, "our program"], { history: [...setTo(0), made("our program")] });
 const base = hub.push("aspnet", "10.0", newer, { platforms: ["linux/arm64", "linux/amd64"] });
 const sameHistory = hub.push("aspnet", "same-history", older, { history: newer.map(made) }); // Other layers, and nothing else differs.
 const olderBase = hub.push("aspnet", "older", older);
@@ -138,6 +142,7 @@ await Promise.all([
   upToDate(await faulty([503, undefined]), base.name), // Answers the second time.
   upToDate(onSetting.name, setting.name),
   outOfDate(current.name, setting.name, setting.digest), // The layers are the same, and the base has a setting that the image does not.
+  outOfDate(onOtherSetting.name, setting.name, setting.digest), // As many entries, and one says another value.
   outOfDate(current.name, sameHistory.name, sameHistory.digest), // The history is the same, and the layers are not.
   outOfDate(behind.name, base.name, base.digest),
   outOfDate(short.name, base.name, base.digest),

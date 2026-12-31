@@ -2,18 +2,18 @@
 // node .github/scripts/check-base-image.mjs [image] [base image]
 //
 // An image is built on a base when the base's layers are its first layers. This compares them by their digests before compression, rootfs.diff_ids,
-// which stay the same when an image is saved, loaded and pushed again. So it needs no label, and works for images that are published already. The base's
-// history must be the start of the image's history too, which tells apart two bases that differ in settings only, such as an environment variable.
+// which stay the same when an image is saved, loaded and pushed again. So it needs no label, and works for images that are published already. The
+// instructions in the base's history must be the first in the image's history too, which tells apart two bases that differ in settings only, such as an
+// environment variable. Only the instructions: a builder may write the rest of an entry, such as its time, in another way than it read it.
 //
 // It ends with 0 when the image is on the newest base, 1 when it is not, and 2 when it could not check, such as when a registry does not answer.
 // It asks both registries without a password. test-check-base-image.mjs tests it, with pretend registries.
 import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
-import { isDeepStrictEqual } from "node:util";
 
 const [image = "ghcr.io/magna-nz/zeroproofly-verifier:latest", base = "mcr.microsoft.com/dotnet/aspnet:10.0-noble"] = process.argv.slice(2);
-// For one try. Short enough that every try of every question fits in the time that the workflow gives, so that it says why it failed.
-const timeout = Number(process.env.REGISTRY_TIMEOUT_MS || 15_000);
+// For one try. Every try of every question takes 14 minutes at the worst, which image.yml gives it, so that it can say why it failed.
+const timeout = Number(process.env.REGISTRY_TIMEOUT_MS || 30_000);
 const accept = [
   "application/vnd.oci.image.index.v1+json",
   "application/vnd.docker.distribution.manifest.list.v2+json",
@@ -83,10 +83,11 @@ async function inspect(name) {
   const layers = config.rootfs?.diff_ids;
   if (config.os !== "linux" || config.architecture !== "amd64" || !Array.isArray(layers) || layers.length === 0)
     throw new Error(`${name} is not an image for linux/amd64 with layers`);
-  return { digest: sha256(top), layers, history: config.history ?? [], version: config.config?.Labels?.["org.opencontainers.image.version"], made: config.created?.slice(0, 10) };
+  const instructions = (config.history ?? []).map(entry => entry.created_by);
+  return { digest: sha256(top), layers, instructions, version: config.config?.Labels?.["org.opencontainers.image.version"], made: config.created?.slice(0, 10) };
 }
 
-const startsWith = (whole, start) => start.every((part, i) => isDeepStrictEqual(whole[i], part));
+const startsWith = (whole, start) => start.every((part, i) => whole[i] === part);
 
 // In GitHub Actions, the message is also on the run's page.
 function report(message, failure) {
@@ -99,7 +100,7 @@ try {
   const [ours, newest] = await Promise.all([inspect(image), inspect(base)]);
   const published = `${image}${ours.version ? ` (version ${ours.version})` : ""}`;
   const onto = `${base} (${newest.digest}${newest.made ? `, made ${newest.made}` : ""})`;
-  if (startsWith(ours.layers, newest.layers) && startsWith(ours.history, newest.history)) report(`Up to date: ${published} is built on the newest ${onto}.`);
+  if (startsWith(ours.layers, newest.layers) && startsWith(ours.instructions, newest.instructions)) report(`Up to date: ${published} is built on the newest ${onto}.`);
   else {
     report(`Out of date: ${published} is not built on the newest ${onto}. That one may have security fixes of .NET or Ubuntu that the image does not.
 

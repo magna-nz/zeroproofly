@@ -23,6 +23,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using static ZeroProofly.Service.Tests.Support.Ports;
 
 namespace ZeroProofly.Service.Tests.Support;
 
@@ -263,36 +264,6 @@ internal sealed class World : IAsyncDisposable
 
     public static string NewSecret() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
-    /// <summary>
-    /// A port that is free on the address that will listen, which is this computer's own over IPv4 unless another is given.
-    /// On Linux a port that is free on one address can be taken on another, and a listener on every address cannot have that one.
-    /// </summary>
-    public static int FreePort(IPAddress? address = null) => FreePorts(1, address)[0];
-
-    /// <summary>Free ports, as <see cref="FreePort"/> finds one, that all differ. Asked for one at a time, the system can give the same port twice.</summary>
-    public static int[] FreePorts(int count, IPAddress? address = null)
-    {
-        address ??= IPAddress.Loopback;
-        var sockets = new List<Socket>();
-        try
-        {
-            // Each is kept until all are found, so that the system cannot give its port again.
-            for (var i = 0; i < count; i++)
-            {
-                // Bound as the service binds its own, so that the system gives a port that the service can have.
-                var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
-                sockets.Add(socket);
-                if (address.Equals(IPAddress.IPv6Any)) socket.DualMode = true;
-                socket.Bind(new IPEndPoint(address, 0));
-            }
-            return [.. sockets.Select(s => ((IPEndPoint)s.LocalEndPoint!).Port)];
-        }
-        finally
-        {
-            foreach (var socket in sockets) socket.Dispose();
-        }
-    }
-
     /// <summary>Every setting that the service needs, as it would be given for real, for a shop with two checks.</summary>
     /// <param name="listen">The address that the service will listen on, so that its two ports are free there.</param>
     public static Dictionary<string, string?> Settings(string bankText, IPAddress? listen = null)
@@ -315,7 +286,8 @@ internal sealed class World : IAsyncDisposable
     /// <param name="change">Changes the settings: add one, replace one, or set one to null to leave it out.</param>
     /// <param name="bank">A bank that is already running, for a second service beside the first.</param>
     /// <param name="listen">This computer's own address over IPv4, unless another is given.</param>
-    public static async Task<World> StartAsync(Action<Dictionary<string, string?>>? change = null, Bank? bank = null, IPAddress? listen = null)
+    /// <param name="clock">The service's own clock. A store such as Redis has another.</param>
+    public static async Task<World> StartAsync(Action<Dictionary<string, string?>>? change = null, Bank? bank = null, IPAddress? listen = null, TimeProvider? clock = null)
     {
         var ownBank = bank is null ? await Bank.StartAsync() : null;
         bank ??= ownBank!;
@@ -325,7 +297,11 @@ internal sealed class World : IAsyncDisposable
         var app = ServiceApp.Build(Args(settings), new BuildOptions
         {
             Listen = listen ?? IPAddress.Loopback,
-            Change = builder => builder.Logging.ClearProviders().AddProvider(logs).SetMinimumLevel(LogLevel.Trace),
+            Change = builder =>
+            {
+                builder.Logging.ClearProviders().AddProvider(logs).SetMinimumLevel(LogLevel.Trace);
+                if (clock is not null) builder.Services.AddSingleton(clock);
+            },
         });
         await app.StartAsync();
         var (publicPort, privatePort) = (int.Parse(settings["ZeroProofly:Service:PublicPort"]!), int.Parse(settings["ZeroProofly:Service:PrivatePort"]!));

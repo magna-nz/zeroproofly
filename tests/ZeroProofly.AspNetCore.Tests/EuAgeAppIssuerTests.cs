@@ -155,14 +155,14 @@ public class EuAgeAppIssuerTests
         public SoftwareSigningKey DpopKey { get; } = new(RandomNumberGenerator.GetBytes(32));
         public string ClientId { get; } = Guid.NewGuid().ToString();
 
-        public async Task<Dictionary<string, string>> AttestationAsync(SoftwareSigningKey? attester = null)
+        public async Task<Dictionary<string, string>> AttestationAsync(SoftwareSigningKey? attester = null, TimeSpan? lifetime = null)
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var attestation = await SignedJwt.CreateAsync(attester ?? Attester.Key, "oauth-client-attestation+jwt",
                 new JsonObject { ["x5c"] = new JsonArray(Convert.ToBase64String(Attester.Certificate)) },
                 new JsonObject
                 {
-                    ["iss"] = "https://wallet-provider.example", ["sub"] = ClientId, ["iat"] = now, ["exp"] = now + 3600,
+                    ["iss"] = "https://wallet-provider.example", ["sub"] = ClientId, ["iat"] = now, ["exp"] = now + (long)(lifetime ?? TimeSpan.FromMinutes(5)).TotalSeconds,
                     ["cnf"] = new JsonObject { ["jwk"] = Jwk.FromPublicKey(ClientKey.PublicKey) },
                 });
             var proof = await SignedJwt.CreateAsync(ClientKey, "oauth-client-attestation-pop+jwt", new JsonObject(),
@@ -224,6 +224,7 @@ public class EuAgeAppIssuerTests
     public async Task The_eus_app_collects_a_batch_of_30_with_its_wallet_attestation_and_every_credential_holds_both_ages()
     {
         await using var live = await StartAsync();
+        Assert.DoesNotContain(live.Logs.From(LogLevel.Warning), l => l.Contains("wallet attestation", StringComparison.OrdinalIgnoreCase)); // It is asked for.
         var app = new App(live);
         var server = JsonElement.Parse(await app.Http.GetStringAsync("/.well-known/oauth-authorization-server"));
         Assert.Equal(["attest_jwt_client_auth"], server.GetProperty("token_endpoint_auth_methods_supported").EnumerateArray().Select(m => m.GetString()));
@@ -454,6 +455,32 @@ public class EuAgeAppIssuerTests
         Assert.Equal(validity.ValidFrom.AddMonths(1), validity.ValidUntil);
     }
 
+    /// <summary>An attestation that lasts for longer than the EU allows is refused, unless the issuer says that its wallet provider's may.</summary>
+    [Theory]
+    [InlineData(null, 23, true)]
+    [InlineData(null, 25, false)]
+    [InlineData(48, 25, true)]
+    [InlineData(1, 23, false)]
+    public async Task Code_can_set_how_long_a_wallet_attestation_may_last(int? maxHours, int lastsHours, bool isTaken)
+    {
+        await using var live = await StartAsync(maxHours is { } max ? eu => eu.MaxAttestationLifetime = TimeSpan.FromHours(max) : null);
+        var app = new App(live);
+        var (status, body) = await app.TokenAsync((await OfferAsync(live))!, await app.AttestationAsync(lifetime: TimeSpan.FromHours(lastsHours)));
+        Assert.Equal(isTaken ? HttpStatusCode.OK : HttpStatusCode.Unauthorized, status);
+        if (!isTaken) Assert.Equal("invalid_client", body.GetProperty("error").GetString());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    [InlineData(-60)]
+    [InlineData((366 * 24 * 60) + 1)]
+    public async Task A_silly_time_for_wallet_attestations_stops_the_app_from_starting(int minutes)
+    {
+        var error = await Assert.ThrowsAsync<ArgumentException>(() => StartAsync(eu => eu.MaxAttestationLifetime = TimeSpan.FromMinutes(minutes)));
+        Assert.Contains("wallet attestation may have left is 5 minutes to 366 days", error.Message);
+    }
+
     [Fact]
     public async Task Turned_off_it_asks_for_no_wallet_attestation_and_warns()
     {
@@ -464,7 +491,7 @@ public class EuAgeAppIssuerTests
         var server = JsonElement.Parse(await app.Http.GetStringAsync("/.well-known/oauth-authorization-server"));
         Assert.Equal(["none"], server.GetProperty("token_endpoint_auth_methods_supported").EnumerateArray().Select(m => m.GetString()));
         Assert.Equal(HttpStatusCode.OK, (await app.TokenAsync((await OfferAsync(live))!, null)).Status);
-        Assert.Contains(live.Logs.From(LogLevel.Warning), l => l.Contains("Wallet attestation is off"));
+        Assert.Contains("Wallet attestation is off", Assert.Single(live.Logs.From(LogLevel.Warning), l => l.Contains("wallet attestation", StringComparison.OrdinalIgnoreCase)));
     }
 
     public static TheoryData<string, string> WrongSettings() => [.. Wrong.Select(w => new TheoryDataRow<string, string>(w.Key, w.Value.Problem))];

@@ -127,6 +127,8 @@ public class EuAgeIssuerTests
         Assert.All(CredentialTests.Read((await wallet.SendCredentialAsync()).AssertOk()), c => Assert.Equal(new ValidityPeriod(Midnight, Midnight, Midnight.AddMonths(3)), c.Validity));
     }
 
+    private static EuAgeIssuerOptions WithAttestationsOf(TimeSpan max) => Options with { WalletAttestation = Options.WalletAttestation! with { MaxLifetime = max } };
+
     public static TheoryData<string> WrongOptions() => [.. Wrong.Keys];
 
     private static readonly Dictionary<string, EuAgeIssuerOptions> Wrong = new()
@@ -143,6 +145,11 @@ public class EuAgeIssuerTests
         ["11 ages"] = Options with { Facts = [.. Enumerable.Range(18, 11).Select(Fact.AgeAtLeast)] },
         ["no trusted attesters"] = Options with { WalletAttestation = new() { TrustedKeys = [] } },
         ["an attester key off the curve"] = Options with { WalletAttestation = new() { TrustedKeys = [new byte[64]] } },
+        ["attestations of under 5 minutes, less than the EU's app sends"] = WithAttestationsOf(TimeSpan.FromMinutes(5) - TimeSpan.FromTicks(1)),
+        ["attestations of no time"] = WithAttestationsOf(TimeSpan.Zero),
+        ["attestations of less than no time"] = WithAttestationsOf(TimeSpan.FromDays(-1)),
+        ["attestations of over 366 days"] = WithAttestationsOf(TimeSpan.FromDays(366) + TimeSpan.FromTicks(1)),
+        ["attestations without an end"] = WithAttestationsOf(TimeSpan.MaxValue),
     };
 
     [Theory]

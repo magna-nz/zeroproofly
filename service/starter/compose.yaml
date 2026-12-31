@@ -44,7 +44,7 @@ services:
     restart: unless-stopped
 
   # The service keeps nothing itself. Redis must not throw anything away to make room, and keeps what it has through a restart. It writes each change to
-  # the disk before it answers, so that a result that was given once is not there again after a power cut.
+  # the disk before it answers, so that what was used up, such as a proof or a result, is not there again after a power cut.
   redis:
     image: redis:7.4-alpine
     user: redis

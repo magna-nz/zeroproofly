@@ -413,8 +413,8 @@ internal sealed class PhoneTrial(Phone phone, LinuxProofs proofs, Servers server
             var others = await service.AskAsync(secondAddress, session);
             var (first, again) = (await service.AskAsync(secondAddress, second.Session!), await service.AskAsync(secondAddress, second.Session!));
             var proved = $$"""{"valid":true,"failure":null,"relay_protected":true,"facts":[{"doctype":"{{Over18.Claim.DocType}}","namespace":"{{Over18.Claim.Namespace}}","element":"{{Over18.Claim.Element}}","issuer_id":"{{issuerId}}"}]}""";
-            Check("the shop's server reads what was proved and who vouches for it, once, and not with another browser's session",
-                others == ServiceTrial.NotAnswered && first == proved && again == ServiceTrial.NotAnswered, others, first, again);
+            Check("the shop's server reads what was proved and who vouches for it, also when it asks again at once, and not with another browser's session",
+                others == ServiceTrial.NotAnswered && first == proved && again == proved, others, first, again);
 
             using var unwilling = service.NewBrowser();
             var made = (await phone.LogAsync()).Count(IsProof);

@@ -96,7 +96,7 @@ An `AuthorityIssuer`, such as one on the EU's age verification list, has trust a
 The EU's list, read by `ZeroProofly.EuAge`, **must** also meet these:
 
 - A provider that shares any key with another provider, from any of its certificates, or lists the same first certificate (compared byte for byte), is left out whole, with a warning. A key is compared by the bytes of its SubjectPublicKeyInfo, whatever its algorithm or key usage, and a P-256 key also by its point. Certificates that cannot sign proofs, or cannot be read, count too. This is judged over the whole list, before the verifier's countries (`only`) and ages are applied.
-- The list held is used until its next update, and for at most `MaxAge` (7 days if not set, 1 hour to 30 days) after its download last finished and the list was accepted. Age is measured with the clock's timestamp, so setting the wall clock back does not make a list newer. The same list fetched again counts. After that, the source gives `TrustUnavailable` until a fetch works, and a warning is logged, also by the background fetch. The verifier's own issuers keep working, and a proof from an EU issuer is then `UntrustedIssuer`. `TrustEuAgeList` fetches every hour, or every half `MaxAge` if that is shorter.
+- The list held is used until its next update, and for at most `MaxAge` (7 days if not set, 1 hour to 30 days) after its download last finished and the list was accepted. Age is measured with the clock's timestamp, so setting the wall clock back does not make a list newer. The same list fetched again counts. After that, the source gives `TrustUnavailable` until a fetch works, and a warning is logged, also by the background fetch. A verifier with no issuers of its own then refuses every proof with `TrustUnavailable`. Otherwise its own issuers keep working. A proof from an EU issuer is then `TrustUnavailable` too, because without the list nobody can say that its issuer is not trusted. A certificate that no such list could vouch for is still `UntrustedIssuer`: one that breaks the rules above whoever lists it, such as an ended one or a CA's, one for a fact that the verifier does not take from the list's issuers, such as an age that it did not name, and a weekly certificate of our own kind that the verifier does not list. `TrustEuAgeList` fetches every hour, or every half `MaxAge` if that is shorter.
 - Not changed: a history that is slow to store the list counts toward a short `MaxAge`, as the age runs from the end of the download.
 - Not changed: the check for shared keys counts only the services recognised now. One recognised from a later time counts from the first read after that time.
 
@@ -140,11 +140,11 @@ An issuer for the EU's age verification app signs with a **document signing cert
 - Refresh tokens last at most 90 days, since the EU asks for the user to be identified again at least every 3 months (section 3.4.2). What counts as that is the app's: `IAttributeSource` is asked on every refill.
 - **Never one key for both kinds.** The store remembers, for each key, the kind of certificate that it has signed with, in a record that never expires, so a key that has signed with weekly certificates **must not** sign with an authority's, nor the other way round, even if it is retired and brought back years later. The issuer reads the key's document type records first, and claims its kind only if they allow it, so an issuer that is refused claims nothing. A key that signed before this record was kept has only those records, which lapse a year after it last signed, so **never** give an issuer with an authority's certificate a key that a weekly issuer has ever used. An authority's certificate **must** come from another key: one that names itself as its issuer, or is signed with its own key, is refused, and so is one without ISO 18013-5's mdoc signing purpose (`1.0.18013.5.1.2`) in its Extended Key Usage. The settings of the two kinds **must not** be set together: a weekly issuer refuses to start with any `ZeroProofly:Issuer:Authority:*` or `ZeroProofly:Issuer:EuAge:*` setting, and `Authority:Key` and a key service together are refused too.
 - **Wallet attestation** (OAuth 2.0 Attestation-Based Client Authentication, as the EU's app sends it), when `WalletAttestation` is given. The EU asks issuers to check that the app is genuine before issuing (section 4.3). The app always sends the headers `OAuth-Client-Attestation` and `OAuth-Client-Attestation-PoP`, also for a refill, and collects nothing unless the server metadata asks for them. Then `token_endpoint_auth_methods_supported` is `["attest_jwt_client_auth"]` only, with `client_attestation_signing_alg_values_supported` and `client_attestation_pop_signing_alg_values_supported` `["ES256"]`, and every token request **must** have exactly one of each header. The issuer **must** check, before it looks at the code, and refuse with `invalid_client` (401) otherwise:
-  - The attestation: `typ` `oauth-client-attestation+jwt`, ES256, signed by one of the trusted keys (the Commission's list of compliant apps is not published, so the operator gives the providers' keys or certificates, and only their keys are used, not `x5c`), an `iss`, a `sub` of 1 to 256 characters, an `exp` after now, `nbf` and `iat` if given not more than 5 minutes ahead, and `cnf.jwk` a P-256 public key.
+  - The attestation: `typ` `oauth-client-attestation+jwt`, ES256, signed by one of the trusted keys (the Commission's list of compliant apps is not published, so the operator gives the providers' keys or certificates, and only their keys are used, not `x5c`), an `iss`, a `sub` of 1 to 256 characters, an `exp` after now and not further ahead than `MaxLifetime`, `nbf` and `iat` if given not more than 5 minutes ahead, and `cnf.jwk` a P-256 public key. `MaxLifetime` is 24 hours if not set, and 5 minutes to 366 days, with 5 minutes more allowed for a clock that is ahead. 24 hours is the EU's own limit (TS3, section 2.2.1.1), and its app sends attestations of 5 minutes ([where that is from](design/eu-age-trust.md#how-long-the-apps-attestation-lasts)).
   - The proof: `typ` `oauth-client-attestation-pop+jwt`, ES256, signed by the `cnf.jwk` key, `aud` the issuer ID (a text, or a list of one), `iss` if given the attestation's `sub`, `iat` within 5 minutes as for DPoP, `nbf` if given not more than 5 minutes ahead, `exp` if given after now, a `jti` of 1 to 128 characters, and no `challenge`, since this server gives none. A `client_id` in the form **must** be the `sub`.
   - Its `jti` works once for each attested key. It is marked after the transaction code and the DPoP proof, like them, so that a stranger without a code stores nothing.
-  - Not checked: the attestation's lifetime, `x5c`, or the wallet provider's other claims. Tokens are tied to the DPoP key, not to the attested one.
-  - `WalletAttestation = null` turns it off, for tests with other wallets only: then the server metadata says `none`, and the headers are ignored.
+  - Not checked: `x5c`, or the wallet provider's other claims, such as `client_status`. Tokens are tied to the DPoP key, not to the attested one.
+  - `WalletAttestation = null` turns it off, for tests with other wallets only: then the server metadata says `none`, and the headers are ignored. `UseAuthorityCertificate` alone does this too. In each case, an issuer set up with `IssuerSetup` logs a warning when it starts, unless its environment is Development.
 - Not code: the EU also needs the authority to be on its trusted list, which a member state's registrar adds (section 3.4.4), with age checked at level substantial or high. Key attestations, which say that a device key is kept in hardware, are not asked for. The EU's `av-vci://` offer link is not used, because the app does not register it.
 
 ## 7. Presenting
@@ -439,7 +439,7 @@ The app's page starts a check as section 13 says, with a form that posts to the 
 Reading the result uses it up. The service then:
 
 1. Makes a **code** of 32 random bytes, written in base64url with no padding.
-2. Saves the result for 2 minutes, under a hash of the code, the browser's session and the check's path. An earlier one of that session is dropped.
+2. Saves the result, to be read within 2 minutes, under a hash of the code, the browser's session and the check's path. An earlier one of that session is dropped, whether or not it was read.
 3. Sends the browser to the return path, with `303` and `?code=...`.
 
 It does this for an answer that failed too, such as `Declined` or `UntrustedIssuer`, so that the app can tell the visitor.
@@ -469,10 +469,13 @@ The service **must**:
 
 - Answer `404` to this address on the public listener, to every method. Which listener a call came in on is read from the connection's own port, never from the `Host` header or a forwarded header, which the caller chooses.
 - Answer `401` without the secret, before it reads the body. The secret is 32 random bytes or more, in base64, and is compared in constant time. There may be two at once, so that it can be replaced. A request with two `Authorization` headers has no secret.
-- Give a result once. After that, and after the 2 minutes, the reply is `{"valid":false,"failure":"NotAnswered","relay_protected":false,"facts":[]}`.
-- Give the same reply for a wrong code, session or check. Those leave an unread result in place.
+- Give a result to the first call with the right code, session and check, and to the same call again for 60 seconds, because a reply can be lost on its way. The 60 seconds are counted from the first read. A repeat never makes them longer. Calls at the same moment all get the result, also from services that share one store.
+- Answer `{"valid":false,"failure":"NotAnswered","relay_protected":false,"facts":[]}` after the 60 seconds, and after the 2 minutes for a result that nobody read.
+- Give this reply for a wrong code, session or check too. Such a call changes nothing: it starts no 60 seconds, and leaves the result in place.
+- Judge a call by when it came, however slow the store is. Two calls get `NotAnswered` all the same, because the store does not say that the result was read in time: one that the store keeps waiting until 3 minutes after the result was saved, and one that comes after the 2 minutes while the store is still saving the time of a first read that came just before.
+- Give the result also when its store cannot save the time of the first read. The result is then still one that nobody read: calls get it until 2 minutes after it was saved, and the first of them whose time can be saved starts the 60 seconds.
 - Read the body by the rules of section 5, up to 1 KiB, and answer `400` to anything else: a larger body, a body that the web server cannot read, another content type than `application/json`, or one of the three names missing or not text. Other names are ignored.
-- Answer `405` to any method but `POST`, and `503` while its store cannot be reached. A `405` uses no result up. Before a `503` the service asks its store for the result once, and does not ask again. So a `503` uses no result up either, with one exception that the service cannot rule out: the store took the result, and its reply to the service was lost. See the limits below.
+- Answer `405` to any method but `POST`, and `503` while its store cannot be reached. Neither uses a result up, nor makes its time longer. After a `503` the app can make the same call again.
 - Keep the code and the session only as a hash, and never log them or the secret (section 10).
 - Send the redirect and the reply with `Cache-Control: no-store`, and the redirect with `Referrer-Policy: no-referrer`.
 
@@ -482,12 +485,12 @@ The app **must**:
 - Name the check that this return path is for. The name comes from the app's own code, not from the request. Otherwise a proof of one fact could pass for another.
 - Send the cookie's value as the browser sent it. The name is exactly `__Host-zeroproofly`. One in other letters, such as `__host-zeroproofly`, is another cookie, which a subdomain could have set. Some languages give an app its cookies with the letter case ignored or with characters in a name changed. Such an app **must** read the `Cookie` header itself.
 - Take only `"valid":true` as a yes. Any other reply, an error or no reply is a no.
-- Keep what it decides in its own session. The result cannot be read again.
+- Keep what it decides in its own session. After the 60 seconds the result cannot be read again.
 - Reach the private listener over a network that only it and the service use, or over TLS that it checks.
 
 | Part | What it stops |
 |---|---|
-| The code works once | An address that was logged or passed on gives nothing later |
+| The code ends 60 seconds after it is first used | An address that was logged or passed on gives nothing later |
 | The session | A code that reaches another browser gives nothing there |
 | The check's path | A proof that someone is over 18 passing where over 65 is needed |
 | The private listener and the secret | A stranger reading results |
@@ -503,6 +506,7 @@ The app **must**:
 | Limit | What helps |
 |---|---|
 | **The app believes whatever answers at the private address.** Someone who can answer there can say yes to everyone | A network that only the app and the service use |
-| **The code is in an address**, so the proxy's log may keep it | Alone it gives nothing: it needs the session too, and works once |
+| **The code is in an address**, so the proxy's log may keep it | Alone it gives nothing: it needs the session too, and ends 60 seconds after it is first used |
 | **The app's server sees the session cookie.** It could before, as it is on the same origin | The cookie holds only a random number, which ties a browser to a check |
-| **A result can be lost on its way to the app.** The store gives a result once. It is gone if the store's reply to the service is lost, which the app sees as a `503`, or if the app stops waiting for the service's reply, as an app with a time limit of a few seconds does | The loss turns a yes into a no, never a no into a yes. The visitor does the check again |
+| **Services that share a store each use their own clock** | A difference between their clocks makes the 2 minutes and the 60 seconds that much shorter or longer for a call that another one answers. They must have the right time in any case (section 10) |
+| **A reply can be lost on its way to the app**, or come after the app stopped waiting for it | The app makes the same call again within the 60 seconds. If it does not, a yes becomes a no, never a no a yes, and the visitor does the check again |

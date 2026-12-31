@@ -60,7 +60,7 @@ public static class VerifierHosting
             var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger<OpenIdVerifier>();
             var checks = new AuthorityChecks { Store = Read(provider).Store(), Warn = message => logger.LogWarning("{Warning}", message) };
             // The verifier's own source is checked at each use, not here, so that the app starts without waiting on it.
-            return new CombinedTrust(provider.GetService<ITrustSource>(), authorities(provider, checks) ?? throw new InvalidOperationException("The issuers with an authority are null."), logger);
+            return new CombinedTrust(provider.GetService<ITrustSource>(), authorities(provider, checks) ?? throw new InvalidOperationException("The issuers with an authority are null."), setup.AuthorityFacts, logger);
         });
         services.AddSingleton<ProofCheck.Marker>();
 
@@ -207,10 +207,11 @@ public static class VerifierHosting
     }
 
     /// <summary>
-    /// Maps <see cref="HandOverOptions.ResultPath"/>, where the app's server reads the result of a check of <c>MapZeroProoflyHandOver</c>, once (SPEC.md
-    /// section 14). It posts <c>{"check":"/age-check","code":"...","session":"..."}</c> with <c>Authorization: Bearer</c> and a secret. The session is the
-    /// value of the visitor's cookie <see cref="BrowserProofs.CookieName"/>. The address answers only on <see cref="HandOverOptions.PrivatePort"/>, and
-    /// with 404 on any other port. Give that port a listener that the internet cannot reach.
+    /// Maps <see cref="HandOverOptions.ResultPath"/>, where the app's server reads the result of a check of <c>MapZeroProoflyHandOver</c> (SPEC.md section
+    /// 14). It posts <c>{"check":"/age-check","code":"...","session":"..."}</c> with <c>Authorization: Bearer</c> and a secret. The session is the value of
+    /// the visitor's cookie <see cref="BrowserProofs.CookieName"/>. The same call gets the same reply for 60 seconds after the first, in case that reply was
+    /// lost. The address answers only on <see cref="HandOverOptions.PrivatePort"/>, and with 404 on any other port. Give that port a listener that the
+    /// internet cannot reach.
     /// </summary>
     /// <exception cref="ArgumentException">An option is not allowed.</exception>
     /// <exception cref="InvalidOperationException">No verifier was added.</exception>
@@ -240,10 +241,11 @@ public static class VerifierHosting
 
 /// <summary>
 /// The verifier's own issuers, from <see cref="VerifierSetup.Trust"/> or a registered <see cref="ITrustSource"/>, and the issuers with an authority beside them.
-/// If only the second has no valid list, the verifier's own issuers still work, and the others are not trusted.
+/// If only the second has no valid list, the verifier's own issuers still work, and the others are not trusted: their proofs of a fact that they would be
+/// trusted for fail with <c>TrustUnavailable</c>.
 /// The verifier's own source must have no issuers with an authority: two sets of their checks cannot be merged.
 /// </summary>
-internal sealed class CombinedTrust(ITrustSource? own, ITrustSource authorities, ILogger logger) : ITrustSource, IDisposable
+internal sealed class CombinedTrust(ITrustSource? own, ITrustSource authorities, IReadOnlySet<MdocClaim> authorityFacts, ILogger logger) : ITrustSource, IDisposable
 {
     private const string Both = "The verifier's own ITrustSource has issuers with an authority or AuthorityChecks, and TrustEuAgeList is used too. Use one or the other.";
     private int _logged;
@@ -266,7 +268,7 @@ internal sealed class CombinedTrust(ITrustSource? own, ITrustSource authorities,
         }
         catch (TrustUnavailableException) when (mine is not null)
         {
-            return mine;
+            return mine with { AuthoritiesUnavailableFor = authorityFacts };
         }
         if (mine is null) return theirs;
         return mine with { AuthorityIssuers = theirs.AuthorityIssuers, AuthorityChecks = theirs.AuthorityChecks };

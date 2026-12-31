@@ -30,6 +30,12 @@ public sealed class EuAgeAppSetup
     public IList<byte[]> TrustedAttesters { get; } = [];
 
     /// <summary>
+    /// The most time that a wallet attestation may still have before it ends, 5 minutes to 366 days. The EU's own limit is 24 hours (technical specification
+    /// TS3, section 2.2.1.1), and its app sends one of 5 minutes. Another 5 minutes are allowed for a clock that is ahead. Raise it only for a wallet provider whose attestations last for longer.
+    /// </summary>
+    public TimeSpan MaxAttestationLifetime { get; set; } = TimeSpan.FromHours(24);
+
+    /// <summary>
     /// Turn off only to test with other wallets. The EU's app then collects nothing, because it always sends a wallet attestation and needs the issuer to ask
     /// for one. A warning is logged outside Development.
     /// </summary>
@@ -66,12 +72,12 @@ public static class EuAgeAppIssuing
         });
         issuer.DefaultFacts = [Fact.AgeAtLeast(18)];
         byte[][] own = [.. eu.TrustedAttesters];
-        var require = eu.RequireWalletAttestation;
-        issuer.WalletAttestation = provider => Attestation(provider, own, require);
+        var (require, maxLifetime) = (eu.RequireWalletAttestation, eu.MaxAttestationLifetime);
+        issuer.WalletAttestation = provider => Attestation(provider, own, require, maxLifetime);
     }
 
     /// <summary>Read when the app starts, so that a wrong certificate stops it.</summary>
-    private static ClientAttestationOptions? Attestation(IServiceProvider provider, byte[][] own, bool require)
+    private static ClientAttestationOptions? Attestation(IServiceProvider provider, byte[][] own, bool require, TimeSpan maxLifetime)
     {
         var configured = provider.GetRequiredService<IConfiguration>()[TrustedAttestersSetting] is { } text && !string.IsNullOrWhiteSpace(text)
             ? text.Split(' ', StringSplitOptions.RemoveEmptyEntries) : [];
@@ -109,6 +115,6 @@ public static class EuAgeAppIssuing
         }
         if (keys.Count == 0)
             throw new InvalidOperationException($"{TrustedAttestersSetting} is not set. It is the signing certificate of each wallet provider whose apps may collect credentials, in base64 DER, separated by spaces. The EU's app sends its attestation with each token request.");
-        return new ClientAttestationOptions { TrustedKeys = keys };
+        return new ClientAttestationOptions { TrustedKeys = keys, MaxLifetime = maxLifetime };
     }
 }

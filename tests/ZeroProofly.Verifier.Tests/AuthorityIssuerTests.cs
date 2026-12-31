@@ -248,26 +248,31 @@ public class AuthorityIssuerTests
         var setup = new Setup();
         Accepted(await setup.CheckAsync(Ds.Der(), Eu(Ca)), setup, Ds); // The control.
         setup.Proofs.Keys.Clear();
-        using var rsa = RSA.Create(2048);
+        Refused(await setup.CheckAsync(BadSigner(problem), Eu(Ca), Issuer("eu-av:EU:rsa", ListedRsa.Der())), setup);
+    }
+
+    private static readonly RSA Rsa = RSA.Create(2048);
+    private static readonly X509Certificate2 ListedRsa = TestAuthority.SelfSigned(key: Rsa);
+
+    private static byte[] BadSigner(string problem)
+    {
         using var p384 = ECDsa.Create(ECCurve.NamedCurves.nistP384);
-        var listedRsa = TestAuthority.SelfSigned(key: rsa);
-        var certificate = problem switch
+        return problem switch
         {
             "expired" => TestAuthority.Signer(Ca, notAfter: TestKeys.Now.AddSeconds(-1)).Der(),
             "not yet valid" => TestAuthority.Signer(Ca, notBefore: TestKeys.Now.AddSeconds(1)).Der(),
-            "RSA" => TestAuthority.Signer(Ca, key: rsa).Der(),
+            "RSA" => TestAuthority.Signer(Ca, key: Rsa).Der(),
             "P-384" => TestAuthority.Signer(Ca, key: p384).Der(),
             "signed with SHA-384" => TestAuthority.Signer(Ca, hash: HashAlgorithmName.SHA384).Der(),
             "no digitalSignature" => TestAuthority.Signer(Ca, usage: X509KeyUsageFlags.KeyAgreement).Der(),
             "unknown critical extension" => TestAuthority.Signer(Ca, extra: [new X509Extension("1.2.3.4.5", [0x05, 0x00], critical: true)]).Der(),
             "critical purpose of another kind" => TestAuthority.Signer(Ca, extra: [new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], critical: true)]).Der(),
-            "listed RSA" => listedRsa.Der(),
+            "listed RSA" => ListedRsa.Der(),
             "damaged signature" => TestKeys.Flip(Ds.Der(), Ds.Der().Length - 2),
             "not DER" => Lengthened(Ds.Der()),
             "trailing bytes" => [.. Ds.Der(), 0],
             _ => throw new ArgumentException(problem),
         };
-        Refused(await setup.CheckAsync(certificate, Eu(Ca), Issuer("eu-av:EU:rsa", listedRsa.Der())), setup);
     }
 
     /// <summary>The outer length written with one more byte than it needs.</summary>
@@ -354,6 +359,55 @@ public class AuthorityIssuerTests
         Refused(await setup.CheckAsync(new OwnSource(setup.Trust(Issuer("eu-av:XX:other", TestAuthority.Authority("Other CA").Der()))), Ds.Der()), setup);
         // A source written before authorities, which leaves them null.
         Refused(await setup.CheckAsync(new OwnSource(new TrustSnapshot([], []) { AuthorityIssuers = null! }), Ds.Der()), setup);
+    }
+
+    /// <summary>Our own issuer, and the authorities' list that cannot be used now, as <c>TrustEuAgeList</c> gives it beside a verifier's own issuers.</summary>
+    private static TrustSnapshot WithoutTheList(bool unavailable = true) =>
+        TestVerifier.Trusting(TestKeys.IssuerCertificate, MdocClaim.AgeOver18) with { AuthoritiesUnavailableFor = unavailable ? new HashSet<MdocClaim> { MdocClaim.AgeOver18, Over21 } : null };
+
+    [Fact]
+    public async Task Without_the_authorities_list_nobody_can_say_that_their_issuer_is_not_trusted()
+    {
+        var setup = new Setup();
+        Refused(await setup.CheckAsync(new OwnSource(WithoutTheList()), Ds.Der()), setup, ProofFailure.TrustUnavailable);
+        // Spain's on the EU's test list signs itself, and is listed as itself.
+        Refused(await setup.CheckAsync(new OwnSource(WithoutTheList()), TestAuthority.SelfSigned().Der()), setup, ProofFailure.TrustUnavailable);
+        Refused(await setup.CheckAsync(new OwnSource(WithoutTheList()), Ds.Der(), Over21), setup, ProofFailure.TrustUnavailable);
+        // For an age that the site would not trust such an issuer for, the list says nothing.
+        Refused(await setup.CheckAsync(new OwnSource(WithoutTheList()), Ds.Der(), MdocClaim.AgeOver18 with { Element = "age_over_65" }), setup);
+        // (control) Where no such list is missing, it is simply not trusted.
+        Refused(await setup.CheckAsync(new OwnSource(WithoutTheList(unavailable: false)), Ds.Der()), setup);
+        // Our own issuer works all the same.
+        Assert.Equal(ProofFailure.None, (await setup.CheckAsync(new OwnSource(WithoutTheList()), TestKeys.IssuerCertificate)).Failure);
+    }
+
+    /// <summary>Such as the old certificate of an issuer whose new text the site does not have yet. The list says nothing about it, whether it can be read or not.</summary>
+    [Fact]
+    public async Task Without_the_authorities_list_a_weekly_certificate_that_nobody_lists_is_still_not_trusted()
+    {
+        var setup = new Setup();
+        var stranger = await Certificates.CreateIssuerAsync(new SoftwareSigningKey(TestKeys.Seed(77)), "Stranger", MdocClaim.AgeOver18.DocType, TestKeys.NotBefore, TestKeys.NotAfter);
+        Refused(await setup.CheckAsync(new OwnSource(WithoutTheList()), stranger), setup);
+        // Nor one of our own issuers' for a fact that it is not trusted for.
+        Refused(await setup.CheckAsync(new OwnSource(WithoutTheList()), TestKeys.IssuerCertificate, Over21), setup);
+    }
+
+    [Theory, MemberData(nameof(BadSigners))]
+    public async Task Without_the_authorities_list_a_certificate_that_it_could_never_vouch_for_is_still_not_trusted(string problem)
+    {
+        // It could have listed these: only their issuer's signature is wrong or of another kind, and a listed certificate is trusted as exactly itself.
+        var couldBeListed = problem is "signed with SHA-384" or "damaged signature";
+        var setup = new Setup();
+        Refused(await setup.CheckAsync(new OwnSource(WithoutTheList()), BadSigner(problem)), setup, couldBeListed ? ProofFailure.TrustUnavailable : ProofFailure.UntrustedIssuer);
+    }
+
+    [Fact]
+    public async Task Without_the_authorities_list_an_authority_itself_and_a_fact_that_is_not_an_age_are_still_not_trusted()
+    {
+        var setup = new Setup();
+        Refused(await setup.CheckAsync(new OwnSource(WithoutTheList()), Ca.Der()), setup);
+        foreach (var fact in new[] { TestVerifier.Member, MdocClaim.AgeOver18 with { Element = "age_over_00" }, MdocClaim.AgeOver18 with { Element = "member" } })
+            Refused(await setup.CheckAsync(new OwnSource(WithoutTheList()), Ds.Der(), fact), setup);
     }
 
     /// <summary>As section 4 says for our own issuers: a broken entry does not stop the others.</summary>

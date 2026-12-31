@@ -14,7 +14,7 @@ public class EuAppTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private static readonly ProofPolicy Over18 = ProofPolicy.Require(MdocClaim.AgeOver18);
 
-    private sealed class Circuits : IZeroKnowledgeProofs
+    internal sealed class Circuits : IZeroKnowledgeProofs
     {
         public IReadOnlyList<string> SystemIds { get; } =
         [

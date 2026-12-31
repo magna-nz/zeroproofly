@@ -238,6 +238,65 @@ public class HostingTests
         Assert.StartsWith($"HTTP/1.1 {status} ", await ReadStartAsync(connection));
     }
 
+    /// <summary>
+    /// Such a refusal leaves while a proxy is still sending the body. Caddy may then close the connection to the app as soon as it has the text, and cuts off
+    /// a reply whose end has not come yet. So the reply says how long it is, and nothing comes after its text.
+    /// </summary>
+    [Theory]
+    [InlineData("id.example", "/token", "413", """{"error":"invalid_request"}""")]
+    [InlineData("id.example", "/credential", "401", """{"error":"invalid_token"}""")]
+    [InlineData("shop.example", "/zeroproofly/response/x", "400", """{"error":"invalid_request"}""")]
+    public async Task A_refusal_before_the_body_is_read_says_how_long_it_is(string host, string path, string status, string text)
+    {
+        await using var app = await LiveApp.StartAsync();
+        await using var connection = await StartRequestAsync(app, $"POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {1024 * 1024}\r\n\r\n");
+        using var reader = new StreamReader(connection, Encoding.ASCII);
+        var headers = new List<string>();
+        while (await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(20)) is { Length: > 0 } line) headers.Add(line);
+
+        Assert.StartsWith($"HTTP/1.1 {status} ", headers[0]);
+        Assert.Contains($"Content-Length: {text.Length}", headers);
+        Assert.DoesNotContain(headers, h => h.StartsWith("Transfer-Encoding", StringComparison.OrdinalIgnoreCase));
+        var body = new char[text.Length];
+        await reader.ReadBlockAsync(body).AsTask().WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal(text, new string(body));
+    }
+
+    /// <summary>
+    /// A host can give up on a call by itself, as with a time limit of its own, and then answer in the library's place. The library must not have promised a
+    /// length for a text that it never sent, or the web server makes the host's answer a 500.
+    /// </summary>
+    [Fact]
+    public async Task A_host_that_gives_up_before_the_reply_can_still_answer_itself()
+    {
+        await using var app = await LiveApp.StartAsync(b => b.Services.AddSingleton<IStartupFilter>(new GivesUp()));
+        using var http = app.Browser();
+        using var reply = await http.GetAsync("https://id.example/.well-known/openid-credential-issuer");
+        Assert.Equal((499, ""), ((int)reply.StatusCode, await reply.Content.ReadAsStringAsync()));
+        foreach (var level in new[] { LogLevel.Error, LogLevel.Critical }) Assert.Empty(app.Logs.From(level));
+    }
+
+    /// <summary>What ASP.NET Core's own exception handler does with a call whose time is over.</summary>
+    private sealed class GivesUp : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, handle) =>
+            {
+                context.RequestAborted = new CancellationToken(true);
+                try
+                {
+                    await handle(context);
+                }
+                catch (OperationCanceledException)
+                {
+                    context.Response.StatusCode = 499;
+                }
+            });
+            next(app);
+        };
+    }
+
     /// <summary>Nothing more is sent after the first few bytes. The clock runs 100 times too fast.</summary>
     [Theory]
     [InlineData("id.example")]

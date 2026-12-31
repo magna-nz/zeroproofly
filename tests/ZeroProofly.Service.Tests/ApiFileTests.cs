@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using ZeroProofly.Service.Tests.Support;
 using ZeroProofly.Verifier.OpenId;
+using static ZeroProofly.Service.Tests.Support.Ports;
 using static ZeroProofly.Service.Tests.Support.World;
 
 namespace ZeroProofly.Service.Tests;

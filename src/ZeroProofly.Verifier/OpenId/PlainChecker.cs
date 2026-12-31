@@ -45,7 +45,7 @@ internal static class PlainChecker
         var certificate = credential.CertificateDer;
         var broken = !trusted.Issuers.All(ZeroKnowledgeChecker.IsComplete);
         if (trusted.Issuers.Any(i => ZeroKnowledgeChecker.IsComplete(i) && ZeroKnowledgeChecker.Lists(i, certificate))) throw new FailedException(ProofFailure.ProfileViolation);
-        if (trusted.AuthorityIssuers is not { Count: > 0 }) throw new FailedException(broken ? ProofFailure.TrustUnavailable : ProofFailure.UntrustedIssuer);
+        if (trusted.AuthorityIssuers is not { Count: > 0 }) throw ZeroKnowledgeChecker.NoAuthority(trusted, certificate, asked, now, broken);
         var checks = trusted.AuthorityChecks ?? throw new FailedException(ProofFailure.TrustUnavailable);
         AuthorityCertificate signer;
         try

@@ -274,6 +274,26 @@ public class PlainCredentialTests
         Assert.True(response.AsSpan().IndexOf(key) < 0);
     }
 
+    /// <summary>The list can go out of date between the request, which allowed a credential, and the answer.</summary>
+    [Fact]
+    public async Task Without_the_authorities_list_nobody_can_say_that_its_issuer_is_not_trusted()
+    {
+        var ours = TestVerifier.Trusting(TestKeys.IssuerCertificate, MdocClaim.AgeOver18);
+        var setup = new Setup { Unchecked = true, Trust = ours with { AuthoritiesUnavailableFor = new HashSet<MdocClaim> { MdocClaim.AgeOver18 } } };
+        Assert.Equal(ProofFailure.TrustUnavailable, (await setup.CheckAsync(await ValidAsync())).Failure);
+        // Never one of ours, listed or a stranger's.
+        var device = NewDevice();
+        var weekly = await ShowAsync(await IssuerSigned.CreateAsync(TestKeys.CertifiedIssuer, MdocClaim.AgeOver18, device.PublicKey, ValidityPeriod.For(TestKeys.Now, 2)), device);
+        Assert.Equal(ProofFailure.ProfileViolation, (await setup.CheckAsync(weekly)).Failure);
+        setup.Trust = setup.Trust with { Issuers = [] };
+        Assert.Equal(ProofFailure.UntrustedIssuer, (await setup.CheckAsync(weekly)).Failure);
+        setup.Trust = ours with { AuthoritiesUnavailableFor = new HashSet<MdocClaim> { MdocClaim.AgeOver18 with { Element = "age_over_21" } } }; // Only for another age.
+        Assert.Equal(ProofFailure.UntrustedIssuer, (await setup.CheckAsync(await ValidAsync())).Failure);
+        setup.Trust = ours; // (control) Where no such list is missing.
+        Assert.Equal(ProofFailure.UntrustedIssuer, (await setup.CheckAsync(await ValidAsync())).Failure);
+        Assert.Empty(setup.Used.Marks);
+    }
+
     [Fact]
     public async Task Never_takes_a_credential_from_our_own_issuers()
     {

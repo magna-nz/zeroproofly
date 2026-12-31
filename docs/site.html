@@ -236,7 +236,7 @@ private static readonly ProofPolicy AdultOrMember =
 <tr><td><code>SeveralCredentials</code></td><td>The wallet sent more than one credential for one fact. The EU's app does this when a person has a proof of age from two issuers and leaves both ticked. Ask the visitor to try again, and to leave only one ticked. This is for OpenID4VP, which every link uses. Through the browser's API with <code>org-iso-mdoc</code>, it is <code>Malformed</code> instead</td></tr>
 <tr><td><code>WrongClaim</code></td><td>It proves something other than what you asked for</td></tr>
 <tr><td><code>UntrustedIssuer</code></td><td>You do not trust this issuer for this fact, or its certificate is not in use now. Your copy of its text may be old</td></tr>
-<tr><td><code>TrustUnavailable</code></td><td>Your list of issuers could not be read, or is broken</td></tr>
+<tr><td><code>TrustUnavailable</code></td><td>Your list of issuers could not be read, is too old, or is broken. With the EU's list, your own issuers still work</td></tr>
 <tr><td><code>NotValidNow</code></td><td>The time in the proof is more than 5 minutes from yours. Check your clock</td></tr>
 <tr><td><code>InvalidProof</code></td><td>The proof does not hold</td></tr>
 <tr><td><code>CheckUnavailable</code></td><td>Your proof checker failed or took over 10 seconds. The visitor did nothing wrong</td></tr>

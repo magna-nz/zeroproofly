@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -43,9 +44,15 @@ internal sealed class HandOver(string host, ITransactionStore store, TimeProvide
     private const int CodeSize = 32;
     private const int MinSecretSize = 32;
     private const int MaxSecrets = 2;
+    private const int TimeSize = sizeof(long);
+
+    /// <summary>How long a result waits to be read.</summary>
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(2);
 
-    /// <summary>Also the reply for a result that was read before or has ended, and for a wrong code, session or check. An app cannot tell these apart.</summary>
+    /// <summary>How long after the first read the same call gets the same reply, because the first reply can be lost on its way to the app.</summary>
+    private static readonly TimeSpan RepeatedFor = TimeSpan.FromSeconds(60);
+
+    /// <summary>Also the reply for a result whose time is over, and for a wrong code, session or check. An app cannot tell these apart.</summary>
     internal const string NotAnswered = """{"valid":false,"failure":"NotAnswered","relay_protected":false,"facts":[]}""";
 
     private readonly Lock _lock = new();
@@ -166,8 +173,10 @@ internal sealed class HandOver(string host, ITransactionStore store, TimeProvide
             var code = Base64Url.Encode(RandomNumberGenerator.GetBytes(CodeSize));
             try
             {
-                // One for each session, so the earlier one is dropped. Not cancelled, because the result was used up when it was read.
-                var isSaved = await store.TryAddAsync(Key("owner", session), Key("result", code, session, check), Write(result), clock.GetUtcNow() + Lifetime, ownerLimit: 1, CancellationToken.None);
+                // One for each session, so the earlier one is dropped, also if it was read and could still be given again. The store keeps a result for longer
+                // than it waits to be read, so that one read at the last moment has its 60 seconds too. Not cancelled, because the verifier gave it only once.
+                var waitsUntil = clock.GetUtcNow() + Lifetime;
+                var isSaved = await store.TryAddAsync(Key("owner", session), ResultKey(code, session, check), [.. Write(waitsUntil), .. Write(result)], waitsUntil + RepeatedFor, ownerLimit: 1, CancellationToken.None);
                 // A code is random, so a store has none like it. One that says no all the same has saved nothing, and the visitor gets no code for it.
                 if (isSaved) location += "?code=" + code;
                 else logger.LogWarning("A result could not be saved for the app. {Reason}", "The store did not save it.");
@@ -182,7 +191,10 @@ internal sealed class HandOver(string host, ITransactionStore store, TimeProvide
         return Results.StatusCode(StatusCodes.Status303SeeOther);
     }
 
-    /// <summary>For the app's server: gives a result once, to whoever has the secret, the code, the session and the check's path.</summary>
+    /// <summary>
+    /// For the app's server: gives a result to whoever has the secret, the code, the session and the check's path. The same call gets it again until
+    /// <see cref="RepeatedFor"/> after the first.
+    /// </summary>
     /// <param name="secrets">From <see cref="ReadSecrets"/>.</param>
     public async Task RedeemAsync(HttpContext context, int privatePort, byte[][] secrets)
     {
@@ -214,21 +226,69 @@ internal sealed class HandOver(string host, ITransactionStore store, TimeProvide
             return;
         }
 
-        byte[]? result;
+        string? result;
+        context.RequestAborted.ThrowIfCancellationRequested();
         try
         {
-            // All three are in the key, so a wrong one finds nothing and takes nothing. Not cancelled half way, because a result can be read only once.
-            context.RequestAborted.ThrowIfCancellationRequested();
-            result = await store.TakeAsync(Key("result", code, session, check), CancellationToken.None);
+            result = await FindAsync(code, session, check);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) // Also a cancellation, which is then the store's own: no call to it is cancelled here.
         {
             logger.LogWarning("A result could not be read for the app. {Reason}", e.GetType().Name + ".");
             await SendAsync(response, StatusCodes.Status503ServiceUnavailable, """{"error":"temporarily_unavailable"}""");
             return;
         }
-        await SendAsync(response, StatusCodes.Status200OK, result is null ? NotAnswered : Encoding.UTF8.GetString(result));
+        await SendAsync(response, StatusCodes.Status200OK, result ?? NotAnswered);
     }
+
+    /// <summary>
+    /// The result, if it may be given now. Null if not. It stays in the store, and the time of the first read is saved beside it, once. So calls at the same
+    /// moment all get it, on any number of servers with one store, and no later call moves that time.
+    /// </summary>
+    private async Task<string?> FindAsync(string code, string session, string check)
+    {
+        // A call is in time if it came in time, however slow the store is. So two calls at the same moment get the same.
+        var came = clock.GetUtcNow();
+        // All three are in the key, so a wrong one finds nothing, and then nothing is saved.
+        if (await store.GetAsync(ResultKey(code, session, check), CancellationToken.None) is not { } saved) return null;
+        var (waitsUntil, result) = (ReadTime(saved), Encoding.UTF8.GetString(saved.AsSpan(TimeSize)));
+        var keptUntil = waitsUntil + RepeatedFor;
+
+        var readKey = Key("first-read", code, session, check);
+        var firstRead = await store.GetAsync(readKey, CancellationToken.None);
+        if (firstRead is null)
+        {
+            if (came >= waitsUntil) return null;
+            var isFirst = await SaveFirstReadAsync(readKey, came, keptUntil);
+            // Another call was first, a moment ago. If the store fails now, the app can ask again.
+            if (!isFirst) firstRead = await store.GetAsync(readKey, CancellationToken.None);
+            // A store that took until now may have forgotten an earlier read, and then nobody can say that this is the first.
+            if (clock.GetUtcNow() >= keptUntil) return null;
+            if (!isFirst && firstRead is null) WarnNotSaved("The store did not save it.");
+        }
+        return firstRead is null || came < ReadTime(firstRead) + RepeatedFor ? result : null;
+    }
+
+    /// <summary>
+    /// If this fails, nobody had read the result when this call asked, so this call gets it all the same. The result is then still one that nobody read, as
+    /// nothing says otherwise: calls get it until its 2 minutes are over, and the first whose time can be saved starts the 60 seconds.
+    /// </summary>
+    /// <returns>False if the store has the time of another call's read.</returns>
+    private async Task<bool> SaveFirstReadAsync(byte[] readKey, DateTimeOffset came, DateTimeOffset keptUntil)
+    {
+        try
+        {
+            // An owner of its own, so that it takes the place of no result. It ends with the result, and not before.
+            return await store.TryAddAsync(readKey, readKey, Write(came), keptUntil, ownerLimit: 1, CancellationToken.None);
+        }
+        catch (Exception e)
+        {
+            WarnNotSaved(e.GetType().Name + ".");
+            return true;
+        }
+    }
+
+    private void WarnNotSaved(string reason) => logger.LogWarning("The time of a result's first read could not be saved. {Reason}", reason);
 
     /// <summary>Compares hashes, and every one of them, so that the time taken says nothing about a secret or which one it was.</summary>
     private static bool HasSecret(HttpRequest request, byte[][] secrets)
@@ -275,6 +335,18 @@ internal sealed class HandOver(string host, ITransactionStore store, TimeProvide
         var reply = new JsonObject { ["valid"] = result.IsValid, ["failure"] = result.IsValid ? null : result.Failure.ToString(), ["relay_protected"] = result.RelayProtected, ["facts"] = facts };
         return Encoding.UTF8.GetBytes(reply.ToJsonString());
     }
+
+    private static byte[] Write(DateTimeOffset time)
+    {
+        var bytes = new byte[TimeSize];
+        BinaryPrimitives.WriteInt64BigEndian(bytes, time.UtcTicks);
+        return bytes;
+    }
+
+    private static DateTimeOffset ReadTime(ReadOnlySpan<byte> saved) => new(BinaryPrimitives.ReadInt64BigEndian(saved), TimeSpan.Zero);
+
+    /// <summary>Up to 0.4.1 the name was "result", for a result with no time before it. So servers of both versions can share a store, and neither reads the other's.</summary>
+    private byte[] ResultKey(string code, string session, string check) => Key("timed-result", code, session, check);
 
     /// <summary>The store holds only this hash, never a code or a session.</summary>
     private byte[] Key(params string[] parts) => StoreKey.Hash(["zeroproofly-handover", host, .. parts]);

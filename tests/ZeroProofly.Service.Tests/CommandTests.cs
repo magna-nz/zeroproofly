@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
 using ZeroProofly.Service.Tests.Support;
+using static ZeroProofly.Service.Tests.Support.Ports;
 using static ZeroProofly.Service.Tests.Support.World;
 
 namespace ZeroProofly.Service.Tests;

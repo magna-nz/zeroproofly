@@ -76,7 +76,7 @@
 <div class="row row-wide">
 <div class="prose">
 <h2><code>POST /zeroproofly/result</code> <a class="anchor" href="#result" aria-label="Link to this section">#</a></h2>
-<p>Reads the result of a check, once. Call it when a visitor comes back to a check's return page with a code.</p>
+<p>Reads the result of a check. Call it when a visitor comes back to a check's return page with a code.</p>
 <p>Send the secret in the header <code>Authorization</code>, as <code>Bearer</code> and the secret. Send a JSON object of at most 1 KiB, with the content type <code>application/json</code>:</p>
 <div class="table-wrap"><table><thead><tr><th>Name</th><th>What it is</th></tr></thead><tbody>
 <tr><td><code>check</code></td><td>The path of the check that this return page is for, exactly as the settings have it, such as <code>/age-check</code>. It comes from your site's own code, never from the request</td></tr>
@@ -89,10 +89,10 @@
   -d '{"check":"/age-check","code":"&lt;the code&gt;","session":"&lt;the cookie&gt;"}'</code></pre></div>
 <h3>Replies</h3>
 <div class="table-wrap"><table><thead><tr><th>Reply</th><th>When</th><th>Body</th></tr></thead><tbody>
-<tr><td><code>200</code></td><td>Always, once the call itself is in order: for a yes, for a result that failed, for one that was read before, and for a code that the service does not know</td><td>The result, below</td></tr>
+<tr><td><code>200</code></td><td>Always, once the call itself is in order: for a yes, for a result that failed, for one that has ended, and for a code that the service does not know</td><td>The result, below</td></tr>
 <tr><td><code>400</code></td><td>The body is larger than 1 KiB, cannot be read, is not JSON, has another content type, or lacks one of the three names. No result is used up</td><td><code>{"error":"invalid_request"}</code></td></tr>
 <tr><td><code>401</code></td><td>The secret is missing or wrong. The body was not read</td><td><code>{"error":"invalid_token"}</code></td></tr>
-<tr><td><code>503</code></td><td>The service cannot reach its store at the moment. Ask again shortly. The result is still there, unless the store had taken it and its reply was lost: then the next call says <code>NotAnswered</code></td><td><code>{"error":"temporarily_unavailable"}</code></td></tr>
+<tr><td><code>503</code></td><td>The service cannot reach its store at the moment. Make the same call again shortly. No result is used up</td><td><code>{"error":"temporarily_unavailable"}</code></td></tr>
 </tbody></table></div>
 <p>In an error's body, <code>error</code> is one of <code>invalid_request</code>, <code>invalid_token</code> and <code>temporarily_unavailable</code>.</p>
 <h3>The result</h3>
@@ -102,12 +102,13 @@
 <tr><td><code>relay_protected</code></td><td>True in every yes, so your site need not read it. It says that the wallet was on the visitor's own device</td></tr>
 <tr><td><code>facts</code></td><td>What was proved, each with <code>doctype</code>, <code>namespace</code>, <code>element</code> and <code>issuer_id</code>. Empty unless <code>valid</code> is true</td></tr>
 </tbody></table></div>
-<p>A result can be read once, within 2 minutes of the visitor's return. A wrong code, session or check gives the same reply as a result that was read before, and leaves an unread result in place.</p>
+<p>A result waits 2 minutes to be read, from when the service saved it, just before it sends the visitor back. The same call gets the same reply for 60 seconds after the first time, in case that reply was lost on its way. After that there is no result any more. A newer result of the same session ends an earlier one at once.</p>
+<p>A wrong code, session or check gives the same reply as a result that has ended, and leaves the result as it is.</p>
 <div class="codeblock"><div class="cb-head"><span class="cb-title">A yes</span><span class="cb-lang">json</span></div><pre><code class="language-json">{"valid":true,"failure":null,"relay_protected":true,
  "facts":[{"doctype":"eu.europa.ec.av.1","namespace":"eu.europa.ec.av.1",
            "element":"age_over_18","issuer_id":"https://bank.example"}]}</code></pre></div>
 <div class="codeblock"><div class="cb-head"><span class="cb-title">A visitor who said no in the wallet</span><span class="cb-lang">json</span></div><pre><code class="language-json">{"valid":false,"failure":"Declined","relay_protected":true,"facts":[]}</code></pre></div>
-<div class="codeblock"><div class="cb-head"><span class="cb-title">No result for this code, session and check, or it was read before</span><span class="cb-lang">json</span></div><pre><code class="language-json">{"valid":false,"failure":"NotAnswered","relay_protected":false,"facts":[]}</code></pre></div>
+<div class="codeblock"><div class="cb-head"><span class="cb-title">No result for this code, session and check, or it has ended</span><span class="cb-lang">json</span></div><pre><code class="language-json">{"valid":false,"failure":"NotAnswered","relay_protected":false,"facts":[]}</code></pre></div>
 </div>
 </div>
 </section>

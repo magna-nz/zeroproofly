@@ -84,6 +84,34 @@ internal static class AuthorityCertificates
             && signer.SignedWithEs256 && P256.VerifyCertificate(key, signer.SignedPart, signer.Signature);
     }
 
+    /// <summary>
+    /// Whether some authority's issuer could vouch for this certificate now. False for one that can sign no credential whoever lists it, and for a weekly
+    /// self-signed certificate of section 4, which names its document type in our own way: its issuer is trusted by its own text, never by an authority's list.
+    /// </summary>
+    public static bool CouldBeVouchedFor(byte[] der, DateTimeOffset now)
+    {
+        try
+        {
+            return CanSign(Read(der), now) && !IsWeekly(der);
+        }
+        catch (FormatException)
+        {
+            return false; // Nobody could have listed it.
+        }
+    }
+
+    private static bool IsWeekly(byte[] der)
+    {
+        try
+        {
+            return Certificates.Read(der).DocType is not null;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>What a document signing certificate must be, whoever vouches for it.</summary>
     private static bool CanSign(AuthorityCertificate signer, DateTimeOffset now) =>
         signer.IsValidAt(now) && signer.PublicKey is not null && !signer.IsAuthority && !signer.HasUnknownLimit

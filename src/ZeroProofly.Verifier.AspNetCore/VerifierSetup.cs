@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 using ZeroProofly.Core;
@@ -5,7 +6,7 @@ using ZeroProofly.Core.Keys;
 using ZeroProofly.Core.Trust;
 using ZeroProofly.Verifier.OpenId;
 
-// TrustEuAgeList sets Authorities. They are always released together, with the same version.
+// TrustEuAgeList sets Authorities and AuthorityFacts. They are always released together, with the same version.
 [assembly: InternalsVisibleTo("ZeroProofly.EuAge")]
 [assembly: InternalsVisibleTo("ZeroProofly.EuAge.Tests")]
 
@@ -30,6 +31,9 @@ public sealed class VerifierSetup
     /// Given the checks with the verifier's store and log, it gives a source of them. They are trusted beside the issuers of <see cref="Trust"/>.
     /// </summary>
     internal Func<IServiceProvider, AuthorityChecks, ITrustSource>? Authorities { get; set; }
+
+    /// <summary>All that <see cref="Authorities"/> can be trusted for, also while it has no list. Set with it.</summary>
+    internal IReadOnlySet<MdocClaim> AuthorityFacts { get; set; } = FrozenSet<MdocClaim>.Empty;
 
     /// <summary>
     /// Required. What checks the mathematics of the proofs. For real ones, call <c>UseLongfellow</c> from the package ZeroProofly.Longfellow, which sets this. To test

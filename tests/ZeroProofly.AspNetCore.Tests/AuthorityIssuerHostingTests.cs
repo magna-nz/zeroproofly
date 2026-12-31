@@ -21,6 +21,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace ZeroProofly.AspNetCore.Tests;
 
@@ -225,6 +226,31 @@ public class AuthorityIssuerHostingTests
         using var app = builder.Build();
         var error = Assert.Throws<InvalidOperationException>(() => app.Services.GetRequiredService<OpenIdIssuer>());
         Assert.Contains($"ZeroProofly:Issuer:{name} is set, but this AddZeroProoflyIssuer takes its options in code", error.Message);
+    }
+
+    /// <summary>Anyone's wallet can collect from such an issuer, so its operator is told once, when the app starts. In Development it is what a test wants.</summary>
+    [Theory]
+    [InlineData("Production", 1)]
+    [InlineData("Staging", 1)]
+    [InlineData("Development", 0)]
+    public async Task Without_ForEuAgeApp_the_app_warns_once_that_there_is_no_wallet_attestation(string environment, int warnings)
+    {
+        await using var app = await SetupTests.StartAsync(Settings(), environment, issuer: setup => setup.UseAuthorityCertificate());
+        using var browser = app.Browser();
+        var server = JsonElement.Parse(await browser.GetStringAsync("https://id.example/.well-known/oauth-authorization-server"));
+        Assert.Equal(["none"], server.GetProperty("token_endpoint_auth_methods_supported").EnumerateArray().Select(m => m.GetString()));
+
+        var warned = app.Logs.From(LogLevel.Warning).Where(l => l.Contains("wallet attestation", StringComparison.OrdinalIgnoreCase)).ToArray();
+        Assert.Equal(warnings, warned.Length);
+        Assert.All(warned, l => Assert.Contains("ForEuAgeApp", l));
+    }
+
+    /// <summary>The control: an issuer with weekly certificates is not for the EU's app, and has no attestation to ask for.</summary>
+    [Fact]
+    public async Task A_weekly_issuer_does_not_warn_about_wallet_attestation()
+    {
+        await using var app = await SetupTests.StartAsync(SetupTests.Good());
+        Assert.DoesNotContain("wallet attestation", app.Logs.All, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

@@ -34,6 +34,9 @@ public sealed record EuAgeTrustOptions
         }
     } = FrozenSet.Create(18);
 
+    /// <summary>What <see cref="Ages"/> are called in a credential.</summary>
+    internal FrozenSet<MdocClaim> Facts => Ages.Select(age => MdocClaim.AgeOver18 with { Element = $"age_over_{age:00}" }).ToFrozenSet();
+
     /// <summary>How often the list is fetched. The Commission serves it with a 5-minute cache. One hour if not set. One minute to 7 days.</summary>
     public TimeSpan RefreshAfter
     {
@@ -95,6 +98,7 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
     private readonly FrozenSet<MdocClaim> _claims;
     private readonly ITimer? _timer;
     private readonly CancellationTokenSource _stop = new();
+    private int _disposed;
     private readonly SemaphoreSlim _oneAtATime = new(1, 1);
     private readonly IDisposable[] _owned;
 
@@ -145,7 +149,7 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
             throw new ArgumentException("The list's MaxAge must be longer than its RefreshAfter.", nameof(options));
 
         (_http, _list, _checks, _options, _clock, _owned) = (http, list, checks, options ?? new EuAgeTrustOptions(), clock ?? TimeProvider.System, owned);
-        _claims = _options.Ages.Select(age => MdocClaim.AgeOver18 with { Element = $"age_over_{age:00}" }).ToFrozenSet();
+        _claims = _options.Facts;
         // By the list alone, so that new signers, given by the verifier or a new version of this package, cannot let an older list back in.
         _listId = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"zeroproofly-eu-age-list\n{list.Address.AbsoluteUri}\n{list.ListType}")));
         if (background)
@@ -411,8 +415,10 @@ public sealed class EuAgeTrustSource : ITrustSource, IDisposable
         }
     }
 
+    /// <summary>Stops fetching. Calling it again does nothing.</summary>
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _timer?.Dispose();
         _stop.Cancel();
         _stop.Dispose();

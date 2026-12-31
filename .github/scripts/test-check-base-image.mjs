@@ -104,8 +104,8 @@ async function outOfDate(image, baseName, newestDigest) {
   const { code, output } = await check(image, baseName);
   assert.equal(code, 1, output);
   assert.match(output, /^Out of date: /);
-  assert.ok(output.includes(`last FROM line of service/Dockerfile on main names ${newestDigest}`), output);
-  assert.match(output, /Merge Dependabot's pull request[\s\S]*write this one there[\s\S]*Raise <Version>[\s\S]*no dash[\s\S]*Release it/);
+  assert.ok(output.includes(`last FROM line of service/Dockerfile on main must then name ${newestDigest}`), output);
+  assert.match(output, /Merge Dependabot's pull request[\s\S]*run this check again[\s\S]*Raise <Version>[\s\S]*no dash[\s\S]*Release it/);
 }
 
 // Ends with 2, and does not say that the image is out of date.

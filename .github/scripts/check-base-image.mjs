@@ -105,7 +105,7 @@ try {
     report(`Out of date: ${published} is not built on the newest ${onto}. That one may have security fixes of .NET or Ubuntu that the image does not.
 
 To bring it up to date:
-1. Merge Dependabot's pull request for the base image, if one is open. Then see that the last FROM line of service/Dockerfile on main names ${newest.digest}. If it names another, write this one there: Dependabot may not have proposed it yet. It runs on Mondays, and you can ask it to check now: Insights > Dependency graph > Dependabot.
+1. Merge Dependabot's pull request for the base image, if one is open. The last FROM line of service/Dockerfile on main must then name ${newest.digest}. If it names another, run this check again, because a newer base may have come out since. Then write the digest that it names into that line: Dependabot may not have proposed it yet. It runs on Mondays, and you can ask it to check now: Insights > Dependency graph > Dependabot.
 2. Raise <Version> in Directory.Build.props. Use a version with no dash, because latest does not move for a preview.
 3. Release it, as the top of .github/workflows/release.yml says.`, "The published image is not on the newest base");
     process.exitCode = 1;

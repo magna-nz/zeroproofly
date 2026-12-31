@@ -222,7 +222,8 @@ Looked up on 31 December 2026, for the longest that an issuer should accept (SPE
 
 | Source | What it says |
 |---|---|
-| The attestation that the app sent in this test, now in `EuAppAttestationTests` | 5 minutes, from `iat` to `exp` |
+| The attestation that the app sent in this test, now in `EuAppAttestationTests`. A debug build of the release's commit, `6b4f815` | **Measured:** 5 minutes, from `iat` to `exp` |
+| The EU's released app, `2026.11-1` | **Not measured, but the same provider sets it.** In [the phone test](#both-wallets-on-a-real-phone-28-december-2026) we wrote down only the signer, which is the same. The source of that commit names one provider for every build, sends it only the app's key, and asks for a new attestation each time it collects (`WalletAttestationRepository`, and `WalletAttestationKey` in `eudi-lib-android-wallet-core` 0.28.1). So the app has no say in how long it lasts. The iOS app's source, commit `50c2485`, names the same provider |
 | The EU's wallet provider, `eudi-srv-wallet-provider`, commit `c0bd188` | 5 minutes unless set, and it refuses a setting of 24 hours or more (`WalletInstanceAttestationValidity`) |
 | The EU's technical specification TS3, version of 8 June 2026, section 2.2.1.1 | A wallet provider **shall** make it last less than 24 hours |
 | The EU's age verification specification, Annex A | Its app attestation "corresponds to" the one in TS3 |

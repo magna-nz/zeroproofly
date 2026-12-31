@@ -27,7 +27,7 @@ for project in src/*/*.csproj; do
       # Otherwise a break of something that is new in the last release would go unseen.
       last=$(jq -r '.versions | last' "$reply")
       [ "$last" = "$baseline" ] || fail "The last release of $name is $last, and <PackageValidationBaselineVersion> in Directory.Build.props is \"$baseline\". Do step 4 at the top of release.yml for $last first."
-      ! grep -q PackageValidationBaselineVersion "$project" || fail "$name has a release now, $last. Take <PackageValidationBaselineVersion> out of $project, so that it is compared with it."
+      ! grep -qi '<PackageValidationBaselineVersion' "$project" || fail "$name has a release now, $last. Take <PackageValidationBaselineVersion> out of $project, so that it is compared with it."
       ;;
     *) fail "nuget.org answered $status for $name." ;;
   esac

@@ -1,6 +1,7 @@
 // dotnet run .github/scripts/check-packages.cs -- <folder of packages> <NuGet's folder of downloaded packages>
 // Run from the root of the repo, by check-packages.sh. Reads the packages without installing them, and fails if anything in them is missing, wrong or not meant to be public.
 #:property PublishAot=false
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Reflection;
@@ -122,29 +123,26 @@ void CheckStatic(string name, XDocument project, byte[] dll)
     var id = name.ToLowerInvariant();
     using var released = ZipFile.OpenRead(Path.Combine(args[1], id, last, $"{id}.{last}.nupkg")); // dotnet pack downloaded it.
     var (before, now) = (Methods(Read(released, $"lib/net10.0/{name}.dll")), Methods(dll));
-    foreach (var (method, isStatic) in before.Keys)
-    {
-        int Added(bool kind) => now.GetValueOrDefault((method, kind)) - before.GetValueOrDefault((method, kind));
-        if (Added(isStatic) < 0 && Added(!isStatic) > 0) Fail($"{name}: {method} was {(isStatic ? "" : "not ")}static in {last}, and now is{(isStatic ? " not" : "")}. Code that uses {last} cannot call it any more");
-    }
+    foreach (var (method, isStatic) in before.Where(m => now.Contains((m.Method, !m.IsStatic)) && !now.Contains(m)))
+        Fail($"{name}: {method} was {(isStatic ? "" : "not ")}static in {last}, and now is{(isStatic ? " not" : "")}. Code that uses {last} cannot call it any more");
 }
 
-// How many methods each type has of one name, number of parameters and kind, of those that other code can call. That includes what a property is made of.
-static Dictionary<(string Method, bool IsStatic), int> Methods(byte[] dll)
+// Every method that other code can call, with the types of its parameters and result. That includes the methods that a property is made of.
+static HashSet<(string Method, bool IsStatic)> Methods(byte[] dll)
 {
     using var file = new PEReader(new MemoryStream(dll));
     var code = file.GetMetadataReader();
-    var methods = new Dictionary<(string, bool), int>();
-    foreach (var type in code.TypeDefinitions.Select(code.GetTypeDefinition))
+    var names = new TypeNames();
+    var methods = new HashSet<(string, bool)>();
+    foreach (var type in code.TypeDefinitions.Where(type => IsVisible(code.GetTypeDefinition(type))))
     {
-        if (!IsVisible(type)) continue;
-        foreach (var method in type.GetMethods().Select(code.GetMethodDefinition))
+        foreach (var method in code.GetTypeDefinition(type).GetMethods().Select(code.GetMethodDefinition))
         {
             if ((method.Attributes & MethodAttributes.MemberAccessMask) is not (MethodAttributes.Public or MethodAttributes.Family or MethodAttributes.FamORAssem)) continue;
-            var signature = code.GetBlobReader(method.Signature);
-            if (signature.ReadSignatureHeader().IsGeneric) signature.ReadCompressedInteger();
-            var key = ($"{FullName(type)}.{code.GetString(method.Name)} with {signature.ReadCompressedInteger()} parameters", method.Attributes.HasFlag(MethodAttributes.Static));
-            methods[key] = methods.GetValueOrDefault(key) + 1;
+            var signature = method.DecodeSignature(names, null);
+            var generic = signature.GenericParameterCount > 0 ? $"`{signature.GenericParameterCount}" : "";
+            methods.Add(($"{signature.ReturnType} {names.GetTypeFromDefinition(code, type, 0)}.{code.GetString(method.Name)}{generic}({string.Join(", ", signature.ParameterTypes)})",
+                method.Attributes.HasFlag(MethodAttributes.Static)));
         }
     }
     return methods;
@@ -155,9 +153,6 @@ static Dictionary<(string Method, bool IsStatic), int> Methods(byte[] dll)
         TypeAttributes.NestedPublic or TypeAttributes.NestedFamily or TypeAttributes.NestedFamORAssem => IsVisible(code.GetTypeDefinition(type.GetDeclaringType())),
         _ => false,
     };
-
-    string FullName(TypeDefinition type) =>
-        (type.GetDeclaringType() is { IsNil: false } outer ? FullName(code.GetTypeDefinition(outer)) : code.GetString(type.Namespace)) + "." + code.GetString(type.Name);
 }
 
 static IEnumerable<byte[]> Information(MetadataReader symbols, EntityHandle parent, Guid kind) =>
@@ -222,4 +217,34 @@ void Fail(string problem)
 {
     failures++;
     Console.WriteLine($"::error::{problem}");
+}
+
+// Writes the types in a method's signature as text.
+sealed class TypeNames : ISignatureTypeProvider<string, object?>
+{
+    public string GetTypeFromDefinition(MetadataReader code, TypeDefinitionHandle handle, byte rawTypeKind)
+    {
+        var type = code.GetTypeDefinition(handle);
+        return type.GetDeclaringType() is { IsNil: false } outer ? $"{GetTypeFromDefinition(code, outer, 0)}.{code.GetString(type.Name)}" : $"{code.GetString(type.Namespace)}.{code.GetString(type.Name)}";
+    }
+
+    public string GetTypeFromReference(MetadataReader code, TypeReferenceHandle handle, byte rawTypeKind)
+    {
+        var type = code.GetTypeReference(handle);
+        return type.ResolutionScope.Kind == HandleKind.TypeReference
+            ? $"{GetTypeFromReference(code, (TypeReferenceHandle)type.ResolutionScope, 0)}.{code.GetString(type.Name)}" : $"{code.GetString(type.Namespace)}.{code.GetString(type.Name)}";
+    }
+
+    public string GetTypeFromSpecification(MetadataReader code, object? context, TypeSpecificationHandle handle, byte rawTypeKind) => code.GetTypeSpecification(handle).DecodeSignature(this, context);
+    public string GetGenericInstantiation(string type, ImmutableArray<string> arguments) => $"{type}<{string.Join(", ", arguments)}>";
+    public string GetGenericTypeParameter(object? context, int index) => $"!{index}";
+    public string GetGenericMethodParameter(object? context, int index) => $"!!{index}";
+    public string GetPrimitiveType(PrimitiveTypeCode type) => type.ToString();
+    public string GetSZArrayType(string type) => $"{type}[]";
+    public string GetArrayType(string type, ArrayShape shape) => $"{type}[{new string(',', shape.Rank - 1)}]";
+    public string GetByReferenceType(string type) => $"{type}&";
+    public string GetPointerType(string type) => $"{type}*";
+    public string GetFunctionPointerType(MethodSignature<string> signature) => $"{signature.ReturnType}*({string.Join(", ", signature.ParameterTypes)})";
+    public string GetModifiedType(string modifier, string type, bool isRequired) => type;
+    public string GetPinnedType(string type) => type;
 }

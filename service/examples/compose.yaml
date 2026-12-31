@@ -56,7 +56,7 @@ services:
   # The service keeps nothing itself. Redis must not throw anything away to make room, and the service says that it is not healthy if Redis would.
   # Only this network reaches this one. For real visitors it also needs a password, and TLS wherever others share the network.
   redis:
-    image: redis:7.4-alpine
+    image: redis:8.12-alpine
     command: ["redis-server", "--maxmemory-policy", "noeviction"]
     networks: [site]
 

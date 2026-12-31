@@ -115,6 +115,7 @@ public class StableNamesTests
         ], TextsOf(schemas["Result"]!["properties"]!["failure"]!));
         Assert.Equal(["invalid_request", "invalid_token", "temporarily_unavailable"], TextsOf(schemas["Error"]!["properties"]!["error"]!));
         Assert.Equal(["status", "checks"], NamesIn("Health"));
+        Assert.Equal(["zeroproofly-verifier", "zeroproofly-longfellow"], schemas["Health"]!["properties"]!["checks"]!["properties"]!.AsObject().Select(part => part.Key));
         Assert.Equal(["Healthy", "Degraded", "Unhealthy"], TextsOf(schemas["HealthStatus"]!));
         // The site's server reads this cookie, and the check of packages cannot see that a constant has another value.
         Assert.Equal("__Host-zeroproofly", BrowserProofs.CookieName);

@@ -10,6 +10,7 @@ using ZeroProofly.Core;
 using ZeroProofly.Core.Jose;
 using ZeroProofly.Core.Rules;
 using ZeroProofly.Core.Trust;
+using ZeroProofly.Service.Tests.Support;
 using ZeroProofly.Testing;
 using ZeroProofly.Verifier.AspNetCore;
 using ZeroProofly.Verifier.OpenId;
@@ -136,7 +137,7 @@ public class NginxTests
             // On Linux a container can share this computer's network. Elsewhere Docker runs in a virtual machine, which has a name for this computer.
             var isLinux = OperatingSystem.IsLinux();
             var (site, address) = isLinux ? ("127.0.0.1", "127.0.0.1") : ("host.docker.internal", "0.0.0.0");
-            var ports = FreePorts(settings.Length);
+            var ports = Ports.FreePorts(settings.Length);
             var config = string.Concat(settings.Zip(ports, (setting, port) => $$"""
                 server {
                     listen {{address}}:{{port}} ssl;
@@ -188,26 +189,6 @@ public class NginxTests
                     }
                     await Task.Delay(500);
                 }
-            }
-        }
-
-        /// <summary>Free ports that all differ. Each listener is kept until all are found, because the system can give a port again once it is free.</summary>
-        private static int[] FreePorts(int count)
-        {
-            var listeners = new List<TcpListener>();
-            try
-            {
-                for (var i = 0; i < count; i++)
-                {
-                    var listener = new TcpListener(IPAddress.Loopback, 0);
-                    listeners.Add(listener);
-                    listener.Start();
-                }
-                return [.. listeners.Select(l => ((IPEndPoint)l.LocalEndpoint).Port)];
-            }
-            finally
-            {
-                foreach (var listener in listeners) listener.Dispose();
             }
         }
 

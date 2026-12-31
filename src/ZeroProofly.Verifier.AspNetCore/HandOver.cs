@@ -227,12 +227,12 @@ internal sealed class HandOver(string host, ITransactionStore store, TimeProvide
         }
 
         string? result;
+        context.RequestAborted.ThrowIfCancellationRequested();
         try
         {
-            context.RequestAborted.ThrowIfCancellationRequested();
             result = await FindAsync(code, session, check);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) // Also a cancellation, which is then the store's own: no call to it is cancelled here.
         {
             logger.LogWarning("A result could not be read for the app. {Reason}", e.GetType().Name + ".");
             await SendAsync(response, StatusCodes.Status503ServiceUnavailable, """{"error":"temporarily_unavailable"}""");
@@ -247,6 +247,8 @@ internal sealed class HandOver(string host, ITransactionStore store, TimeProvide
     /// </summary>
     private async Task<string?> FindAsync(string code, string session, string check)
     {
+        // A call is in time if it came in time, however slow the store is. So two calls at the same moment get the same.
+        var came = clock.GetUtcNow();
         // All three are in the key, so a wrong one finds nothing, and then nothing is saved.
         if (await store.GetAsync(ResultKey(code, session, check), CancellationToken.None) is not { } saved) return null;
         var (waitsUntil, result) = (ReadTime(saved), Encoding.UTF8.GetString(saved.AsSpan(TimeSize)));
@@ -255,17 +257,17 @@ internal sealed class HandOver(string host, ITransactionStore store, TimeProvide
         var firstRead = await store.GetAsync(readKey, CancellationToken.None);
         if (firstRead is null)
         {
-            var now = clock.GetUtcNow();
-            if (now >= waitsUntil) return null;
+            if (came >= waitsUntil) return null;
             try
             {
                 // An owner of its own, so that it takes the place of no result. It ends with the result, and not before.
-                if (await store.TryAddAsync(readKey, readKey, Write(now), waitsUntil + RepeatedFor, ownerLimit: 1, CancellationToken.None)) return result;
+                if (await store.TryAddAsync(readKey, readKey, Write(came), waitsUntil + RepeatedFor, ownerLimit: 1, CancellationToken.None)) return result;
                 firstRead = await store.GetAsync(readKey, CancellationToken.None); // Another call was first, a moment ago.
             }
             catch (Exception e)
             {
-                // Nobody had read it when this call asked, so this call gets it all the same. The result then stays as one that nobody read.
+                // Nobody had read it when this call asked, so this call gets it all the same. The result is then still one that nobody read, as nothing says
+                // otherwise: calls get it until its 2 minutes are over, and the first whose time can be saved starts the 60 seconds.
                 logger.LogWarning("The time of a result's first read could not be saved. {Reason}", e.GetType().Name + ".");
                 return result;
             }

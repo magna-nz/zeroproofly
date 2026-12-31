@@ -237,7 +237,7 @@ public class HandOverTests
 
     /// <summary>
     /// Two calls that both find that nobody has read the result yet. The store says yes to one of them, and the other gets the result too, as long as it is
-    /// within the first one's 60 seconds. If the store then fails, the other one still gets it: when it asked, nobody had.
+    /// within the first one's 60 seconds. If the store fails when the other one asks for that time, it still gets the result: when it began, nobody had it.
     /// </summary>
     [Theory]
     [InlineData("in time", true)]
@@ -258,10 +258,65 @@ public class HandOverTests
             store.At(0);
             other = await site.RedeemAsync(code, browser.Session);
             if (what == "60 seconds later") clock.Now = clock.Now.AddSeconds(60);
-            if (what == "the store fails") store.FailAt(2, afterItsWork: false); // Saving the time is step 1 now, and then it reads the other's.
+            if (what == "the store fails") store.FailAt(1, afterItsWork: false); // This call goes on saving, which is no step any more. Then it reads the other's.
         });
+        var warnings = site.Logs.From(LogLevel.Warning).Count();
         Assert.Equal((HttpStatusCode.OK, isGiven ? Over18 : NotAnswered), await site.RedeemAsync(code, browser.Session));
         Assert.Equal((HttpStatusCode.OK, Over18), other);
+        Assert.Equal(what == "the store fails" ? [NotNoted + "TimeoutException."] : [], site.Logs.From(LogLevel.Warning).Skip(warnings));
+    }
+
+    /// <summary>
+    /// Two calls at the same moment, just before the 2 minutes are over. One is quick. The other is slow, and its store answers when they are over. Both came
+    /// in time, so both get the result.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // The slow one alone.
+    public async Task A_call_that_came_in_time_gets_the_result_however_slow_the_store_is(bool withAQuickOne)
+    {
+        var clock = new StoppedClock();
+        var store = new SteppedStore(clock);
+        await using var site = await StartAsync(change: b => b.Services.AddSingleton<TimeProvider>(clock), store: store);
+        var wallet = await site.WalletAsync(1, clock);
+        using var browser = site.Browser();
+        var code = CodeIn(await VisitAsync(browser, wallet));
+        var came = clock.Now = clock.Now.AddMinutes(2).AddTicks(-1);
+
+        (HttpStatusCode, string)? quick = null;
+        store.At(2, after: async () => // The slow one has asked for the time of the first read, and there is none.
+        {
+            store.At(0);
+            if (withAQuickOne) quick = await site.RedeemAsync(code, browser.Session);
+            clock.Now = came.AddSeconds(1);
+        });
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        if (withAQuickOne) Assert.Equal((HttpStatusCode.OK, Over18), quick);
+
+        // And the 60 seconds are counted from when it came.
+        clock.Now = came.AddSeconds(60).AddTicks(-1);
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        clock.Now = came.AddSeconds(60);
+        Assert.Equal((HttpStatusCode.OK, NotAnswered), await site.RedeemAsync(code, browser.Session));
+    }
+
+    /// <summary>A store may say with a cancellation that it waited for too long. That is the store's, as nothing here cancels a call to it.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task A_store_that_cancels_a_call_itself_has_failed_like_any_other(int step)
+    {
+        var store = new SteppedStore();
+        await using var site = await StartAsync(store: store);
+        var wallet = await site.WalletAsync();
+        using var browser = site.Browser();
+        var code = CodeIn(await VisitAsync(browser, wallet));
+
+        store.At(step, before: () => throw new TaskCanceledException("private detail"));
+        Assert.Equal(step < 3 ? (HttpStatusCode.ServiceUnavailable, Unavailable) : (HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
+        Assert.DoesNotContain("private detail", site.Logs.All);
+        Assert.Equal((HttpStatusCode.OK, Over18), await site.RedeemAsync(code, browser.Session));
     }
 
     /// <summary>A newer result ends the earlier one, also when the earlier one was read and could still be asked for again.</summary>

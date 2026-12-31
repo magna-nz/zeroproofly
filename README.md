@@ -13,7 +13,7 @@
     <a href="https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier"><img src="https://img.shields.io/github/v/release/magna-nz/zeroproofly?label=verifier%20image%20(stable)&amp;color=2496ed" alt="Latest stable version of the verifier service's Docker image" /></a>
     <a href="https://github.com/magna-nz/zeroproofly/pkgs/container/zeroproofly-verifier"><img src="https://img.shields.io/github/v/release/magna-nz/zeroproofly?include_prereleases&amp;label=verifier%20image%20(rc)&amp;color=2496ed" alt="Release candidate of the verifier service's Docker image" /></a>
   </p>
-  <p><a href="#try-it">Try it</a> · <a href="https://magna-nz.github.io/zeroproofly/">Documentation</a> · <a href="STATUS.md">Status</a> · <a href="SPEC.md">Specification</a></p>
+  <p><a href="#try-it">Try it out</a> · <a href="#add-it-to-your-app">Install</a> · <a href="https://magna-nz.github.io/zeroproofly/">Documentation</a></p>
   <img src="docs/how-it-works.gif" alt="Animation in five steps. A bank checks its own records and gives Alice's wallet a signed credential that says over 18. A wine shop asks if she is over 18. She agrees, and her wallet makes a new proof. The shop learns only that the answer is yes and that her bank signed it. Another site gets a different proof, and nothing in the two proofs shows that both came from Alice." width="820" />
 </div>
 

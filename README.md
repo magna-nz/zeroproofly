@@ -6,8 +6,7 @@
     <a href="https://github.com/magna-nz/zeroproofly/actions/workflows/ci.yml"><img src="https://github.com/magna-nz/zeroproofly/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
     <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-64748b" alt="MIT licence" /></a>
-    <a href="https://github.com/eu-digital-identity-wallet/av-app-android-wallet-ui"><img src="https://img.shields.io/badge/wallet-EU%20age%20app-0f766e" alt="Works with the EU's age verification app" /></a>
-    <a href="https://github.com/openwallet-foundation/multipaz-wallet"><img src="https://img.shields.io/badge/wallet-Multipaz-0f766e" alt="Works with Multipaz's wallet" /></a>
+    <a href="https://github.com/eu-digital-identity-wallet/av-app-android-wallet-ui"><img src="https://img.shields.io/badge/wallets-EU%20age%20app-0f766e" alt="Works with the EU's age verification app" /></a><a href="https://github.com/openwallet-foundation/multipaz-wallet"><img src="https://img.shields.io/badge/%C2%B7%20Multipaz-0f766e" alt="Works with Multipaz's wallet" /></a>
     <br />
     <a href="https://www.nuget.org/packages/ZeroProofly.Verifier.AspNetCore"><img src="https://img.shields.io/nuget/v/ZeroProofly.Verifier.AspNetCore?label=nuget%20(stable)&amp;color=14264a" alt="Latest stable version on NuGet" /></a>
     <a href="https://www.nuget.org/packages/ZeroProofly.Verifier.AspNetCore"><img src="https://img.shields.io/nuget/vpre/ZeroProofly.Verifier.AspNetCore?label=nuget%20(rc)&amp;color=14264a" alt="Release candidate on NuGet" /></a>

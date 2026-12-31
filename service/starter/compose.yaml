@@ -46,7 +46,7 @@ services:
   # The service keeps nothing itself. Redis must not throw anything away to make room, and keeps what it has through a restart. It writes each change to
   # the disk before it answers, so that what was used up, such as a proof or a result, is not there again after a power cut.
   redis:
-    image: redis:7.4-alpine
+    image: redis:8.12-alpine
     user: redis
     environment:
       PASSWORD: ${ZEROPROOFLY_REDIS_PASSWORD:?Make the secrets first. The top of compose.yaml says how.}

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
@@ -21,7 +22,9 @@ public class HostingTests
 
     internal sealed class Logs : ILoggerProvider
     {
-        public List<string> Lines { get; } = [];
+        private readonly ConcurrentQueue<string> _lines = [];
+        /// <summary>The lines until now. The list is fetched in the background, which may log more at any moment.</summary>
+        public string[] Lines => [.. _lines];
         public ILogger CreateLogger(string categoryName) => new Logger(this);
         public void Dispose() { }
 
@@ -29,10 +32,8 @@ public class HostingTests
         {
             public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
             public bool IsEnabled(LogLevel logLevel) => true;
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            {
-                lock (logs.Lines) logs.Lines.Add($"{logLevel}: {formatter(state, exception)}");
-            }
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+                logs._lines.Enqueue($"{logLevel}: {formatter(state, exception)}");
         }
     }
 
@@ -153,20 +154,21 @@ public class HostingTests
         var (app, logs, _) = Build(verifier => verifier.TrustEuAgeList(list), environment: environment);
         await using var _ = app;
         Assert.NotNull(app.Services.GetRequiredService<OpenIdVerifier>());
-        lock (logs.Lines) Assert.Equal(warns ? 1 : 0, logs.Lines.Count(l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains("anyone can pass the age check", StringComparison.Ordinal)));
+        Assert.Equal(warns ? 1 : 0, logs.Lines.Count(l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains("anyone can pass the age check", StringComparison.Ordinal)));
     }
 
     /// <summary>A log that fails, as one that sends its lines elsewhere can.</summary>
     /// <param name="noLogger">Fails already when a logger is made for <see cref="EuAgeSetup"/>.</param>
     private sealed class FailingLog(bool noLogger) : ILoggerProvider, ILogger
     {
-        public List<string> Lines { get; } = [];
+        private readonly ConcurrentQueue<string> _lines = [];
+        public string[] Lines => [.. _lines];
         public ILogger CreateLogger(string categoryName) => noLogger && categoryName == typeof(EuAgeSetup).FullName ? throw new InvalidOperationException("No logger.") : this;
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            lock (Lines) Lines.Add(formatter(state, exception));
+            _lines.Enqueue(formatter(state, exception));
             throw new InvalidOperationException("The log failed.");
         }
         public void Dispose() { }
@@ -191,12 +193,27 @@ public class HostingTests
 
         Assert.NotNull(app.GetRequiredService<CombinedTrust>());
         var lines = log == "works" ? logs.Lines : failing.Lines;
-        lock (lines)
+        Assert.Equal(!history, lines.Any(l => l.Contains("has no history", StringComparison.Ordinal)));
+        Assert.Contains(lines, l => l.Contains("anyone can pass the age check", StringComparison.Ordinal));
+        Assert.Equal(log != "no logger", lines.Any(l => l.Contains("redirects cannot be turned off", StringComparison.Ordinal)));
+    }
+
+    /// <summary>A test may read the log while the app still writes to it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_log_can_be_read_while_it_is_written_to(bool fails)
+    {
+        var (logs, failing) = (new Logs(), new FailingLog(noLogger: false));
+        void Write()
         {
-            Assert.Equal(!history, lines.Any(l => l.Contains("has no history", StringComparison.Ordinal)));
-            Assert.Contains(lines, l => l.Contains("anyone can pass the age check", StringComparison.Ordinal));
-            Assert.Equal(log != "no logger", lines.Any(l => l.Contains("redirects cannot be turned off", StringComparison.Ordinal)));
+            if (fails) Assert.Throws<InvalidOperationException>(() => failing.LogWarning("A line."));
+            else logs.CreateLogger("test").LogWarning("A line.");
         }
+        IEnumerable<string> Lines() => fails ? failing.Lines : logs.Lines;
+        for (var i = 0; i < 3; i++) Write();
+        foreach (var _ in Lines()) Write();
+        Assert.Equal(6, Lines().Count());
     }
 
     [Fact]
@@ -261,7 +278,7 @@ public class HostingTests
         var snapshot = await trust.GetAsync(TestContext.Current.CancellationToken);
         Assert.Single(snapshot.Issuers);
         Assert.Empty(snapshot.AuthorityIssuers);
-        lock (logs.Lines) Assert.Contains(logs.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains("until a fetch works", StringComparison.Ordinal));
+        Assert.Contains(logs.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains("until a fetch works", StringComparison.Ordinal));
     }
 
     /// <summary>The EU age app's real answer, from an issuer on the list. A stand-in says that the mathematics holds.</summary>
@@ -347,7 +364,7 @@ public class HostingTests
             var e = await Assert.ThrowsAsync<TrustUnavailableException>(async () => await trust.GetAsync(TestContext.Current.CancellationToken));
             Assert.Contains("TrustEuAgeList", e.Message);
         }
-        lock (logs.Lines) Assert.Single(logs.Lines, l => l.StartsWith("Error:", StringComparison.Ordinal) && l.Contains("TrustEuAgeList", StringComparison.Ordinal));
+        Assert.Single(logs.Lines, l => l.StartsWith("Error:", StringComparison.Ordinal) && l.Contains("TrustEuAgeList", StringComparison.Ordinal));
     }
 
     [Fact]

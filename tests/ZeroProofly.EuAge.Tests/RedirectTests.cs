@@ -193,7 +193,7 @@ public class RedirectTests
         await UntilAsync(async () => // Logged once the download has ended, so a redirect would have been followed by now.
         {
             await refresh();
-            lock (logs.Lines) return logs.Lines.Any(l => l.Contains("answered 302", StringComparison.Ordinal)) ? true : throw new TrustUnavailableException("Not yet.");
+            return logs.Lines.Any(l => l.Contains("answered 302", StringComparison.Ordinal)) ? true : throw new TrustUnavailableException("Not yet.");
         });
 
         Assert.Equal(0, server.Elsewhere);
@@ -213,7 +213,7 @@ public class RedirectTests
                     await Task.Delay(25, ct);
                 }
             }
-            lock (logs.Lines) throw new TimeoutException(string.Join('\n', logs.Lines));
+            throw new TimeoutException(string.Join('\n', logs.Lines));
         }
     }
 
